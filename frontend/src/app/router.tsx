@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react"
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
+import { BrowserRouter, Route, Routes } from "react-router-dom"
 import AuthLayoutRoute from "@/components/layouts/AuthLayoutRoute"
 import MainLayout from "@/components/layouts/MainLayout"
 import { Spinner } from "@/components/Spinner"
@@ -8,6 +8,8 @@ import NotFoundPage from "@/pages/NotFoundPage"
 import ForgotPasswordPage from "@/pages/ForgotPasswordPage"
 import ResetPasswordPage from "@/pages/ResetPasswordPage"
 
+const NewLandingPage = lazy(() => import("@/features/landing/pages/NewLandingPage"))
+const OldLandingPage = lazy(() => import("@/features/landing/pages/OldLandingPage"))
 const LoginPage = lazy(() => import("@/features/auth/pages/LoginPage"))
 const RegisterPage = lazy(() => import("@/features/auth/pages/RegisterPage"))
 const OidcCallbackPage = lazy(() => import("@/features/auth/pages/OidcCallbackPage"))
@@ -105,7 +107,8 @@ export function AppRouter() {
     <BrowserRouter>
       <Suspense fallback={<RouteFallback />}>
         <Routes>
-          <Route path="/" element={<Navigate to="/beranda" replace />} />
+          <Route path="/" element={<NewLandingPage />} />
+          <Route path="/old" element={<OldLandingPage />} />
 
           {/* Public routes (tanpa login) */}
           <Route path="/public/calendar" element={<PublicCalendarPage />} />
