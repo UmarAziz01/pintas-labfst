@@ -1,0 +1,98 @@
+import uuid
+from typing import Any, Literal
+
+from pydantic import BaseModel, EmailStr, Field, model_validator
+
+
+class RegisterRequest(BaseModel):
+    """Payload for registering a new global user (and optional tenant membership)."""
+
+    email: EmailStr
+    username: str | None = Field(
+        default=None,
+        min_length=3,
+        max_length=100,
+        pattern=r"^[a-zA-Z0-9._-]+$",
+    )
+    password: str = Field(min_length=8, max_length=128)
+    full_name: str = Field(min_length=2, max_length=150)
+    phone: str | None = Field(default=None, max_length=30)
+    tenant_slug: str | None = Field(default=None, max_length=100)
+    member_type: Literal["internal", "external"] = "external"
+
+
+class LoginRequest(BaseModel):
+    """Payload for local authentication using email or username + password."""
+
+    identifier: str = Field(
+        min_length=1,
+        max_length=150,
+        description="Email address or username",
+    )
+    password: str = Field(min_length=1, max_length=128)
+    tenant_slug: str | None = Field(default=None, max_length=100)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_identifier(cls, data: Any) -> Any:
+        if isinstance(data, dict) and not data.get("identifier"):
+            fallback = data.get("email") or data.get("username")
+            if fallback:
+                return {**data, "identifier": fallback}
+        return data
+
+
+class RefreshRequest(BaseModel):
+    """Payload for rotating a refresh token."""
+
+    refresh_token: str = Field(min_length=10)
+
+
+class LogoutRequest(BaseModel):
+    """Payload for revoking the current session or all user sessions."""
+
+    refresh_token: str | None = None
+    all_sessions: bool = False
+
+
+class AuthTenantInfo(BaseModel):
+    """Resolved tenant summary returned in auth responses."""
+
+    id: uuid.UUID
+    code: str
+    slug: str
+    name: str
+
+
+class AuthUserInfo(BaseModel):
+    """Authenticated user profile summary."""
+
+    id: uuid.UUID
+    email: str
+    username: str | None = None
+    full_name: str
+    phone: str | None = None
+    avatar_url: str | None = None
+    status: str
+    is_platform_admin: bool = False
+    tenant_id: uuid.UUID | None = None
+    member_type: str | None = None
+
+
+class TokenResponse(BaseModel):
+    """Standard JWT token pair + authenticated user & tenant context."""
+
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    user: AuthUserInfo
+    tenant: AuthTenantInfo | None = None
+
+
+class SSOAuthorizeResponse(BaseModel):
+    """OIDC authorization redirect URL and state."""
+
+    authorization_url: str
+    state: str
+    provider: str

@@ -1,0 +1,505 @@
+import hashlib
+import json
+import secrets
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import jwt
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.common.exceptions import (
+    BadRequestError,
+    ConflictError,
+    PermissionDenied,
+    TenantNotFound,
+    UnauthorizedError,
+)
+from app.core.config import settings
+from app.core.oidc import OIDCClient, generate_pkce_pair
+from app.core.redis import get_redis
+from app.core.security import (
+    create_access_token,
+    create_refresh_token,
+    decode_token,
+    decrypt_secret,
+    encrypt_secret,
+    hash_password,
+    verify_password,
+)
+from app.modules.auth.repository import AuthRepository
+from app.modules.auth.schemas import (
+    AuthTenantInfo,
+    AuthUserInfo,
+    LoginRequest,
+    LogoutRequest,
+    RefreshRequest,
+    RegisterRequest,
+    SSOAuthorizeResponse,
+    TokenResponse,
+)
+from app.modules.tenants.models import Tenant
+from app.modules.users.models import TenantMember, User
+
+
+def _hash_refresh_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+class AuthService:
+    """Business logic for hybrid authentication (Local + Multi-Tenant OIDC/SSO)."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+        self.repo = AuthRepository(db)
+
+    async def _resolve_tenant(
+        self,
+        *,
+        tenant_id: uuid.UUID | None = None,
+        tenant_slug: str | None = None,
+    ) -> Tenant | None:
+        if tenant_id is not None:
+            tenant = await self.repo.get_tenant_by_id(tenant_id)
+            if tenant is None:
+                raise TenantNotFound("Tenant not found or inactive.")
+            return tenant
+        if tenant_slug:
+            tenant = await self.repo.get_tenant_by_slug(tenant_slug)
+            if tenant is None:
+                raise TenantNotFound(f"Tenant '{tenant_slug}' not found or inactive.")
+            return tenant
+        return None
+
+    async def _issue_session_tokens(
+        self,
+        *,
+        user: User,
+        tenant: Tenant | None,
+        member: TenantMember | None,
+        is_admin: bool,
+        auth_provider: str,
+        ip_address: str | None,
+        user_agent: str | None,
+        idp_session_id: str | None = None,
+        idp_refresh_token: str | None = None,
+    ) -> TokenResponse:
+        extra_claims: dict[str, object] = {
+            "email": user.email,
+            "is_platform_admin": is_admin,
+        }
+        if tenant is not None:
+            extra_claims["tenant_id"] = str(tenant.id)
+
+        access_token = create_access_token(str(user.id), extra_claims=extra_claims)
+        refresh_token = create_refresh_token(str(user.id), extra_claims=extra_claims)
+        expires_at = datetime.now(UTC) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+
+        idp_refresh_enc = encrypt_secret(idp_refresh_token) if idp_refresh_token else None
+        await self.repo.create_session(
+            user_id=user.id,
+            tenant_id=tenant.id if tenant else None,
+            auth_provider=auth_provider,
+            refresh_token_hash=_hash_refresh_token(refresh_token),
+            expires_at=expires_at,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            idp_session_id=idp_session_id,
+            idp_refresh_token_enc=idp_refresh_enc,
+        )
+
+        user.last_login_at = datetime.now(UTC)
+        await self.db.flush()
+
+        return TokenResponse(
+            access_token=access_token,
+            refresh_token=refresh_token,
+            expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+            user=AuthUserInfo(
+                id=user.id,
+                email=user.email,
+                username=getattr(user, "username", None),
+                full_name=user.full_name,
+                phone=user.phone,
+                avatar_url=user.avatar_url,
+                status=user.status,
+                is_platform_admin=is_admin,
+                tenant_id=tenant.id if tenant else None,
+                member_type=member.member_type if member else None,
+            ),
+            tenant=(
+                AuthTenantInfo(
+                    id=tenant.id,
+                    code=tenant.code,
+                    slug=tenant.slug,
+                    name=tenant.name,
+                )
+                if tenant
+                else None
+            ),
+        )
+
+    async def register(
+        self,
+        payload: RegisterRequest,
+        *,
+        header_tenant_id: uuid.UUID | None = None,
+        header_tenant_slug: str | None = None,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+    ) -> TokenResponse:
+        existing = await self.repo.get_user_by_email(payload.email)
+        if existing is not None:
+            raise ConflictError("Email is already registered.")
+
+        if payload.username:
+            existing_username = await self.repo.get_user_by_username(payload.username)
+            if existing_username is not None:
+                raise ConflictError("Username is already taken.")
+
+        tenant = await self._resolve_tenant(
+            tenant_id=header_tenant_id,
+            tenant_slug=payload.tenant_slug or header_tenant_slug,
+        )
+
+        user = await self.repo.create_user(
+            email=payload.email,
+            username=payload.username,
+            full_name=payload.full_name,
+            password_hash=hash_password(payload.password),
+            phone=payload.phone,
+        )
+
+        member: TenantMember | None = None
+        if tenant is not None:
+            member = await self.repo.create_tenant_member(
+                tenant_id=tenant.id,
+                user_id=user.id,
+                member_type=payload.member_type,
+                status="active",
+            )
+
+        await self.repo.record_login_history(
+            tenant_id=tenant.id if tenant else None,
+            user_id=user.id,
+            identifier=user.email,
+            auth_provider="local",
+            status="success",
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+
+        return await self._issue_session_tokens(
+            user=user,
+            tenant=tenant,
+            member=member,
+            is_admin=False,
+            auth_provider="local",
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+
+    async def login(
+        self,
+        payload: LoginRequest,
+        *,
+        header_tenant_id: uuid.UUID | None = None,
+        header_tenant_slug: str | None = None,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+    ) -> TokenResponse:
+        tenant = await self._resolve_tenant(
+            tenant_id=header_tenant_id,
+            tenant_slug=payload.tenant_slug or header_tenant_slug,
+        )
+        tenant_id = tenant.id if tenant else None
+
+        user = await self.repo.get_user_by_identifier(payload.identifier)
+        if user is None or not user.password_hash or not verify_password(
+            payload.password, user.password_hash
+        ):
+            await self.repo.record_login_history(
+                tenant_id=tenant_id,
+                user_id=user.id if user else None,
+                identifier=payload.identifier.strip().lower(),
+                auth_provider="local",
+                status="failed",
+                failure_reason="invalid_credentials",
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+            raise UnauthorizedError("Invalid email/username or password.")
+
+        if user.status != "active":
+            await self.repo.record_login_history(
+                tenant_id=tenant_id,
+                user_id=user.id,
+                identifier=user.email,
+                auth_provider="local",
+                status="blocked",
+                failure_reason=f"user_status_{user.status}",
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+            raise PermissionDenied(f"Account is not active (status: {user.status}).")
+
+        is_admin = await self.repo.is_platform_admin(user.id)
+        member: TenantMember | None = None
+        if tenant is not None:
+            member = await self.repo.get_tenant_member(tenant.id, user.id)
+            if not is_admin and (member is None or member.status != "active"):
+                await self.repo.record_login_history(
+                    tenant_id=tenant.id,
+                    user_id=user.id,
+                    identifier=user.email,
+                    auth_provider="local",
+                    status="blocked",
+                    failure_reason="not_active_tenant_member",
+                    ip_address=ip_address,
+                    user_agent=user_agent,
+                )
+                raise PermissionDenied("User is not an active member of this tenant.")
+
+        await self.repo.record_login_history(
+            tenant_id=tenant_id,
+            user_id=user.id,
+            identifier=user.email,
+            auth_provider="local",
+            status="success",
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+
+        return await self._issue_session_tokens(
+            user=user,
+            tenant=tenant,
+            member=member,
+            is_admin=is_admin,
+            auth_provider="local",
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+
+    async def refresh(
+        self,
+        payload: RefreshRequest,
+        *,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+    ) -> TokenResponse:
+        decoded = decode_token(payload.refresh_token, expected_type="refresh")
+        token_hash = _hash_refresh_token(payload.refresh_token)
+        session = await self.repo.get_active_session_by_hash(token_hash)
+        if session is None:
+            raise UnauthorizedError("Refresh session is invalid, expired, or revoked.")
+
+        user = await self.repo.get_user_by_id(uuid.UUID(str(decoded["sub"])))
+        if user is None or user.status != "active":
+            raise UnauthorizedError("User account is inactive or missing.")
+
+        await self.repo.revoke_session(session.id)
+
+        tenant = await self.repo.get_tenant_by_id(session.tenant_id) if session.tenant_id else None
+        is_admin = await self.repo.is_platform_admin(user.id)
+        member = (
+            await self.repo.get_tenant_member(tenant.id, user.id) if tenant is not None else None
+        )
+
+        return await self._issue_session_tokens(
+            user=user,
+            tenant=tenant,
+            member=member,
+            is_admin=is_admin,
+            auth_provider=session.auth_provider,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            idp_session_id=session.idp_session_id,
+        )
+
+    async def logout(self, user_id: uuid.UUID, payload: LogoutRequest) -> None:
+        if payload.all_sessions:
+            await self.repo.revoke_all_user_sessions(user_id)
+            return
+        if payload.refresh_token:
+            session = await self.repo.get_active_session_by_hash(
+                _hash_refresh_token(payload.refresh_token)
+            )
+            if session is not None and session.user_id == user_id:
+                await self.repo.revoke_session(session.id)
+
+    async def _build_oidc_client(self, tenant: Tenant | None) -> tuple[OIDCClient, str, bool]:
+        if tenant is not None:
+            idp = await self.repo.get_tenant_idp(tenant.id)
+            if idp is not None:
+                secret = decrypt_secret(idp.client_secret_enc) if idp.client_secret_enc else None
+                return (
+                    OIDCClient(
+                        issuer_url=idp.issuer_url,
+                        client_id=idp.client_id,
+                        client_secret=secret,
+                        scopes=idp.scopes,
+                    ),
+                    idp.provider,
+                    idp.auto_provision_user,
+                )
+        return OIDCClient(), settings.OIDC_PROVIDER_NAME, True
+
+    async def get_sso_authorize_url(
+        self,
+        *,
+        tenant_id: uuid.UUID | None = None,
+        tenant_slug: str | None = None,
+    ) -> SSOAuthorizeResponse:
+        tenant = await self._resolve_tenant(tenant_id=tenant_id, tenant_slug=tenant_slug)
+        oidc_client, provider_name, _ = await self._build_oidc_client(tenant)
+        verifier, challenge = generate_pkce_pair()
+        state = secrets.token_urlsafe(24)
+        nonce = secrets.token_urlsafe(16)
+
+        redis = get_redis()
+        await redis.set(
+            f"oidc_state:{state}",
+            json.dumps(
+                {
+                    "code_verifier": verifier,
+                    "nonce": nonce,
+                    "tenant_id": str(tenant.id) if tenant else None,
+                }
+            ),
+            ex=300,
+        )
+
+        auth_url = await oidc_client.build_authorization_url(
+            state=state,
+            nonce=nonce,
+            code_challenge=challenge,
+        )
+        return SSOAuthorizeResponse(
+            authorization_url=auth_url,
+            state=state,
+            provider=provider_name,
+        )
+
+    async def sso_callback(
+        self,
+        *,
+        code: str,
+        state: str,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+    ) -> TokenResponse:
+        redis = get_redis()
+        raw_state = await redis.get(f"oidc_state:{state}")
+        if raw_state is None:
+            raise BadRequestError("Invalid or expired OIDC state.")
+        await redis.delete(f"oidc_state:{state}")
+
+        state_data = json.loads(raw_state)
+        tenant_id = uuid.UUID(state_data["tenant_id"]) if state_data.get("tenant_id") else None
+        tenant = await self.repo.get_tenant_by_id(tenant_id) if tenant_id else None
+
+        oidc_client, provider_name, auto_provision = await self._build_oidc_client(tenant)
+        tokens = await oidc_client.exchange_code(
+            code=code,
+            code_verifier=state_data.get("code_verifier"),
+        )
+        userinfo = await oidc_client.fetch_userinfo(tokens["access_token"])
+
+        sub = userinfo.get("sub")
+        email = userinfo.get("email")
+        if not sub or not email:
+            raise UnauthorizedError("OIDC provider did not return required sub/email claims.")
+
+        full_name = userinfo.get("name") or userinfo.get("preferred_username") or email
+        id_token = tokens.get("id_token")
+        idp_session_id: str | None = None
+        if id_token:
+            unverified = jwt.decode(id_token, options={"verify_signature": False})
+            idp_session_id = unverified.get("sid")
+
+        identity = await self.repo.get_user_identity(oidc_client.issuer_url, sub)
+        if identity is not None:
+            user = await self.repo.get_user_by_id(identity.user_id)
+            if user is None:
+                raise UnauthorizedError("Linked user account not found.")
+            identity.last_login_at = datetime.now(UTC)
+        else:
+            user = await self.repo.get_user_by_email(email)
+            if user is None:
+                if not auto_provision:
+                    raise PermissionDenied("Auto-provisioning is disabled for this tenant.")
+                user = await self.repo.create_user(
+                    email=email,
+                    full_name=full_name,
+                    password_hash=None,
+                    email_verified_at=datetime.now(UTC),
+                )
+            await self.repo.create_user_identity(
+                user_id=user.id,
+                tenant_id=tenant.id if tenant else None,
+                provider=provider_name,
+                issuer_url=oidc_client.issuer_url,
+                provider_sub=sub,
+                preferred_username=userinfo.get("preferred_username"),
+                email_at_link_time=email,
+            )
+
+        is_admin = await self.repo.is_platform_admin(user.id)
+        member: TenantMember | None = None
+        if tenant is not None:
+            member = await self.repo.get_tenant_member(tenant.id, user.id)
+            if member is None:
+                if not auto_provision and not is_admin:
+                    raise PermissionDenied("User is not registered in this tenant.")
+                member = await self.repo.create_tenant_member(
+                    tenant_id=tenant.id,
+                    user_id=user.id,
+                    member_type="internal",
+                    status="active",
+                )
+
+        await self.repo.record_login_history(
+            tenant_id=tenant.id if tenant else None,
+            user_id=user.id,
+            identifier=user.email,
+            auth_provider=provider_name,
+            status="success",
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+
+        return await self._issue_session_tokens(
+            user=user,
+            tenant=tenant,
+            member=member,
+            is_admin=is_admin,
+            auth_provider=provider_name,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            idp_session_id=idp_session_id,
+            idp_refresh_token=tokens.get("refresh_token"),
+        )
+
+    async def get_me(
+        self,
+        user_id: uuid.UUID,
+        tenant_id: uuid.UUID | None = None,
+    ) -> AuthUserInfo:
+        user = await self.repo.get_user_by_id(user_id)
+        if user is None:
+            raise UnauthorizedError("User not found.")
+        is_admin = await self.repo.is_platform_admin(user.id)
+        member = (
+            await self.repo.get_tenant_member(tenant_id, user.id) if tenant_id else None
+        )
+        return AuthUserInfo(
+            id=user.id,
+            email=user.email,
+            username=getattr(user, "username", None),
+            full_name=user.full_name,
+            phone=user.phone,
+            avatar_url=user.avatar_url,
+            status=user.status,
+            is_platform_admin=is_admin,
+            tenant_id=tenant_id,
+            member_type=member.member_type if member else None,
+        )
