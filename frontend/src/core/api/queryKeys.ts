@@ -1,0 +1,59 @@
+import { getActiveTenantSlug } from "@/core/tenant/tenantResolver"
+
+export const queryKeys = {
+  health: () => ["health"] as const,
+  auth: {
+    me: (tenantSlug = getActiveTenantSlug()) => ["auth", tenantSlug, "me"] as const,
+  },
+  public: {
+    calendar: (tenantSlug = getActiveTenantSlug(), filters?: Record<string, unknown>) =>
+      ["public", tenantSlug, "calendar", filters ?? {}] as const,
+    verifyLetter: (qrToken: string) => ["public", "verify", "letter", qrToken] as const,
+    verifyBooking: (qrToken: string) => ["public", "verify", "booking", qrToken] as const,
+  },
+  approvals: {
+    inbox: (tenantSlug = getActiveTenantSlug()) => ["approvals", tenantSlug, "inbox"] as const,
+    flows: (tenantSlug = getActiveTenantSlug()) => ["approvals", tenantSlug, "flows"] as const,
+  },
+  letters: {
+    list: (tenantSlug = getActiveTenantSlug()) => ["letters", tenantSlug, "list"] as const,
+    detail: (tenantSlug = getActiveTenantSlug(), id: string) =>
+      ["letters", tenantSlug, "detail", id] as const,
+  },
+  rooms: {
+    list: (tenantSlug = getActiveTenantSlug()) => ["rooms", tenantSlug, "list"] as const,
+    detail: (tenantSlug = getActiveTenantSlug(), id: string) =>
+      ["rooms", tenantSlug, "detail", id] as const,
+  },
+  practicums: {
+    list: (tenantSlug = getActiveTenantSlug()) => ["practicums", tenantSlug, "list"] as const,
+  },
+  inventory: {
+    items: (tenantSlug = getActiveTenantSlug()) => ["inventory", tenantSlug, "items"] as const,
+    units: (tenantSlug = getActiveTenantSlug()) => ["inventory", tenantSlug, "units"] as const,
+  },
+  bookings: {
+    list: (tenantSlug = getActiveTenantSlug()) => ["bookings", tenantSlug, "list"] as const,
+    detail: (tenantSlug = getActiveTenantSlug(), id: string) =>
+      ["bookings", tenantSlug, "detail", id] as const,
+  },
+  orgUnits: {
+    tree: (tenantSlug = getActiveTenantSlug()) => ["orgUnits", tenantSlug, "tree"] as const,
+  },
+  iam: {
+    roles: (tenantSlug = getActiveTenantSlug()) => ["iam", tenantSlug, "roles"] as const,
+    members: (tenantSlug = getActiveTenantSlug()) => ["iam", tenantSlug, "members"] as const,
+    requests: (tenantSlug = getActiveTenantSlug()) => ["iam", tenantSlug, "requests"] as const,
+  },
+  portal: {
+    apps: (tenantSlug = getActiveTenantSlug()) => ["portal", tenantSlug, "apps"] as const,
+  },
+  settings: {
+    general: (tenantSlug = getActiveTenantSlug()) => ["settings", tenantSlug, "general"] as const,
+    sso: (tenantSlug = getActiveTenantSlug()) => ["settings", tenantSlug, "sso"] as const,
+    subscription: (tenantSlug = getActiveTenantSlug()) =>
+      ["settings", tenantSlug, "subscription"] as const,
+    auditLogs: (tenantSlug = getActiveTenantSlug()) =>
+      ["settings", tenantSlug, "auditLogs"] as const,
+  },
+}

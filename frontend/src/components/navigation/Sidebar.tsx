@@ -3,17 +3,28 @@ import { Link, useLocation, useNavigate } from "react-router-dom"
 import {
   LayoutDashboard,
   FileText,
-  FilePlus2,
-  KeyRound,
+  CheckSquare,
+  CalendarClock,
+  FlaskConical,
+  Boxes,
+  DoorOpen,
+  Building2,
+  ShieldCheck,
+  AppWindow,
+  Settings,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
   UserCircle,
-  ShieldCheck,
-  HardDrive,
-  Users,
-  Brain,
+  Activity,
+  ChevronsUpDown,
+  Check,
+  Plus,
+  UserPlus,
+  Globe,
+  KeyRound,
 } from "lucide-react"
+import { useQueryClient } from "@tanstack/react-query"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
   DropdownMenu,
@@ -27,10 +38,15 @@ import {
 // import { ModeToggle } from "@/components/mode-toggle"
 // import { LanguageToggle } from "@/components/language-toggle"
 import { Spinner } from "@/components/Spinner"
-import { useAuthStore } from "@/stores/useAuthStore"
-import { useLogout } from "@/api/hooks"
-import { isAdminUser } from "@/lib/auth"
-import { markExplicitLogout } from "@/api/client"
+import { usePintasAuthStore } from "@/core/auth/authStore"
+import {
+  useJoinTenant,
+  useLogout,
+  useWorkspaces,
+} from "@/features/auth/api/useAuthMutations"
+import { normalizeApiError } from "@/core/api/errorHandler"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import {
   Dialog,
   DialogContent,
@@ -59,20 +75,48 @@ function initialsFromName(name: string): string {
   )
 }
 
-const NAV_ITEMS = [
+const PLATFORM_NAV_ITEMS = [
   { type: "link" as const, label: "Beranda", path: "/beranda", icon: LayoutDashboard },
-  { type: "link" as const, label: "Dokumen", path: "/dokumen", icon: FileText },
-  { type: "link" as const, label: "Unggah", path: "/unggah", icon: FilePlus2 },
-  // { type: "link" as const, label: "Pencarian", path: "/search", icon: Search },
+  { type: "link" as const, label: "Kelola Tenant & Lab", path: "/platform/tenants", icon: Globe },
+  { type: "link" as const, label: "Pengaturan SSO", path: "/settings/sso", icon: KeyRound },
+  { type: "link" as const, label: "Organisasi & Dept", path: "/org-units", icon: Building2 },
+  { type: "link" as const, label: "Role & Hak Akses", path: "/iam/roles", icon: ShieldCheck },
+  { type: "link" as const, label: "Audit Logs", path: "/settings/audit-logs", icon: Activity },
   { type: "link" as const, label: "Profil", path: "/profil", icon: UserCircle },
-  { type: "link" as const, label: "Kunci API", path: "/kunci", icon: KeyRound },
+]
+
+const TENANT_OPERATIONAL_ITEMS = [
+  { type: "link" as const, label: "Beranda", path: "/beranda", icon: LayoutDashboard },
+  { type: "link" as const, label: "Persetujuan", path: "/approvals", icon: CheckSquare },
+  { type: "link" as const, label: "Persuratan", path: "/letters", icon: FileText },
+  { type: "link" as const, label: "Peminjaman", path: "/bookings", icon: CalendarClock },
+  { type: "link" as const, label: "Ruang Lab", path: "/rooms", icon: DoorOpen },
+  { type: "link" as const, label: "Praktikum", path: "/practicums", icon: FlaskConical },
+  { type: "link" as const, label: "Inventaris", path: "/inventory", icon: Boxes },
+  { type: "link" as const, label: "Portal Kampus", path: "/portal", icon: AppWindow },
+  { type: "link" as const, label: "Profil", path: "/profil", icon: UserCircle },
+]
+
+const EXTERNAL_MEMBER_ITEMS = [
+  { type: "link" as const, label: "Beranda", path: "/beranda", icon: LayoutDashboard },
+  { type: "link" as const, label: "Persuratan", path: "/letters", icon: FileText },
+  { type: "link" as const, label: "Peminjaman", path: "/bookings", icon: CalendarClock },
+  { type: "link" as const, label: "Ruang Lab", path: "/rooms", icon: DoorOpen },
+  { type: "link" as const, label: "Portal Kampus", path: "/portal", icon: AppWindow },
+  { type: "link" as const, label: "Profil", path: "/profil", icon: UserCircle },
+]
+
+const GUEST_NAV_ITEMS = [
+  { type: "link" as const, label: "Beranda", path: "/beranda", icon: LayoutDashboard },
+  { type: "link" as const, label: "Profil", path: "/profil", icon: UserCircle },
 ]
 
 const ADMIN_NAV_ITEMS = [
-  { type: "link" as const, label: "Storage Monitor", path: "/admin/storage", icon: HardDrive },
-  { type: "link" as const, label: "User Management", path: "/admin/users", icon: Users },
-  { type: "link" as const, label: "API Key (admin)", path: "/admin/api-keys", icon: KeyRound },
-  { type: "link" as const, label: "Model Upload", path: "/admin/models", icon: Brain },
+  { type: "link" as const, label: "Organisasi & Periode", path: "/org-units", icon: Building2 },
+  { type: "link" as const, label: "Role & Hak Akses", path: "/iam/roles", icon: ShieldCheck },
+  { type: "link" as const, label: "Pengaturan Tenant", path: "/settings/general", icon: Settings },
+  { type: "link" as const, label: "Pengaturan SSO", path: "/settings/sso", icon: KeyRound },
+  { type: "link" as const, label: "Audit Logs", path: "/settings/audit-logs", icon: Activity },
 ]
 
 type AdminNavLink = (typeof ADMIN_NAV_ITEMS)[number]
@@ -80,8 +124,21 @@ type AdminNavLink = (typeof ADMIN_NAV_ITEMS)[number]
 export default function Sidebar() {
   const location = useLocation()
   const navigate = useNavigate()
-  const { user, clear } = useAuthStore()
+  const queryClient = useQueryClient()
+  const {
+    user,
+    tenant,
+    activeDepartment,
+    savedAccounts,
+    setActiveWorkspace,
+    switchAccount,
+  } = usePintasAuthStore()
   const logoutMutation = useLogout()
+  const workspacesQ = useWorkspaces()
+  const joinTenantMutation = useJoinTenant()
+  const [showJoinTenantDialog, setShowJoinTenantDialog] = useState(false)
+  const [joinCode, setJoinCode] = useState("")
+  const [joinError, setJoinError] = useState<string | null>(null)
 
   const [isCollapsed, setIsCollapsed] = useState(
     () => localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true",
@@ -105,22 +162,56 @@ export default function Sidebar() {
     }
   }, [user?.id])
 
-  const handleLogout = () => {
-    markExplicitLogout()
-    clear()
+  const handleLogout = async () => {
+    setShowLogoutDialog(false)
+    await logoutMutation.mutateAsync(false)
     navigate("/login", { replace: true })
-    logoutMutation.mutate()
   }
 
+  const activeMembership = (workspacesQ.data?.tenants ?? []).find((t) => t.id === tenant?.id)
+  const isPlatformAdmin = Boolean(user?.is_platform_admin)
+  const roleCodes = activeMembership?.role_codes ?? []
+  const isTenantAdmin = roleCodes.includes("TENANT_ADMIN")
+  const isSubOrgOrDept = roleCodes.some((r) =>
+    ["DEKAN_KAPRODI", "KALAB", "ASLAB"].includes(r),
+  )
+  const isExternalMember =
+    activeMembership?.member_type === "external" || roleCodes.includes("EXTERNAL_GUEST")
+
+  const resolvedNavItems = isPlatformAdmin
+    ? PLATFORM_NAV_ITEMS
+    : !tenant
+      ? GUEST_NAV_ITEMS
+      : isExternalMember
+        ? EXTERNAL_MEMBER_ITEMS
+        : isTenantAdmin || isSubOrgOrDept
+          ? TENANT_OPERATIONAL_ITEMS
+          : [
+              { type: "link" as const, label: "Beranda", path: "/beranda", icon: LayoutDashboard },
+              ...(roleCodes.includes("DOSEN")
+                ? [{ type: "link" as const, label: "Persetujuan", path: "/approvals", icon: CheckSquare }]
+                : []),
+              { type: "link" as const, label: "Persuratan", path: "/letters", icon: FileText },
+              { type: "link" as const, label: "Peminjaman", path: "/bookings", icon: CalendarClock },
+              { type: "link" as const, label: "Ruang Lab", path: "/rooms", icon: DoorOpen },
+              { type: "link" as const, label: "Portal Kampus", path: "/portal", icon: AppWindow },
+              { type: "link" as const, label: "Profil", path: "/profil", icon: UserCircle },
+            ]
+
   const filteredNavItems = searchQuery.trim()
-    ? NAV_ITEMS.filter((n) => n.label.toLowerCase().includes(searchQuery.toLowerCase()))
-    : NAV_ITEMS
+    ? resolvedNavItems.filter((n) => n.label.toLowerCase().includes(searchQuery.toLowerCase()))
+    : resolvedNavItems
 
   const filteredAdminItems = searchQuery.trim()
     ? ADMIN_NAV_ITEMS.filter((n) => n.label.toLowerCase().includes(searchQuery.toLowerCase()))
     : ADMIN_NAV_ITEMS
 
-  const showAdminMenu = isAdminUser(user)
+  const showAdminMenu = Boolean(
+    user &&
+      tenant &&
+      !isExternalMember &&
+      (isPlatformAdmin || isTenantAdmin),
+  )
 
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
@@ -179,17 +270,17 @@ export default function Sidebar() {
               <Link
                 to="/beranda"
                 className="flex items-center gap-2.5 min-w-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                title="Arsip Pintar"
+                title="Pintas — One Gate SIM Lab"
               >
                 <img
                   src="/favicon.svg"
-                  alt="Arsip Pintar"
+                  alt="Pintas"
                   width={28}
                   height={28}
                   className="h-7 w-7 shrink-0"
                 />
                 <span className="font-bold text-sm tracking-tight truncate">
-                  Arsip Pintar
+                  {tenant?.name ?? "Pintas Lab"}
                 </span>
               </Link>
               <button
@@ -211,7 +302,7 @@ export default function Sidebar() {
               >
                 <img
                   src="/favicon.svg"
-                  alt="Arsip Pintar"
+                  alt="Pintas"
                   width={24}
                   height={24}
                   className="h-6 w-6 shrink-0"
@@ -222,44 +313,122 @@ export default function Sidebar() {
           )}
         </div>
 
-        {/* <div className="p-2 border-b border-zinc-100 dark:border-zinc-800/60 shrink-0">
-          {!isCollapsed ? (
-            <div className="relative flex items-center">
-              <SearchIcon className="absolute left-2.5 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                placeholder="Cari menu..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full h-8 pl-8 pr-7 text-xs rounded-md bg-zinc-100/80 dark:bg-zinc-900 border border-transparent focus:border-primary/40 focus:bg-background focus:outline-none transition-all placeholder:text-muted-foreground/70"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  className="absolute right-2 text-muted-foreground hover:text-foreground"
+        {/* Workspace (Tenant & Department) Switcher */}
+        <div className="p-2 border-b border-zinc-100 dark:border-zinc-800/60 shrink-0">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              className={`w-full h-10 flex items-center rounded-lg border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors ${
+                isCollapsed ? "justify-center px-0" : "justify-between px-2.5 gap-2"
+              }`}
+              title={
+                isCollapsed
+                  ? `${tenant?.name ?? "Semua Tenant / Guest"}${activeDepartment ? ` • ${activeDepartment.name}` : ""}`
+                  : undefined
+              }
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Building2 className="h-4 w-4 shrink-0 text-primary" />
+                {!isCollapsed && (
+                  <div className="flex flex-col text-left min-w-0 leading-tight">
+                    <span className="text-xs font-semibold truncate">
+                      {tenant?.name ?? (user?.is_platform_admin ? "Platform (Semua)" : "Guest / Pilih Tenant")}
+                    </span>
+                    <span className="text-[10px] text-muted-foreground truncate">
+                      {activeDepartment
+                        ? `${activeDepartment.code} — ${activeDepartment.name}`
+                        : tenant
+                          ? "Semua Departemen"
+                          : "Belum terhubung tenant"}
+                    </span>
+                  </div>
+                )}
+              </div>
+              {!isCollapsed && <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="right" align="start" className="w-72 max-h-96 overflow-y-auto">
+              <DropdownMenuGroup>
+                <DropdownMenuLabel className="text-xs flex items-center justify-between">
+                  <span>Organisasi, Tenant & Departemen</span>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+
+                {user?.is_platform_admin && (
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setActiveWorkspace(null, null)
+                      queryClient.invalidateQueries()
+                    }}
+                    className="cursor-pointer text-xs justify-between"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Globe className="h-3.5 w-3.5 text-primary" />
+                      Semua Tenant (Platform)
+                    </span>
+                    {!tenant && <Check className="h-3.5 w-3.5 text-primary" />}
+                  </DropdownMenuItem>
+                )}
+
+                {(workspacesQ.data?.tenants ?? []).map((t) => (
+                  <div key={t.id} className="py-0.5">
+                    <DropdownMenuItem
+                      onClick={() => {
+                        setActiveWorkspace(
+                          { id: t.id, code: t.code, slug: t.slug, name: t.name },
+                          null,
+                        )
+                        queryClient.invalidateQueries()
+                      }}
+                      className="cursor-pointer text-xs font-semibold justify-between"
+                    >
+                      <span className="truncate">{t.name}</span>
+                      {tenant?.id === t.id && !activeDepartment && (
+                        <Check className="h-3.5 w-3.5 text-primary shrink-0" />
+                      )}
+                    </DropdownMenuItem>
+                    {t.departments.map((dept) => (
+                      <DropdownMenuItem
+                        key={dept.id}
+                        onClick={() => {
+                          setActiveWorkspace(
+                            { id: t.id, code: t.code, slug: t.slug, name: t.name },
+                            dept,
+                          )
+                          queryClient.invalidateQueries()
+                        }}
+                        className="cursor-pointer text-xs pl-6 justify-between text-muted-foreground"
+                      >
+                        <span className="truncate">
+                          {dept.code} — {dept.name}
+                        </span>
+                        {tenant?.id === t.id && activeDepartment?.id === dept.id && (
+                          <Check className="h-3.5 w-3.5 text-primary shrink-0" />
+                        )}
+                      </DropdownMenuItem>
+                    ))}
+                  </div>
+                ))}
+
+                {(workspacesQ.data?.tenants ?? []).length === 0 && !workspacesQ.isLoading && (
+                  <p className="px-2 py-2 text-xs text-muted-foreground">
+                    Belum terdaftar di tenant mana pun.
+                  </p>
+                )}
+
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => {
+                    setJoinCode("")
+                    setJoinError(null)
+                    setShowJoinTenantDialog(true)
+                  }}
+                  className="cursor-pointer text-xs text-primary font-medium"
                 >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="flex justify-center">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsCollapsed(false)
-                  setTimeout(() => searchInputRef.current?.focus(), 150)
-                }}
-                className="h-8 w-8 flex items-center justify-center rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 text-muted-foreground transition-colors"
-                title="Cari"
-              >
-                <SearchIcon className="h-4 w-4" />
-              </button>
-            </div>
-          )}
-        </div> */}
+                  <Plus className="mr-2 h-3.5 w-3.5" /> Gabung Tenant dengan Kode...
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
 
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
           {!isCollapsed && (
@@ -330,25 +499,28 @@ export default function Sidebar() {
               className={`w-full h-12 flex items-center rounded-lg ${
                 isCollapsed ? "justify-center px-0" : "justify-between px-2"
               } hover:bg-white dark:hover:bg-zinc-800 border border-transparent hover:border-zinc-200 dark:hover:border-zinc-700 transition-colors`}
-              title={isCollapsed ? user?.nama : undefined}
+              title={isCollapsed ? user?.full_name : undefined}
             >
               <div className="flex items-center gap-2 min-w-0">
                 <Avatar className="h-7 w-7 shrink-0">
                   <AvatarFallback className="bg-primary text-primary-foreground text-xs font-semibold">
-                    {initialsFromName(user?.nama ?? "?")}
+                    {initialsFromName(user?.full_name ?? "?")}
                   </AvatarFallback>
                 </Avatar>
                 {!isCollapsed && (
                   <div className="flex flex-col text-left truncate leading-tight">
-                    <span className="text-xs font-semibold truncate">{user?.nama ?? "Pengguna"}</span>
+                    <span className="text-xs font-semibold truncate">{user?.full_name ?? "Pengguna"}</span>
                     <span className="text-[10px] text-muted-foreground truncate">{user?.email}</span>
                   </div>
                 )}
               </div>
             </DropdownMenuTrigger>
-            <DropdownMenuContent side="right" align="end" className="w-56">
+            <DropdownMenuContent side="right" align="end" className="w-64">
               <DropdownMenuGroup>
-                <DropdownMenuLabel className="text-xs">{user?.email}</DropdownMenuLabel>
+                <DropdownMenuLabel className="text-xs">
+                  <div className="font-semibold truncate">{user?.full_name}</div>
+                  <div className="font-normal text-muted-foreground truncate">{user?.email}</div>
+                </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={() => navigate("/profil")}
@@ -357,10 +529,49 @@ export default function Sidebar() {
                   <UserCircle className="mr-2 h-4 w-4" /> Profil
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => navigate("/kunci")}
+                  onClick={() => navigate("/settings/general")}
                   className="cursor-pointer text-xs"
                 >
-                  <KeyRound className="mr-2 h-4 w-4" /> Kunci API
+                  <Settings className="mr-2 h-4 w-4" /> Pengaturan
+                </DropdownMenuItem>
+
+                {savedAccounts.length > 1 && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                      Ganti Akun ({savedAccounts.length})
+                    </DropdownMenuLabel>
+                    {savedAccounts.map((acc) => (
+                      <DropdownMenuItem
+                        key={acc.user.id}
+                        onClick={() => {
+                          if (acc.user.id !== user?.id) {
+                            switchAccount(acc.user.id)
+                            queryClient.invalidateQueries()
+                          }
+                        }}
+                        className="cursor-pointer text-xs justify-between"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-medium truncate">{acc.user.full_name}</div>
+                          <div className="text-[10px] text-muted-foreground truncate">
+                            {acc.user.email}
+                          </div>
+                        </div>
+                        {acc.user.id === user?.id && (
+                          <Check className="h-3.5 w-3.5 text-primary shrink-0" />
+                        )}
+                      </DropdownMenuItem>
+                    ))}
+                  </>
+                )}
+
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => navigate("/login?addAccount=1")}
+                  className="cursor-pointer text-xs text-primary font-medium"
+                >
+                  <UserPlus className="mr-2 h-4 w-4" /> Tambah Akun Lain
                 </DropdownMenuItem>
               </DropdownMenuGroup>
             </DropdownMenuContent>
@@ -391,6 +602,46 @@ export default function Sidebar() {
         className="w-1 bg-transparent hover:bg-primary/20 cursor-col-resize active:bg-primary/40 transition-colors z-20"
         onMouseDown={() => setIsResizing(true)}
       />
+
+      <Dialog open={showJoinTenantDialog} onOpenChange={setShowJoinTenantDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Gabung ke Tenant / Organisasi</DialogTitle>
+            <DialogDescription>
+              Masukkan kode atau slug tenant (misal: <code>sinflab</code> atau <code>labsifst</code>).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <Label htmlFor="join_tenant_code">Kode / Slug Tenant</Label>
+            <Input
+              id="join_tenant_code"
+              placeholder="sinflab"
+              value={joinCode}
+              onChange={(e) => setJoinCode(e.target.value)}
+            />
+            {joinError && <p className="text-xs text-red-500">{joinError}</p>}
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setShowJoinTenantDialog(false)}>
+              Batal
+            </Button>
+            <Button
+              disabled={!joinCode.trim() || joinTenantMutation.isPending}
+              onClick={async () => {
+                setJoinError(null)
+                try {
+                  await joinTenantMutation.mutateAsync(joinCode.trim())
+                  setShowJoinTenantDialog(false)
+                } catch (err) {
+                  setJoinError(normalizeApiError(err).message)
+                }
+              }}
+            >
+              {joinTenantMutation.isPending ? "Memproses..." : "Gabung"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={showLogoutDialog} onOpenChange={setShowLogoutDialog}>
         <DialogContent>

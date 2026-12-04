@@ -1,0 +1,94 @@
+import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios"
+import { usePintasAuthStore } from "@/core/auth/authStore"
+import { getActiveTenantSlug } from "@/core/tenant/tenantResolver"
+
+const rawBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim()
+// In dev, relative `/api/v1` goes through Vite's `/api` proxy (see vite.config.ts)
+export const API_BASE_URL =
+  rawBaseUrl && rawBaseUrl.length > 0 ? rawBaseUrl.replace(/\/+$/, "") : "/api/v1"
+
+export const apiClient = axios.create({
+  baseURL: API_BASE_URL,
+  timeout: 30_000,
+  headers: {
+    "Content-Type": "application/json",
+  },
+})
+
+apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+  const { accessToken, tenant, activeDepartment } = usePintasAuthStore.getState()
+  if (accessToken) {
+    config.headers.Authorization = `Bearer ${accessToken}`
+  }
+  const isAuthFlow =
+    config.url?.includes("/auth/login") ||
+    config.url?.includes("/auth/register") ||
+    config.url?.includes("/auth/refresh")
+
+  if (!isAuthFlow) {
+    const slug = tenant?.slug || getActiveTenantSlug()
+    if (slug && !config.headers["X-Tenant-Slug"]) {
+      config.headers["X-Tenant-Slug"] = slug
+    }
+    if (activeDepartment?.path && !config.headers["X-Org-Unit-Path"]) {
+      config.headers["X-Org-Unit-Path"] = activeDepartment.path
+    }
+  }
+  return config
+})
+
+let refreshPromise: Promise<string | null> | null = null
+
+async function tryRefreshAccessToken(): Promise<string | null> {
+  const { refreshToken, setSession, clearSession } = usePintasAuthStore.getState()
+  if (!refreshToken) {
+    clearSession()
+    return null
+  }
+  try {
+    const resp = await axios.post(`${API_BASE_URL}/auth/refresh`, {
+      refresh_token: refreshToken,
+    })
+    const data = resp.data?.data
+    if (data?.access_token && data?.refresh_token && data?.user) {
+      setSession({
+        user: data.user,
+        tenant: data.tenant ?? null,
+        accessToken: data.access_token,
+        refreshToken: data.refresh_token,
+      })
+      return data.access_token as string
+    }
+    clearSession()
+    return null
+  } catch {
+    clearSession()
+    return null
+  }
+}
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  async (error: AxiosError) => {
+    const original = error.config as (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined
+    const isAuthEndpoint =
+      original?.url?.includes("/auth/login") ||
+      original?.url?.includes("/auth/register") ||
+      original?.url?.includes("/auth/refresh")
+
+    if (error.response?.status === 401 && original && !original._retry && !isAuthEndpoint) {
+      original._retry = true
+      if (!refreshPromise) {
+        refreshPromise = tryRefreshAccessToken().finally(() => {
+          refreshPromise = null
+        })
+      }
+      const newToken = await refreshPromise
+      if (newToken) {
+        original.headers.Authorization = `Bearer ${newToken}`
+        return apiClient(original)
+      }
+    }
+    return Promise.reject(error)
+  },
+)

@@ -1,0 +1,162 @@
+import { lazy, Suspense } from "react"
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
+import AuthLayoutRoute from "@/components/layouts/AuthLayoutRoute"
+import MainLayout from "@/components/layouts/MainLayout"
+import { Spinner } from "@/components/Spinner"
+import { GuestOnlyRoute, PlatformAdminRoute, ProtectedRoute } from "@/core/auth/RouteGuards"
+import NotFoundPage from "@/pages/NotFoundPage"
+import ForgotPasswordPage from "@/pages/ForgotPasswordPage"
+import ResetPasswordPage from "@/pages/ResetPasswordPage"
+
+const LoginPage = lazy(() => import("@/features/auth/pages/LoginPage"))
+const RegisterPage = lazy(() => import("@/features/auth/pages/RegisterPage"))
+const OidcCallbackPage = lazy(() => import("@/features/auth/pages/OidcCallbackPage"))
+const DashboardPage = lazy(() => import("@/features/dashboard/pages/DashboardPage"))
+
+const PublicCalendarPage = lazy(
+  () => import("@/features/public-verify/pages/PublicCalendarPage"),
+)
+const VerifyDocumentPage = lazy(
+  () => import("@/features/public-verify/pages/VerifyDocumentPage"),
+)
+const OneClickApprovalPage = lazy(
+  () => import("@/features/public-verify/pages/OneClickApprovalPage"),
+)
+
+const ApprovalInboxPage = lazy(() =>
+  import("@/features/approvals/pages/ApprovalPages").then((m) => ({
+    default: m.ApprovalInboxPage,
+  })),
+)
+const ApprovalFlowsPage = lazy(() =>
+  import("@/features/approvals/pages/ApprovalPages").then((m) => ({
+    default: m.ApprovalFlowsPage,
+  })),
+)
+
+const LettersListPage = lazy(() =>
+  import("@/features/letters/pages/LetterPages").then((m) => ({ default: m.LettersListPage })),
+)
+const LetterCreatePage = lazy(() =>
+  import("@/features/letters/pages/LetterPages").then((m) => ({ default: m.LetterCreatePage })),
+)
+const LetterAdminConfigPage = lazy(() =>
+  import("@/features/letters/pages/LetterPages").then((m) => ({
+    default: m.LetterAdminConfigPage,
+  })),
+)
+
+const BookingsListPage = lazy(() =>
+  import("@/features/operations/pages/OperationPages").then((m) => ({
+    default: m.BookingsListPage,
+  })),
+)
+const RoomsCatalogPage = lazy(() =>
+  import("@/features/operations/pages/OperationPages").then((m) => ({
+    default: m.RoomsCatalogPage,
+  })),
+)
+const PracticumCatalogPage = lazy(() =>
+  import("@/features/operations/pages/OperationPages").then((m) => ({
+    default: m.PracticumCatalogPage,
+  })),
+)
+const InventoryCatalogPage = lazy(() =>
+  import("@/features/operations/pages/OperationPages").then((m) => ({
+    default: m.InventoryCatalogPage,
+  })),
+)
+
+const OrgStructurePage = lazy(() =>
+  import("@/features/admin/pages/AdminPages").then((m) => ({ default: m.OrgStructurePage })),
+)
+const RolesPermissionsPage = lazy(() =>
+  import("@/features/admin/pages/AdminPages").then((m) => ({
+    default: m.RolesPermissionsPage,
+  })),
+)
+const PortalLauncherPage = lazy(() =>
+  import("@/features/admin/pages/AdminPages").then((m) => ({ default: m.PortalLauncherPage })),
+)
+const TenantGeneralSettingsPage = lazy(() =>
+  import("@/features/admin/pages/AdminPages").then((m) => ({
+    default: m.TenantGeneralSettingsPage,
+  })),
+)
+const AuditLogsPage = lazy(() =>
+  import("@/features/admin/pages/AdminPages").then((m) => ({ default: m.AuditLogsPage })),
+)
+const UserProfilePage = lazy(() =>
+  import("@/features/admin/pages/AdminPages").then((m) => ({ default: m.UserProfilePage })),
+)
+const PlatformTenantsPage = lazy(
+  () => import("@/features/tenants/pages/PlatformTenantsPage"),
+)
+const TenantSsoConfigPage = lazy(
+  () => import("@/features/settings/pages/TenantSsoConfigPage"),
+)
+
+function RouteFallback() {
+  return (
+    <div className="min-h-[240px] flex items-center justify-center">
+      <Spinner size="md" />
+    </div>
+  )
+}
+
+export function AppRouter() {
+  return (
+    <BrowserRouter>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
+          <Route path="/" element={<Navigate to="/beranda" replace />} />
+
+          {/* Public routes (tanpa login) */}
+          <Route path="/public/calendar" element={<PublicCalendarPage />} />
+          <Route path="/public/verify/:qrToken" element={<VerifyDocumentPage />} />
+          <Route path="/public/approvals/one-click" element={<OneClickApprovalPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
+
+          {/* Guest-only Auth routes (desain lama AuthLayoutRoute) */}
+          <Route element={<GuestOnlyRoute />}>
+            <Route element={<AuthLayoutRoute />}>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
+              <Route path="/auth/oidc/callback" element={<OidcCallbackPage />} />
+            </Route>
+          </Route>
+
+          {/* Protected routes (desain lama MainLayout + Sidebar) */}
+          <Route element={<ProtectedRoute />}>
+            <Route element={<MainLayout />}>
+              <Route path="/beranda" element={<DashboardPage />} />
+              <Route path="/approvals" element={<ApprovalInboxPage />} />
+              <Route path="/approvals/flows" element={<ApprovalFlowsPage />} />
+              <Route path="/letters" element={<LettersListPage />} />
+              <Route path="/letters/new" element={<LetterCreatePage />} />
+              <Route path="/letters/config" element={<LetterAdminConfigPage />} />
+              <Route path="/bookings" element={<BookingsListPage />} />
+              <Route path="/rooms" element={<RoomsCatalogPage />} />
+              <Route path="/practicums" element={<PracticumCatalogPage />} />
+              <Route path="/inventory" element={<InventoryCatalogPage />} />
+              <Route path="/org-units" element={<OrgStructurePage />} />
+              <Route path="/iam/roles" element={<RolesPermissionsPage />} />
+              <Route path="/portal" element={<PortalLauncherPage />} />
+              <Route path="/settings/general" element={<TenantGeneralSettingsPage />} />
+              <Route path="/settings/sso" element={<TenantSsoConfigPage />} />
+              <Route path="/settings/audit-logs" element={<AuditLogsPage />} />
+              <Route path="/profil" element={<UserProfilePage />} />
+
+              <Route element={<PlatformAdminRoute />}>
+                <Route path="/platform/tenants" element={<PlatformTenantsPage />} />
+              </Route>
+            </Route>
+          </Route>
+
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </Suspense>
+    </BrowserRouter>
+  )
+}
