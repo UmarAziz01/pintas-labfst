@@ -8,7 +8,7 @@ Dokumen ini merupakan hasil penggabungan (*merge*) panduan langkah demi langkah 
 
 Sebelum menulis kode aplikasi, pastikan layanan pendukung berjalan dan terkonfigurasi dengan benar:
 
-- [ ] **Setup PostgreSQL 16+**:
+- [x] **Setup PostgreSQL 16+**:
   - Buat database utama (misal: `onegate_db` / `pintaslabfstv1_db`).
   - **Penting untuk RLS**: Buat *role/user* khusus aplikasi (`onegate_app_user`) yang **bukan `SUPERUSER`** dan tidak memiliki atribut `BYPASSRLS`, agar kebijakan *Row-Level Security* (`RLS`) aktif mengisolasi data antar-tenant.
   - Aktifkan ekstensi wajib melalui SQL superuser:
@@ -17,7 +17,7 @@ Sebelum menulis kode aplikasi, pastikan layanan pendukung berjalan dan terkonfig
     CREATE EXTENSION IF NOT EXISTS "btree_gist";
     CREATE EXTENSION IF NOT EXISTS "citext";
     ```
-- [ ] **Setup Redis 7+**:
+- [x] **Setup Redis 7+**:
   - Aktifkan autentikasi password (`requirepass`) untuk penyimpanan *rate-limit*, *cache* sesi, dan status *real-time* PC (Fase 2).
 - [ ] **Setup MinIO / S3 Object Storage**:
   - Buat bucket default (misal: `onegate-storage`) dengan kebijakan *Private* (akses file dilakukan melalui *Presigned URL* dari backend).

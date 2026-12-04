@@ -7,3 +7,6 @@ __pycache__/
 htmlcov/
 .venv-debug/
 uv.lock
+node_modules/
+.vite/
+.husky/
