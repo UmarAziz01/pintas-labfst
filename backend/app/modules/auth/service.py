@@ -30,12 +30,16 @@ from app.modules.auth.repository import AuthRepository
 from app.modules.auth.schemas import (
     AuthTenantInfo,
     AuthUserInfo,
+    JoinTenantRequest,
     LoginRequest,
     LogoutRequest,
     RefreshRequest,
     RegisterRequest,
     SSOAuthorizeResponse,
     TokenResponse,
+    WorkspaceDepartmentInfo,
+    WorkspacesResponse,
+    WorkspaceTenantInfo,
 )
 from app.modules.tenants.models import Tenant
 from app.modules.users.models import TenantMember, User
@@ -108,7 +112,7 @@ class AuthService:
         )
 
         user.last_login_at = datetime.now(UTC)
-        await self.db.flush()
+        await self.db.commit()
 
         return TokenResponse(
             access_token=access_token,
@@ -318,6 +322,7 @@ class AuthService:
     async def logout(self, user_id: uuid.UUID, payload: LogoutRequest) -> None:
         if payload.all_sessions:
             await self.repo.revoke_all_user_sessions(user_id)
+            await self.db.commit()
             return
         if payload.refresh_token:
             session = await self.repo.get_active_session_by_hash(
@@ -325,6 +330,7 @@ class AuthService:
             )
             if session is not None and session.user_id == user_id:
                 await self.repo.revoke_session(session.id)
+                await self.db.commit()
 
     async def _build_oidc_client(self, tenant: Tenant | None) -> tuple[OIDCClient, str, bool]:
         if tenant is not None:
@@ -503,3 +509,78 @@ class AuthService:
             tenant_id=tenant_id,
             member_type=member.member_type if member else None,
         )
+
+    async def get_workspaces(self, user_id: uuid.UUID) -> WorkspacesResponse:
+        is_admin = await self.repo.is_platform_admin(user_id)
+        if is_admin:
+            all_tenants = await self.repo.list_all_active_tenants()
+            tenant_pairs = [(t, "platform_admin") for t in all_tenants]
+        else:
+            tenant_pairs = await self.repo.list_user_tenants(user_id)
+
+        tenant_ids = [t.id for t, _ in tenant_pairs]
+        org_units = await self.repo.list_org_units_by_tenant_ids(tenant_ids)
+        dept_by_tenant: dict[uuid.UUID, list[WorkspaceDepartmentInfo]] = {}
+        for ou in org_units:
+            dept_by_tenant.setdefault(ou.tenant_id, []).append(
+                WorkspaceDepartmentInfo(
+                    id=ou.id,
+                    tenant_id=ou.tenant_id,
+                    parent_id=ou.parent_id,
+                    type=ou.type,
+                    code=ou.code,
+                    name=ou.name,
+                    color_hex=ou.color_hex,
+                    path=ou.path,
+                )
+            )
+
+        from app.modules.iam.service import load_user_grants_and_roles
+
+        tenant_workspaces: list[WorkspaceTenantInfo] = []
+        for t, mtype in tenant_pairs:
+            if is_admin:
+                role_codes = ["PLATFORM_ADMIN"]
+                perms = ["*"]
+            else:
+                role_codes, _, perms = await load_user_grants_and_roles(self.db, user_id, t.id)
+            tenant_workspaces.append(
+                WorkspaceTenantInfo(
+                    id=t.id,
+                    code=t.code,
+                    slug=t.slug,
+                    name=t.name,
+                    member_type=mtype,
+                    role_codes=role_codes,
+                    permissions=perms,
+                    departments=dept_by_tenant.get(t.id, []),
+                )
+            )
+
+        return WorkspacesResponse(
+            is_platform_admin=is_admin,
+            tenants=tenant_workspaces,
+        )
+
+    async def join_tenant(
+        self,
+        user_id: uuid.UUID,
+        payload: JoinTenantRequest,
+    ) -> WorkspacesResponse:
+        tenant = await self.repo.get_tenant_by_code_or_slug(payload.tenant_code_or_slug)
+        if tenant is None:
+            raise TenantNotFound(
+                f"Tenant '{payload.tenant_code_or_slug}' tidak ditemukan atau nonaktif."
+            )
+
+        existing = await self.repo.get_tenant_member(tenant.id, user_id)
+        if existing is None:
+            await self.repo.create_tenant_member(
+                tenant_id=tenant.id,
+                user_id=user_id,
+                member_type="external",
+                status="active",
+            )
+            await self.db.commit()
+
+        return await self.get_workspaces(user_id)

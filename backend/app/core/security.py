@@ -1,3 +1,4 @@
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -40,6 +41,7 @@ def create_access_token(
     payload: dict[str, Any] = {
         "sub": subject,
         "type": "access",
+        "jti": str(uuid.uuid4()),
         "iat": now,
         "exp": expire,
     }
@@ -60,6 +62,7 @@ def create_refresh_token(
     payload: dict[str, Any] = {
         "sub": subject,
         "type": "refresh",
+        "jti": str(uuid.uuid4()),
         "iat": now,
         "exp": expire,
     }

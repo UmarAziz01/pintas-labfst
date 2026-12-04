@@ -13,6 +13,7 @@ from app.api.deps import (
 )
 from app.common.responses import success_response
 from app.modules.auth.schemas import (
+    JoinTenantRequest,
     LoginRequest,
     LogoutRequest,
     RefreshRequest,
@@ -155,4 +156,33 @@ async def get_me(
     return success_response(
         data=user_info.model_dump(mode="json"),
         message="User profile retrieved.",
+    )
+
+
+@router.get("/workspaces")
+async def get_workspaces(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """List accessible tenants and departments for the authenticated user."""
+    service = AuthService(db)
+    res = await service.get_workspaces(uuid.UUID(current_user.user_id))
+    return success_response(
+        data=res.model_dump(mode="json"),
+        message="Workspaces retrieved.",
+    )
+
+
+@router.post("/join-tenant")
+async def join_tenant(
+    payload: JoinTenantRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Join an organization/tenant using its tenant code or slug."""
+    service = AuthService(db)
+    res = await service.join_tenant(uuid.UUID(current_user.user_id), payload)
+    return success_response(
+        data=res.model_dump(mode="json"),
+        message="Joined tenant successfully.",
     )

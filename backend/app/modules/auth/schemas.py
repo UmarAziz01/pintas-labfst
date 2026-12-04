@@ -96,3 +96,42 @@ class SSOAuthorizeResponse(BaseModel):
     authorization_url: str
     state: str
     provider: str
+
+
+class JoinTenantRequest(BaseModel):
+    """Payload to join an existing tenant using its slug or code."""
+
+    tenant_code_or_slug: str = Field(min_length=1, max_length=100)
+
+
+class WorkspaceDepartmentInfo(BaseModel):
+    """Department / OrgUnit summary inside a workspace."""
+
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    parent_id: uuid.UUID | None = None
+    type: str
+    code: str
+    name: str
+    color_hex: str | None = None
+    path: str
+
+
+class WorkspaceTenantInfo(BaseModel):
+    """Tenant summary with membership type, roles, permissions, and departments."""
+
+    id: uuid.UUID
+    code: str
+    slug: str
+    name: str
+    member_type: str = "member"
+    role_codes: list[str] = Field(default_factory=list)
+    permissions: list[str] = Field(default_factory=list)
+    departments: list[WorkspaceDepartmentInfo] = Field(default_factory=list)
+
+
+class WorkspacesResponse(BaseModel):
+    """Accessible workspaces for the authenticated user."""
+
+    is_platform_admin: bool = False
+    tenants: list[WorkspaceTenantInfo] = Field(default_factory=list)

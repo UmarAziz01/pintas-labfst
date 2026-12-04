@@ -5,6 +5,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.auth.models import LoginHistory, Session
+from app.modules.org_units.models import OrgUnit
 from app.modules.tenants.models import Tenant, TenantIdentityProvider
 from app.modules.users.models import PlatformAdmin, TenantMember, User, UserIdentity
 
@@ -88,6 +89,55 @@ class AuthRepository:
             Tenant.is_active.is_(True),
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def get_tenant_by_code_or_slug(self, code_or_slug: str) -> Tenant | None:
+        norm = code_or_slug.strip().lower()
+        stmt = select(Tenant).where(
+            or_(func.lower(Tenant.slug) == norm, func.lower(Tenant.code) == norm),
+            Tenant.deleted_at.is_(None),
+            Tenant.is_active.is_(True),
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def list_all_active_tenants(self) -> list[Tenant]:
+        stmt = (
+            select(Tenant)
+            .where(Tenant.deleted_at.is_(None), Tenant.is_active.is_(True))
+            .order_by(Tenant.name.asc())
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
+
+    async def list_user_tenants(self, user_id: uuid.UUID) -> list[tuple[Tenant, str]]:
+        stmt = (
+            select(Tenant, TenantMember.member_type)
+            .join(TenantMember, TenantMember.tenant_id == Tenant.id)
+            .where(
+                TenantMember.user_id == user_id,
+                TenantMember.deleted_at.is_(None),
+                TenantMember.status == "active",
+                Tenant.deleted_at.is_(None),
+                Tenant.is_active.is_(True),
+            )
+            .order_by(Tenant.name.asc())
+        )
+        return list((await self.db.execute(stmt)).all())
+
+    async def list_org_units_by_tenant_ids(
+        self,
+        tenant_ids: list[uuid.UUID],
+    ) -> list[OrgUnit]:
+        if not tenant_ids:
+            return []
+        stmt = (
+            select(OrgUnit)
+            .where(
+                OrgUnit.tenant_id.in_(tenant_ids),
+                OrgUnit.deleted_at.is_(None),
+                OrgUnit.is_active.is_(True),
+            )
+            .order_by(OrgUnit.path.asc(), OrgUnit.name.asc())
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
 
     async def get_tenant_member(
         self,
