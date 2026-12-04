@@ -60,12 +60,13 @@ Table tenant_subscriptions {
 Table tenant_identity_providers {
   id uuid [pk, default: `gen_random_uuid()`]
   tenant_id uuid [not null]
-  provider varchar(30) [not null, default: 'keycloak', note: 'keycloak | google | custom_oidc']
+  provider varchar(30) [not null, default: 'keycloak', note: 'keycloak | authentik | cloudflare | google | custom_oidc']
   display_name varchar(100) [not null]
   issuer_url varchar(255) [not null]
   client_id varchar(150) [not null]
   client_secret_enc text
   scopes varchar(255) [not null, default: 'openid profile email']
+  claim_mapping jsonb [not null, default: `'{"role_claim":"realm_access.roles","username_claim":"preferred_username"}'::jsonb`]
   auto_provision_user boolean [not null, default: true]
   is_active boolean [not null, default: true]
   created_at timestamptz [not null, default: `now()`]
@@ -236,6 +237,7 @@ Table org_units {
   type varchar(30) [not null, note: 'faculty | study_program | laboratory | department | other (bebas diperluas)']
   code varchar(30) [not null]
   name varchar(150) [not null]
+  color_hex varchar(7) [note: 'Kode warna kalender jadwal publik per prodi, misal #8B5CF6']
   path text [not null, note: 'Materialized path, misal /uuidFakultas/uuidProdi/uuidLab/ untuk query turunan dan pewarisan scope']
   is_active boolean [not null, default: true]
   created_at timestamptz [not null, default: `now()`]
@@ -535,6 +537,23 @@ Table role_requests {
 // Dipakai surat, peminjaman, dan nanti sertifikat.
 // Alur diatur lewat UI (bukan JSON tersembunyi di template).
 ////////////////////////////////////////////////////////
+Table approval_action_tokens {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  task_id uuid [not null]
+  token_hash varchar(255) [not null, unique]
+  allowed_action varchar(20) [note: 'approve | reject | NULL (boleh keduanya)']
+  expires_at timestamptz [not null]
+  used_at timestamptz
+  used_ip inet
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, task_id)
+  }
+
+  Note: 'Token one-click approval/reject dari email Dosen PJ (idempotent)'
+}
 
 Table approval_flows {
   id uuid [pk, default: `gen_random_uuid()`]
@@ -988,12 +1007,17 @@ Table bookings {
   organization_id uuid [note: 'Jika atas nama organisasi']
   org_unit_id uuid [note: 'Unit konteks approval (umumnya unit pengelola ruang utama)']
   letter_id uuid [note: 'Surat pengantar (opsional atau wajib sesuai aturan ruang)']
+  overtime_letter_id uuid [note: 'Wajib terisi jika jadwal melewati jam kerja / hari libur']
+  practicum_module_id uuid [note: 'Referensi acara praktikum jika peminjaman untuk praktikum']
   approval_flow_id uuid [note: 'Alur yang dipilih sistem dari aturan ruang/alat']
   purpose text [not null]
   attendee_count int
   starts_at timestamptz [not null, note: 'SQL: CHECK ends_at > starts_at']
   ends_at timestamptz [not null]
   status varchar(20) [not null, default: 'draft', note: 'draft | pending_approval | approved | rejected | cancelled | in_use | completed | no_show | expired']
+  liability_status varchar(20) [not null, default: 'none', note: 'none | pending | cleared (status bebas tanggungan alat/lab)']
+  liability_note text
+  auto_description text [note: 'Kalimat ringkasan otomatis kondisi pengambilan/pengembalian alat']
   qr_token varchar(255) [unique, note: 'Untuk check-in di lokasi']
   checked_in_at timestamptz
   checked_out_at timestamptz
@@ -1024,8 +1048,13 @@ Table booking_resources {
   starts_at timestamptz [not null, note: 'Salinan dari bookings agar bisa dipakai exclusion constraint']
   ends_at timestamptz [not null]
   is_active boolean [not null, default: true, note: 'False saat dibatalkan/selesai agar tidak memblokir jadwal']
+  handover_status varchar(20) [not null, default: 'not_taken', note: 'not_required | not_taken | taken']
   handed_over_at timestamptz
+  handed_over_by uuid
+  handover_note text [note: 'Kondisi alat saat diserahkan, misal: sedikit retak']
+  return_completeness varchar(20) [note: 'complete | incomplete']
   returned_at timestamptz
+  returned_by uuid
   condition_on_return varchar(20) [note: 'good | light_damage | heavy_damage | lost']
   return_notes text
 
@@ -1039,6 +1068,108 @@ Table booking_resources {
   Note: 'Item dalam satu peminjaman. SQL: CHECK tepat satu target terisi sesuai resource_type, plus EXCLUDE agar ruang/unit tidak bentrok'
 }
 
+Table practicum_courses {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  org_unit_id uuid [not null, note: 'Prodi pemilik mata kuliah']
+  code varchar(30) [not null]
+  name varchar(150) [not null]
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, code) [unique]
+  }
+
+  Note: 'Master mata kuliah praktikum per prodi'
+}
+
+Table practicum_modules {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  course_id uuid [not null]
+  meeting_number int [note: 'Pertemuan ke-1, 2, dst.']
+  title varchar(150) [not null, note: 'Judul acara praktikum']
+  module_media_id uuid [note: 'File modul PDF yang diunggah admin sekali saja']
+  default_items jsonb [not null, default: `'[]'::jsonb`, note: '[{"item_id":"uuid","quantity":2,"notes":"..."}]']
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, course_id)
+  }
+
+  Note: 'Acara praktikum & daftar standar alat/bahan yang dapat di-override mahasiswa saat pengajuan'
+}
+
+Table booking_resource_revisions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  booking_id uuid [not null]
+  revised_by uuid [not null, note: 'Admin/Aslab yang menambah atau mengubah alat saat praktikum']
+  revision_type varchar(20) [not null, note: 'item_added | quantity_updated | item_removed']
+  item_snapshot jsonb [not null, note: 'Detail item sebelum & sesudah perubahan']
+  reason text
+  notified_at timestamptz [note: 'Waktu pengiriman ulang list alat terbaru ke email mahasiswa']
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, booking_id, created_at)
+  }
+
+  Note: 'Riwayat addendum penambahan/perubahan alat & bahan saat praktikum berjalan'
+}
+
+Table research_outputs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  letter_id uuid [not null, note: 'Merujuk ke surat izin penelitian terkait']
+  requester_id uuid [not null]
+  research_category varchar(30) [not null, note: 'thesis (logbook) | grant (artikel publikasi) | competition (sertifikat)']
+  output_type varchar(30) [not null, note: 'logbook | published_article | certificate']
+  title varchar(255) [not null]
+  external_url varchar(500) [note: 'Link DOI/jurnal jika artikel publikasi']
+  media_id uuid [note: 'File unggahan logbook/artikel/sertifikat']
+  verification_status varchar(20) [not null, default: 'pending', note: 'pending | verified | rejected']
+  verified_by uuid
+  verified_at timestamptz
+  notes text
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, requester_id, verification_status)
+  }
+
+  Note: 'Luaran penelitian sebagai prasyarat pengajuan Surat Bebas Lab'
+}
+
+Table sample_submissions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  letter_id uuid [not null, unique, note: '1:1 dengan surat tanda terima sampel (Form F-06)']
+  sample_code varchar(50) [not null, note: 'Nomor order sampel']
+  sample_name varchar(150) [not null]
+  sample_type varchar(100) [not null]
+  quantity_description varchar(100)
+  condition_on_receipt varchar(100) [not null, note: 'Kondisi sampel saat diterima petugas']
+  test_parameters jsonb [not null, default: `'[]'::jsonb`]
+  testing_status varchar(30) [not null, default: 'received', note: 'received | in_testing | completed | returned_to_owner']
+  received_by uuid [not null]
+  received_at timestamptz [not null, default: `now()`]
+  completed_at timestamptz
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, sample_code) [unique]
+  }
+
+  Note: 'Pelacakan penerimaan & pengujian sampel laboratorium (Form F-06/LABFST)'
+}
 ////////////////////////////////////////////////////////
 // 9. NOTIFIKASI & AUDIT
 ////////////////////////////////////////////////////////
@@ -1588,6 +1719,33 @@ Ref: external_applications.tenant_id > tenants.id
 Ref: external_applications.created_by > users.id
 Ref: application_roles.(tenant_id, application_id) > external_applications.(tenant_id, id)
 Ref: application_roles.(tenant_id, role_id) > roles.(tenant_id, id)
+
+Ref: approval_action_tokens.(tenant_id, task_id) > approval_tasks.(tenant_id, id)
+
+Ref: practicum_courses.tenant_id > tenants.id
+Ref: practicum_courses.(tenant_id, org_unit_id) > org_units.(tenant_id, id)
+Ref: practicum_modules.tenant_id > tenants.id
+Ref: practicum_modules.(tenant_id, course_id) > practicum_courses.(tenant_id, id)
+Ref: practicum_modules.(tenant_id, module_media_id) > media.(tenant_id, id)
+
+Ref: bookings.(tenant_id, overtime_letter_id) > letters.(tenant_id, id)
+Ref: bookings.(tenant_id, practicum_module_id) > practicum_modules.(tenant_id, id)
+Ref: booking_resources.handed_over_by > users.id
+Ref: booking_resources.returned_by > users.id
+
+Ref: booking_resource_revisions.tenant_id > tenants.id
+Ref: booking_resource_revisions.(tenant_id, booking_id) > bookings.(tenant_id, id)
+Ref: booking_resource_revisions.revised_by > users.id
+
+Ref: research_outputs.tenant_id > tenants.id
+Ref: research_outputs.(tenant_id, letter_id) > letters.(tenant_id, id)
+Ref: research_outputs.(tenant_id, requester_id) > tenant_members.(tenant_id, user_id)
+Ref: research_outputs.(tenant_id, media_id) > media.(tenant_id, id)
+Ref: research_outputs.verified_by > users.id
+
+Ref: sample_submissions.tenant_id > tenants.id
+Ref: sample_submissions.(tenant_id, letter_id) - letters.(tenant_id, id)
+Ref: sample_submissions.received_by > users.id
 
 ////////////////////////////////////////////////////////
 // CATATAN: HAL YANG HARUS DITULIS DI MIGRATION SQL

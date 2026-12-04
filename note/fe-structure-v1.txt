@@ -98,7 +98,31 @@ frontend/
 │   │   │   └── pages/
 │   │   │       ├── RoomsCatalogPage.tsx          # Daftar ruang lab beserta status & fasilitas
 │   │   │       └── RoomDetailSchedulePage.tsx    # Detail fasilitas ruang, kalender ketersediaan, & kelola jadwal libur/blokir
+│   │   │ 
+│   │   ├── practicums/                           # [FITUR BARU] Manajemen Mata Kuliah & Modul Praktikum
+│   │   │   ├── api/usePracticums.ts              # Query & mutation practicum_courses & practicum_modules   
+│   │   │   ├── components/ModuleFormModal.tsx    # Form unggah modul PDF & pilih daftar alat standar sekali saja   
+│   │   │   ├── pages/PracticumCatalogPage.tsx    # Halaman admin/aslab kelola mata kuliah & acara praktikum
+│   │   │ 
+│   │   ── bookings/
+│   │   │   ├── components/
+│   │   │   ├   ├── BookingWizardForm.tsx         # [DIPERBARUI] Auto-fill alat saat pilih Mata Kuliah/Acara + deteksi otomatis wajib Surat Lembur
+│   │   │   ├   ├── HandoverReturnModal.tsx       # [DIPERBARUI] Input status Taken/Returned, kondisi alat (baik/retak/rusak/hilang), & status tanggungan
+│   │   │   ├   └── ResourceRevisionModal.tsx     # [FILE BARU] Modal admin menambah/mengubah alat saat praktikum & kirim ulang list ke mahasiswa
+│   │   │   └── ...
 │   │   │
+│   │   │── letters/
+│   │   │   ├── components/
+│   │   │   ├   ├── ResearchOutputModal.tsx       # [FILE BARU] Form unggah logbook (TA) / artikel (Hibah) / sertifikat (Lomba)
+│   │   │   ├   └── SampleReceiptForm.tsx         # [FILE BARU] Form khusus penerimaan sampel Form F-06/LABFST
+│   │   │   └── ...
+│   │   │
+        └── public-verify/
+            └── pages/
+│   │   │   ├   ├── VerifyDocumentPage.tsx        # Halaman scan QR surat & tiket booking
+│   │   │   ├   ├── PublicCalendarPage.tsx        # [FILE BARU] Kalender publik ketersediaan seluruh ruang lab dengan legenda warna per prodi (tanpa login)
+                └── OneClickApprovalPage.tsx      # [FILE BARU] Halaman konfirmasi instan saat Dosen PJ mengklik tombol Setujui/Tolak dari email
+│   │   │                 
 │   │   ├── inventory/                            # 6. Inventaris Aset (Individual, Quantity, Consumable) & Maintenance
 │   │   │   ├── api/
 │   │   │   │   ├── useInventory.ts               # Query asset_items, asset_units, asset_stocks, & ledger mutasi
@@ -164,7 +188,7 @@ frontend/
 │   │       │   ├── PcLiveGridCard.tsx            # Kartu status tiap PC (CPU/RAM snapshot, user aktif, timer sisa waktu, tombol lock/unlock)
 │   │       │   └── AiAlertDrawer.tsx             # Panel detail pelanggaran AI Guard (process_name, risk_score, reasoning, aksi ambil alih)
 │   │       └── pages/
-│   │           ├── PcMonitoringPage.tsx          # Dashboard lantai lab real-time berbasis WebSocket
+│   │   │   │   │── PcMonitoringPage.tsx          # Dashboard lantai lab real-time berbasis WebSocket
 │   │           └── SecurityAlertsPage.tsx        # Pusat penanganan insiden keamanan & log analisis AI LLM
 │   │
 │   ├── hooks/                                    # Custom hooks utilitas umum

@@ -9,7 +9,7 @@ backend/
 │   │   ├── deps.py                               # Dependency global: get_db, get_current_user, resolve_tenant, require_permission
 │   │   └── v1/
 │   │       ├── router.py                         # Aggregator seluruh router terautentikasi (/api/v1/...)
-│   │       └── public_router.py                  # Endpoint publik tanpa login (verifikasi QR surat & check-in booking)
+│   │       └── public_router.py                  # Endpoint publik tanpa login (verifikasi QR surat & check-in booking) Tambah endpoint GET /public/calendar (kalender warna prodi) & POST /public/approvals/one-click (verifikasi email dosen)
 │   │
 │   ├── common/                                   # Komponen dasar yang dipakai ulang oleh semua modul
 │   │   ├── base_model.py                         # DeclarativeBase + Mixin (UUIDv4, TimestampMixin, SoftDeleteMixin, TenantMixin)
@@ -65,19 +65,19 @@ backend/
 │   │   │   └── router.py                         # Endpoint /roles, /permissions, /user-roles, /overrides, & /role-requests
 │   │   │
 │   │   ├── approvals/                            # Generic Approval Engine (Dipakai Surat, Peminjaman & Sertifikat)
-│   │   │   ├── models.py                         # Tabel: approval_flows, approval_flow_steps, approval_requests, approval_tasks
+│   │   │   ├── models.py                         # Tabel: approval_flows, approval_flow_steps, approval_requests, approval_tasks Tambah model ApprovalActionToken
 │   │   │   ├── schemas.py                        # DTO konfigurasi langkah approval, inbox tugas, & aksi approve/reject/return
 │   │   │   ├── repository.py                     # Query inbox tugas pending per approver & riwayat keputusan
-│   │   │   ├── service.py                        # Mesin workflow: resolve kandidat approver via user_roles, snapshot flow, & transisi step
+│   │   │   ├── service.py                        # Mesin workflow: resolve kandidat approver via user_roles, snapshot flow, & transisi step Generator link email 1-klik + validasi idempotency token
 │   │   │   └── router.py                         # Endpoint /approval-flows & /approval-tasks (inbox persetujuan)
 │   │   │
 │   │   ├── letters/                              # Sistem Persuratan Dinamis, Penomoran & PDF Generator
-│   │   │   ├── models.py                         # Tabel: tenant_letterheads, document_number_formats, document_sequences, letter_types, letter_type_versions, letters, letter_attachments
+│   │   │   ├── models.py                         # Tabel: tenant_letterheads, document_number_formats, document_sequences, letter_types, letter_type_versions, letters, letter_attachments Tambah model ResearchOutput & SampleSubmission
 │   │   │   ├── schemas.py                        # DTO kop surat, pola nomor, template versi, pengajuan surat, & validasi form_data
 │   │   │   ├── repository.py                     # Query surat & atomic counter (SELECT ... FOR UPDATE pada document_sequences)
 │   │   │   ├── number_generator.py               # Parser pola nomor dinamis ({{SEQ}}/{{DOC_CODE}}/{{UNIT_CODE}}/{{ROMAN_MONTH}}/{{YEAR}})
 │   │   │   ├── pdf_renderer.py                   # Penggabung kop surat + HTML template + form_data + QR verifikasi menjadi PDF ke MinIO
-│   │   │   ├── service.py                        # Orkestrasi draft -> submit -> approval -> terbit nomor -> render PDF -> revoke
+│   │   │   ├── service.py                        # Orkestrasi draft -> submit -> approval -> terbit nomor -> render PDF -> revoke Validasi otomatis luaran penelitian & liability_status='cleared' sebelum Surat Bebas Lab terbit
 │   │   │   └── router.py                         # Endpoint /letterheads, /number-formats, /letter-types, & /letters
 │   │   │
 │   │   ├── rooms/                                # Manajemen Ruang Laboratorium & Jadwal Blokir
@@ -95,11 +95,19 @@ backend/
 │   │   │   └── router.py                         # Endpoint /assets/items, /assets/units, /assets/stocks, /assets/opnames, & /assets/damages
 │   │   │
 │   │   ├── bookings/                             # Peminjaman Ruang & Alat Terpadu (Anti-Bentrok)
-│   │   │   ├── models.py                         # Tabel: bookings, booking_resources
+│   │   │   ├── models.py                         # Tabel: bookings, booking_resources Tambah kolom logistik di Booking/BookingResource & model BookingResourceRevision
+│   │   │   ├── logistics_service.py              # [FILE BARU] Logika serah terima (Taken), pengembalian (Complete/Incomplete), auto-description, revisi alat + kirim ulang email
 │   │   │   ├── schemas.py                        # DTO pengajuan peminjaman multi-item, check-in/out QR, & pengembalian alat
 │   │   │   ├── repository.py                     # Query pengecekan irisan jadwal & penguncian stok (SELECT FOR UPDATE)
-│   │   │   ├── service.py                        # Logika validasi booking_rules, integrasi approval_requests, & serah terima barang
-│   │   │   └── router.py                         # Endpoint /bookings, /bookings/{id}/checkin, & /bookings/{id}/return
+│   │   │   ├── service.py                        # Logika validasi booking_rules, integrasi approval_requests, & serah terima barang Cek otomatis jam lembur (wajib overtime_letter_id) & preset item dari practicum_module_id
+│   │   │   └── router.py                         # Endpoint /bookings, /bookings/{id}/checkin, & /bookings/{id}/return Tambah endpoint /bookings/{id}/handover, /return, /revisions, & /liability
+│   │   │
+│   │   ├── practicums/                           # Master Mata Kuliah & Acara Praktikum
+│   │   │   ├── models.py                         # Model PracticumCourse & PracticumModule
+│   │   │   ├── schemas.py                        # DTO CRUD mata kuliah, acara praktikum, & default_items
+│   │   │   ├── repository.py                     # Query katalog praktikum per prodi
+│   │   │   ├── service.py                        # Logika upload modul PDF & manajemen daftar alat standar
+│   │   │   └── router.py                         # Endpoint /practicum-courses & /practicum-modules
 │   │   │
 │   │   ├── portal/                               # Portal Launcher Aplikasi Eksternal Kampus
 │   │   │   ├── models.py                         # Tabel: external_applications, application_roles
