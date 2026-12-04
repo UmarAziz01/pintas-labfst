@@ -112,9 +112,21 @@ def require_permission(
         request: Request,
         current_user: Annotated[CurrentUser, Depends(get_current_user)],
         tenant: Annotated[TenantContext, Depends(resolve_optional_tenant)],
+        db: Annotated[AsyncSession, Depends(get_db)],
     ) -> CurrentUser:
         resolved_tenant_id = str(tenant.tenant_id or current_user.tenant_id or "")
         target_org_path = request.headers.get(org_path_header)
+
+        grants = current_user.grants
+        if not current_user.is_platform_admin and not grants and resolved_tenant_id:
+            from app.modules.iam.service import load_user_grants_and_roles
+
+            try:
+                t_uuid = uuid.UUID(resolved_tenant_id)
+                u_uuid = uuid.UUID(current_user.user_id)
+                _, grants, _ = await load_user_grants_and_roles(db, u_uuid, t_uuid)
+            except ValueError:
+                grants = []
 
         ctx = PolicyContext(
             user_id=current_user.user_id,
@@ -122,7 +134,7 @@ def require_permission(
             is_platform_admin=current_user.is_platform_admin,
             target_org_path=target_org_path,
         )
-        if not PolicyEngine.evaluate(permission_code, current_user.grants, ctx):
+        if not PolicyEngine.evaluate(permission_code, grants, ctx):
             raise PermissionDenied(f"Missing required permission: {permission_code}")
         return current_user
 
