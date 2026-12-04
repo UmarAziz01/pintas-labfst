@@ -1,0 +1,720 @@
+Project Skema_DB_v3 {
+  database_type: 'PostgreSQL'
+  Note: 'Sistem Informasi Manajemen Laboratorium, Kendali Akses PC (T-RBAC), LIMS & AI Guard Agent'
+}
+
+////////////////////////////////////////////////////////
+// 1. CORE & MASTER STATUS
+////////////////////////////////////////////////////////
+
+Table status_master {
+  id uuid [pk, default: `gen_random_uuid()`]
+  code varchar(50) [not null, unique, note: 'Contoh: ACTIVE, INACTIVE, SUSPENDED, PENDING_VERIFICATION']
+  name varchar(100) [not null]
+  note text
+
+  Note: 'Master data status umum untuk entitas pengguna dan sistem'
+}
+
+Table institutions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  name varchar(150) [not null]
+  type varchar(50) [not null, note: 'University | Company | School | Government']
+  address text
+  phone varchar(30)
+  email varchar(100)
+  created_at bigint [default: `now()`]
+
+  Note: 'Master data instansi/lembaga asal pengguna (Internal/Eksternal)'
+}
+
+Table users {
+  id uuid [pk, default: `gen_random_uuid()`]
+  username varchar(100) [not null, unique]
+  email varchar(100) [not null, unique]
+  password_hash_default varchar(255) [note: 'Nullable jika menggunakan login OIDC SSO murni']
+  full_name varchar(150) [not null]
+  first_name varchar(75)
+  last_name varchar(75)
+  gender varchar(20) [note: 'L / P atau Male / Female']
+  birth_date date
+  phone varchar(30)
+  avatar_url varchar(255)
+  address text
+  year_enrolled varchar(10)
+  user_type varchar(30) [default: 'Internal', note: 'Internal | External']
+  institution_id uuid
+  status_id uuid
+  created_at bigint [default: `now()`]
+  updated_at bigint [default: `now()`]
+  deleted_at bigint [note: 'Soft delete untuk menjaga integritas audit trail']
+
+  Note: 'Tabel utama data pengguna platform terintegrasi'
+}
+
+////////////////////////////////////////////////////////
+// 2. IDENTITY PROVIDER & AUTENTIKASI OIDC (KEYCLOAK)
+////////////////////////////////////////////////////////
+
+Table user_identities {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  provider varchar(50) [not null, note: 'keycloak | authentik | google | github']
+  provider_sub varchar(255) [not null, note: 'Subject Claim ID unik dari OIDC Keycloak']
+  email_at_link_time varchar(100)
+  linked_at bigint [default: `now()`]
+
+  Note: 'Pemetaan identitas terdesentralisasi SSO OpenID Connect (OIDC)'
+}
+
+Table login_history {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid
+  ip_address varchar(45)
+  browser varchar(100)
+  operating_system varchar(100)
+  device varchar(100)
+  login_at bigint [default: `now()`]
+  logout_at bigint
+
+  Note: 'Catatan riwayat aktivitas login pengguna dari berbagai perangkat'
+}
+
+Table sessions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid
+  refresh_token text [not null]
+  expires_at bigint [not null]
+  created_at bigint [default: `now()`]
+
+  Note: 'Manajemen sesi JWT refresh token terenkripsi'
+}
+
+Table api_keys {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid
+  api_key varchar(255) [not null, unique]
+  expires_at bigint
+  created_at bigint [default: `now()`]
+
+  Note: 'Kunci akses API eksternal untuk integrasi layanan pihak ketiga'
+}
+
+Table mfa {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null, unique]
+  secret varchar(255) [not null]
+  enabled boolean [default: false]
+
+  Note: 'Pengaturan Multi-Factor Authentication (TOTP/Authenticator)'
+}
+
+////////////////////////////////////////////////////////
+// 3. PROFIL AKADEMIK & STRUKTUR ORGANISASI KAMPUS
+////////////////////////////////////////////////////////
+
+Table faculties {
+  id uuid [pk, default: `gen_random_uuid()`]
+  code varchar(20) [not null, unique]
+  name varchar(150) [not null]
+  deleted_at bigint
+
+  Note: 'Master data fakultas di lingkungan kampus'
+}
+
+Table study_programs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  faculty_id uuid [not null]
+  code varchar(20) [not null, unique]
+  name varchar(150) [not null]
+  deleted_at bigint
+
+  Note: 'Master data program studi di bawah fakultas'
+}
+
+Table student_profiles {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null, unique]
+  nim varchar(50) [not null, unique]
+  faculty_id uuid
+  study_program_id uuid
+  class_name varchar(50)
+  semester int
+  batch_year int
+  academic_status varchar(30) [default: 'ACTIVE', note: 'ACTIVE | LEAVE | GRADUATED | DROPOUT']
+  created_at bigint [default: `now()`]
+
+  Note: 'Profil akademik khusus mahasiswa'
+}
+
+Table lecturer_profiles {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null, unique]
+  nidn varchar(50) [unique]
+  nip varchar(50) [unique]
+  functional_position varchar(100)
+  degree varchar(100)
+  expertise varchar(255)
+  created_at bigint [default: `now()`]
+
+  Note: 'Profil akademik khusus dosen pengampu'
+}
+
+Table laboratory_staff_profiles {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null, unique]
+  employee_number varchar(50) [unique]
+  laboratory_id uuid
+  position varchar(100)
+  created_at bigint [default: `now()`]
+
+  Note: 'Profil staf / laboran laboratorium'
+}
+
+Table alumni_profiles {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null, unique]
+  graduation_year int
+  company varchar(150)
+  job_title varchar(100)
+  created_at bigint [default: `now()`]
+
+  Note: 'Profil data alumni untuk penelusuran Surat Bebas Lab'
+}
+
+Table external_participant_profiles {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null, unique]
+  identity_number varchar(50) [not null, note: 'NIK / Passport']
+  institution varchar(150)
+  position varchar(100)
+  created_at bigint [default: `now()`]
+
+  Note: 'Profil peserta eksternal dari luar kampus'
+}
+
+Table organizations {
+  id uuid [pk, default: `gen_random_uuid()`]
+  name varchar(150) [not null]
+  type varchar(50) [note: 'UKM | Himpunan | Komunitas']
+  description text
+  deleted_at bigint
+
+  Note: 'Master organisasi mahasiswa penanggung jawab kegiatan'
+}
+
+Table user_organizations {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  organization_id uuid [not null]
+  position varchar(100)
+  start_date date
+  end_date date
+
+  Note: 'Keanggotaan dan jabatan pengguna dalam organisasi'
+}
+
+////////////////////////////////////////////////////////
+// 4. SCOPED T-RBAC & OTORISASI
+////////////////////////////////////////////////////////
+
+Table roles {
+  id uuid [pk, default: `gen_random_uuid()`]
+  code varchar(50) [not null, unique, note: 'SUPER_ADMIN | KALAB | ASLAB | DOSEN | MAHASISWA']
+  name varchar(100) [not null]
+  description text
+  is_scoped boolean [default: false, note: 'True jika peran terbatas pada study_program/laboratory']
+  is_active boolean [default: true]
+  authentik_group_id varchar(100) [unique]
+  created_at bigint [default: `now()`]
+  updated_at bigint [default: `now()`]
+  deleted_at bigint
+
+  Note: 'Master peran pengguna dalam sistem T-RBAC'
+}
+
+Table permissions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  code varchar(100) [not null, unique, note: 'Contoh: lab:reserve, pc:remote_lock, asset:create']
+  name varchar(100) [not null]
+  module varchar(50) [not null]
+  description text
+  is_active boolean [default: true]
+  deleted_at bigint
+
+  Note: 'Master hak akses granular untuk evaluasi OPA/JWT'
+}
+
+Table user_roles {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  role_id uuid [not null]
+  scope_type varchar(50) [note: 'study_program | laboratory | NULL']
+  scope_id uuid [note: 'Merujuk ke study_programs.id atau laboratories.id']
+  assigned_at bigint [default: `now()`]
+  revoked_at bigint
+  is_active boolean [default: true]
+
+  Note: 'Penugasan peran pengguna dengan batasan wilayah (Scope T-RBAC)'
+}
+
+Table role_requests {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  role_id uuid [not null]
+  scope_type varchar(50)
+  scope_id uuid
+  status varchar(30) [default: 'pending', note: 'pending | approved | rejected']
+  supporting_doc_id uuid [note: 'Merujuk ke media.id']
+  reviewed_by uuid
+  reviewed_at bigint
+  note text
+  created_at bigint [default: `now()`]
+
+  Note: 'Permohonan peninggian peran pengguna (Self-Service Role Request)'
+}
+
+Table role_permissions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  role_id uuid [not null]
+  permission_id uuid [not null]
+
+  Note: 'Matriks pemetaan hak akses ke peran tertentu'
+}
+
+////////////////////////////////////////////////////////
+// 5. PERIODE AKADEMIK & MULTI-ASLAB PER PERIODE
+////////////////////////////////////////////////////////
+
+Table academic_periods {
+  id uuid [pk, default: `gen_random_uuid()`]
+  period_name varchar(50) [not null, unique, note: 'Contoh: 2025/2026 Ganjil']
+  start_date date [not null]
+  end_date date [not null]
+  is_active boolean [default: false, note: 'True jika periode sedang berjalan']
+  created_at bigint [default: `now()`]
+
+  Note: 'Master periode akademik / tahun ajaran kepengurusan lab'
+}
+
+Table lab_staff_assignments {
+  id uuid [pk, default: `gen_random_uuid()`]
+  laboratory_id uuid [not null]
+  user_id uuid [not null]
+  period_id uuid [not null]
+  role_title varchar(50) [not null, note: 'Koordinator Aslab | Aslab | Teknisi | Laboran']
+  sk_document_id uuid [note: 'Merujuk ke media.id']
+  is_active boolean [default: true]
+  start_date date
+  end_date date
+  created_at bigint [default: `now()`]
+
+  Note: 'Penugasan multi-aslab dan laboran per lab per periode (CRUD Kepengurusan)'
+}
+
+////////////////////////////////////////////////////////
+// 6. INVENTARISASI ASET & LIMS
+////////////////////////////////////////////////////////
+
+Table laboratories {
+  id uuid [pk, default: `gen_random_uuid()`]
+  study_program_id uuid
+  code varchar(30) [not null, unique, note: 'Contoh: LAB-KOMP-01']
+  name varchar(150) [not null]
+  location varchar(150)
+  capacity int [default: 0]
+  is_operational boolean [default: true]
+  created_at bigint [default: `now()`]
+  deleted_at bigint [note: 'Soft delete']
+
+  Note: 'Master ruang laboratorium komputer'
+}
+
+Table asset_categories {
+  id uuid [pk, default: `gen_random_uuid()`]
+  code varchar(30) [not null, unique]
+  name varchar(100) [not null]
+  type varchar(20) [not null, note: 'permanent | consumable']
+  deleted_at bigint [note: 'Soft delete']
+
+  Note: 'Kategori aset: Permanen (PC, Proyektor) vs Habis Pakai (Kertas, RJ45)'
+}
+
+Table lab_assets {
+  id uuid [pk, default: `gen_random_uuid()`]
+  laboratory_id uuid [not null]
+  category_id uuid [not null]
+  asset_code varchar(100) [not null, unique, note: 'Kode Inventaris Barcode / QR']
+  name varchar(150) [not null]
+  brand_model varchar(100)
+  serial_number varchar(100)
+  asset_type varchar(20) [not null, note: 'permanent | consumable']
+  condition_status varchar(25) [default: 'good', note: 'good | light_damage | heavy_damage | decommissioned']
+  is_pc boolean [default: false, note: 'True jika barang adalah workstation PC']
+  location_detail varchar(100) [note: 'Misal: Meja Baris A / Rak 02']
+  created_at bigint [default: `now()`]
+  updated_at bigint [default: `now()`]
+  deleted_at bigint [note: 'Soft delete untuk menjaga integritas LIMS']
+
+  Note: 'Master data seluruh aset fisik laboratorium (Permanen & Habis Pakai)'
+}
+
+Table pc_assets {
+  id uuid [pk, default: `gen_random_uuid()`]
+  laboratory_id uuid [not null]
+  asset_id uuid [unique, note: 'Relasi ke lab_assets untuk pencatatan LIMS']
+  alias_pc varchar(50) [note: 'Nama ramah PC, misal: PC-01 (Dekat Pintu)']
+  hostname varchar(100) [not null, unique, note: 'Nama Host OS Windows/Linux, misal: LAB-A-01']
+  ip_address varchar(45)
+  mac_address varchar(17) [unique]
+  status varchar(30) [default: 'offline', note: 'offline | locked | in_use | suspended | maintenance']
+  processor_spec varchar(100)
+  ram_gb int
+  storage_spec varchar(100)
+  telemetry_snapshot jsonb [note: 'Snapshot CPU %, RAM %, Disk Free, Net IO dari heartbeat terakhir']
+  redis_state_key varchar(100) [note: 'Key caching status di Redis O(1)']
+  last_ping_at bigint [note: 'Heartbeat daemon 10s']
+  created_at bigint [default: `now()`]
+  updated_at bigint [default: `now()`]
+
+  Note: 'Master Workstation PC dan status jaringan endpoint daemon'
+}
+
+Table consumable_stock {
+  id uuid [pk, default: `gen_random_uuid()`]
+  asset_id uuid [not null, unique]
+  current_stock int [default: 0]
+  unit_name varchar(30) [not null, note: 'pcs | box | meter | roll']
+  min_stock_threshold int [default: 5, note: 'Batas minimal pemicu alarm stok tipis']
+  updated_at bigint [default: `now()`]
+
+  Note: 'Pencatatan stok riil barang habis pakai'
+}
+
+Table consumable_stock_logs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  consumable_stock_id uuid [not null]
+  user_id uuid [not null, note: 'Aktor yang mengubah stok']
+  change_type varchar(20) [not null, note: 'stock_in | stock_out | adjustment']
+  quantity int [not null]
+  notes text
+  created_at bigint [default: `now()`]
+
+  Note: 'Log mutasi keluar/masuk barang habis pakai (Immutable)'
+}
+
+////////////////////////////////////////////////////////
+// 7. PERSURATAN DINAMIS & RESERVASI FSM
+////////////////////////////////////////////////////////
+
+Table letter_templates {
+  id uuid [pk, default: `gen_random_uuid()`]
+  code varchar(50) [not null, unique, note: 'SURAT_PRAKTIKUM | SURAT_BEBAS_LAB']
+  name varchar(150) [not null]
+  category varchar(50) [note: 'personal | organization | class']
+  content_html text [not null]
+  form_schema jsonb [not null, note: 'JSON Schema form dinamis frontend']
+  approval_flow_schema jsonb [not null, note: 'JSON tahapan approval: [{"step":1, "role":"ASLAB"}]']
+  is_active boolean [default: true]
+  created_by uuid
+  created_at bigint [default: `now()`]
+  updated_at bigint [default: `now()`]
+  deleted_at bigint [note: 'Soft delete']
+
+  Note: 'Template surat dinamis dan konfigurasi alur persetujuan FSM'
+}
+
+Table surat_peminjaman {
+  id uuid [pk, default: `gen_random_uuid()`]
+  document_number varchar(100) [unique]
+  user_id uuid [not null, note: 'Pemohon']
+  template_id uuid [not null]
+  laboratory_id uuid [not null]
+  pc_id uuid [note: 'Nullable jika meminjam 1 ruang lab penuh']
+  purpose text [not null]
+  start_time bigint [not null]
+  end_time bigint [not null]
+  status varchar(30) [default: 'pending', note: 'pending | approved | active | completed | rejected | expired']
+  dynamic_data jsonb [note: 'Isian form dinamis pengguna']
+  current_approval_step int [default: 1]
+  approved_by uuid
+  approved_at bigint
+  qr_hash varchar(255) [unique, note: 'Token enkripsi unik untuk validasi QR Surat Bebas Lab']
+  created_at bigint [default: `now()`]
+  updated_at bigint [default: `now()`]
+
+  Note: 'Transaksi perizinan lab/PC menggunakan Finite State Machine (FSM)'
+}
+
+Table surat_approvals {
+  id uuid [pk, default: `gen_random_uuid()`]
+  surat_peminjaman_id uuid [not null]
+  approver_id uuid [not null]
+  step int [not null]
+  status varchar(20) [not null, note: 'approved | rejected']
+  notes text
+  created_at bigint [default: `now()`]
+
+  Note: 'Catatan jejak persetujuan/penolakan berjenjang'
+}
+
+////////////////////////////////////////////////////////
+// 8. PELAPORAN KERUSAKAN & MAINTENANCE
+////////////////////////////////////////////////////////
+
+Table asset_damage_reports {
+  id uuid [pk, default: `gen_random_uuid()`]
+  asset_id uuid [not null]
+  laboratory_id uuid [not null]
+  reported_by uuid [not null, note: 'Mahasiswa / Aslab / Dosen']
+  damage_level varchar(20) [not null, note: 'light | medium | critical']
+  description text [not null]
+  photo_url varchar(255)
+  status varchar(30) [default: 'reported', note: 'reported | in_maintenance | repaired | decommissioned']
+  created_at bigint [default: `now()`]
+  updated_at bigint [default: `now()`]
+
+  Note: 'Pelaporan insiden barang rusak oleh pengguna lab atau aslab'
+}
+
+Table asset_maintenance_logs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  damage_report_id uuid [not null]
+  handled_by uuid [not null, note: 'Aslab / Teknisi']
+  action_taken text [not null]
+  repair_cost decimal(12,2) [default: 0.00]
+  status_after varchar(30) [not null, note: 'repaired | replaced | written_off']
+  repaired_at bigint [default: `now()`]
+
+  Note: 'Catatan perbaikan dan rekap biaya maintenance barang rusak'
+}
+
+////////////////////////////////////////////////////////
+// 9. TELEMETRI PC & AI GUARD AGENT
+////////////////////////////////////////////////////////
+
+Table pc_sessions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  pc_id uuid [not null]
+  user_id uuid [not null]
+  surat_peminjaman_id uuid
+  login_at bigint [default: `now()`]
+  logout_at bigint
+  end_reason varchar(50) [default: 'NORMAL_LOGOUT', note: 'NORMAL_LOGOUT | TIME_EXPIRED | KILLED_BY_AI | FORCED_BY_ADMIN']
+
+  Note: 'Pencatatan sesi aktual login/logout mahasiswa di PC fisik'
+}
+
+Table pc_connection_logs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  pc_id uuid [not null]
+  event_type varchar(30) [not null, note: 'online | offline | heartbeat_timeout']
+  notes text
+  logged_at bigint [default: `now()`]
+
+  Note: 'Log event koneksi daemon (online/offline)'
+}
+
+Table security_alerts {
+  id uuid [pk, default: `gen_random_uuid()`]
+  pc_id uuid [not null]
+  user_id uuid
+  alert_type varchar(50) [not null, note: 'kiosk_killed | watchdog_tampered | unauthorized_app']
+  severity varchar(20) [default: 'high', note: 'low | medium | high | critical']
+  message text [not null]
+  status varchar(20) [default: 'unresolved', note: 'unresolved | resolved | false_alarm']
+  resolved_by uuid
+  resolved_at bigint
+  resolution_note text
+  created_at bigint [default: `now()`]
+
+  Note: 'Log alarm indikasi pelanggaran keamanan pada workstation'
+}
+
+Table ai_telemetry_logs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  pc_id uuid [not null]
+  process_name varchar(100)
+  window_title varchar(255)
+  ai_risk_score int [note: 'Skor risiko 0-100 dari LLM API']
+  ai_reasoning text
+  action_taken varchar(50) [note: 'IGNORE | WARN_USER | KILL_PROCESS | LOCK_WORKSTATION']
+  created_at bigint [default: `now()`]
+
+  Note: 'Log analisis AI LLM terhadap telemetri PC'
+}
+
+////////////////////////////////////////////////////////
+// 10. NOTIFIKASI, OUTBOX & SYSTEM TOOLS
+////////////////////////////////////////////////////////
+
+Table notifications {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  title varchar(150) [not null]
+  message text [not null]
+  is_read boolean [default: false]
+  created_at bigint [default: `now()`]
+
+  Note: 'Notifikasi in-app push untuk pengguna'
+}
+
+Table notification_outbox {
+  id uuid [pk, default: `gen_random_uuid()`]
+  reference_id uuid
+  user_id uuid
+  channel varchar(20) [not null, note: 'email | telegram | whatsapp']
+  destination varchar(100) [not null]
+  subject varchar(150)
+  content text [not null]
+  status varchar(20) [default: 'pending', note: 'pending | processing | sent | failed']
+  retry_count int [default: 0]
+  error_message text
+  sent_at bigint
+  created_at bigint [default: `now()`]
+
+  Note: 'Transactional Outbox Pattern untuk pengiriman WA/Email asinkron'
+}
+
+Table media {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid
+  file_name varchar(255) [not null]
+  file_url varchar(255) [not null]
+  mime_type varchar(100)
+  file_size bigint
+  created_at bigint [default: `now()`]
+
+  Note: 'Metadata penyimpanan file upload'
+}
+
+Table preferences {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null, unique]
+  language varchar(10) [default: 'id']
+  theme varchar(20) [default: 'light']
+  timezone varchar(50) [default: 'Asia/Jakarta']
+  notification_enabled boolean [default: true]
+
+  Note: 'Pengaturan preferensi antarmuka pengguna'
+}
+
+Table audit_logs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid
+  module varchar(50) [not null]
+  action varchar(50) [not null]
+  before_data jsonb
+  after_data jsonb
+  created_at bigint [default: `now()`]
+
+  Note: 'Jejak audit perubahan data kritis sistem'
+}
+
+Table external_applications {
+  id uuid [pk, default: `gen_random_uuid()`]
+  name varchar(100) [not null]
+  slug varchar(100) [not null, unique]
+  description text
+  app_url varchar(255) [not null]
+  icon_url varchar(255)
+  open_mode varchar(20) [default: 'same_tab', note: 'same_tab | new_tab | iframe']
+  display_order int [default: 0]
+  is_active boolean [default: true]
+  created_by uuid
+  created_at bigint [default: `now()`]
+  updated_at bigint [default: `now()`]
+
+  Note: 'Portal launcher aplikasi eksternal'
+}
+
+Table application_roles {
+  id uuid [pk, default: `gen_random_uuid()`]
+  application_id uuid [not null]
+  role_id uuid [not null]
+  created_at bigint [default: `now()`]
+
+  Note: 'Mapping batasan akses aplikasi eksternal per peran'
+}
+
+////////////////////////////////////////////////////////
+// RELASI FOREIGN KEY (REFERENCES)
+////////////////////////////////////////////////////////
+
+Ref: users.institution_id > institutions.id
+Ref: users.status_id > status_master.id
+
+Ref: user_identities.user_id > users.id
+Ref: login_history.user_id > users.id
+Ref: sessions.user_id > users.id
+Ref: api_keys.user_id > users.id
+Ref: mfa.user_id > users.id
+
+Ref: study_programs.faculty_id > faculties.id
+Ref: student_profiles.user_id > users.id
+Ref: student_profiles.faculty_id > faculties.id
+Ref: student_profiles.study_program_id > study_programs.id
+Ref: lecturer_profiles.user_id > users.id
+Ref: laboratory_staff_profiles.user_id > users.id
+Ref: alumni_profiles.user_id > users.id
+Ref: external_participant_profiles.user_id > users.id
+Ref: user_organizations.user_id > users.id
+Ref: user_organizations.organization_id > organizations.id
+
+Ref: user_roles.user_id > users.id
+Ref: user_roles.role_id > roles.id
+Ref: role_requests.user_id > users.id
+Ref: role_requests.role_id > roles.id
+Ref: role_permissions.role_id > roles.id
+Ref: role_permissions.permission_id > permissions.id
+
+Ref: lab_staff_assignments.laboratory_id > laboratories.id
+Ref: lab_staff_assignments.user_id > users.id
+Ref: lab_staff_assignments.period_id > academic_periods.id
+
+Ref: laboratories.study_program_id > study_programs.id
+Ref: lab_assets.laboratory_id > laboratories.id
+Ref: lab_assets.category_id > asset_categories.id
+Ref: pc_assets.laboratory_id > laboratories.id
+Ref: pc_assets.asset_id - lab_assets.id
+Ref: consumable_stock.asset_id - lab_assets.id
+Ref: consumable_stock_logs.consumable_stock_id > consumable_stock.id
+Ref: consumable_stock_logs.user_id > users.id
+
+Ref: letter_templates.created_by > users.id
+Ref: surat_peminjaman.user_id > users.id
+Ref: surat_peminjaman.template_id > letter_templates.id
+Ref: surat_peminjaman.laboratory_id > laboratories.id
+Ref: surat_peminjaman.pc_id > pc_assets.id
+Ref: surat_approvals.surat_peminjaman_id > surat_peminjaman.id
+Ref: surat_approvals.approver_id > users.id
+
+Ref: asset_damage_reports.asset_id > lab_assets.id
+Ref: asset_damage_reports.laboratory_id > laboratories.id
+Ref: asset_damage_reports.reported_by > users.id
+Ref: asset_maintenance_logs.damage_report_id > asset_damage_reports.id
+Ref: asset_maintenance_logs.handled_by > users.id
+
+Ref: pc_sessions.pc_id > pc_assets.id
+Ref: pc_sessions.user_id > users.id
+Ref: pc_sessions.surat_peminjaman_id > surat_peminjaman.id
+Ref: pc_connection_logs.pc_id > pc_assets.id
+Ref: security_alerts.pc_id > pc_assets.id
+Ref: security_alerts.user_id > users.id
+Ref: ai_telemetry_logs.pc_id > pc_assets.id
+
+Ref: notifications.user_id > users.id
+Ref: notification_outbox.user_id > users.id
+Ref: media.user_id > users.id
+Ref: preferences.user_id - users.id
+Ref: audit_logs.user_id > users.id
+Ref: external_applications.created_by > users.id
+Ref: application_roles.application_id > external_applications.id
+Ref: application_roles.role_id > roles.id
+
+Ref: role_requests.reviewed_by > users.id
+Ref: role_requests.supporting_doc_id > media.id
+Ref: lab_staff_assignments.sk_document_id > media.id
+Ref: laboratory_staff_profiles.laboratory_id > laboratories.id
+Ref: surat_peminjaman.approved_by > users.id
+Ref: security_alerts.resolved_by > users.id
