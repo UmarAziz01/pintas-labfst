@@ -1,0 +1,191 @@
+frontend/
+├── public/
+│   ├── favicon.svg                               # Ikon aplikasi One Gate
+│   └── locales/                                  # File terjemahan statis i18n (id.json, en.json)
+│       ├── id.json
+│       └── en.json
+│
+├── src/
+│   ├── app/                                      # Konfigurasi inti root aplikasi & routing
+│   │   ├── App.tsx                               # Komponen root yang membungkus Providers & RouterProvider
+│   │   ├── providers.tsx                         # QueryClientProvider (TanStack Query), ThemeProvider, & Toaster
+│   │   └── router.tsx                            # Definisi seluruh route, lazy-loading halaman, & guard akses
+│   │
+│   ├── core/                                     # Infrastruktur teknis lintas fitur (HTTP, Auth, Tenant, Permissions)
+│   │   ├── api/
+│   │   │   ├── client.ts                         # Instance Fetch/Axios dengan interceptor Bearer JWT, refresh token otomatis, & header X-Tenant-Slug
+│   │   │   ├── queryKeys.ts                      # Factory terpusat TanStack Query Keys per tenant (mencegah cache bocor antar tenant)
+│   │   │   ├── errorHandler.ts                   # Normalisasi error HTTP FastAPI (401, 403, 409 ScheduleConflict, 422 Validation)
+│   │   │   └── generated.d.ts                    # Tipe TypeScript hasil generate otomatis dari /openapi.json FastAPI
+│   │   ├── auth/
+│   │   │   ├── authStore.ts                      # State sesi aktif (user, accessToken, activeTenant, effectivePermissions[])
+│   │   │   ├── pkce.ts                           # Generator code_verifier & code_challenge OAuth2 PKCE untuk Keycloak SSO
+│   │   │   └── RouteGuards.tsx                   # Komponen <ProtectedRoute />, <GuestOnlyRoute />, & <PermissionGuard />
+│   │   ├── tenant/
+│   │   │   ├── tenantResolver.ts                 # Deteksi slug tenant dari subdomain (uinsa.onegate.id) atau URL path
+│   │   │   └── useTenantContext.ts               # Hook mengambil metadata tenant aktif (logo, tema default, fitur paket SaaS)
+│   │   └── ws/
+│   │       └── socketClient.ts                   # [FASE 2] Client WebSocket auto-reconnect untuk stream status PC & alert AI Guard
+│   │
+│   ├── components/                               # Komponen UI reusable & mesin perender dinamis
+│   │   ├── ui/                                   # Komponen atomik shadcn/ui (Button, Input, Select, Dialog, Sheet, Table, Badge, Tabs, Calendar, Tooltip)
+│   │   ├── layout/                               # Kerangka antarmuka utama
+│   │   │   ├── AppShell.tsx                      # Layout utama (Sidebar + Header + Main Content Area)
+│   │   │   ├── SidebarNav.tsx                    # Navigasi menu dinamis yang memfilter item berdasarkan permission user
+│   │   │   ├── Topbar.tsx                        # Header bar (Tenant Switcher, Notification Bell, User Profile Dropdown)
+│   │   │   ├── ThemeSelector.tsx                 # Pemilih preset tema CSS (selaras dengan tmplt-fe-react)
+│   │   │   ├── ModeSelector.tsx                  # Pemilih Light / Dark mode (persist ke localStorage & preferences DB)
+│   │   │   └── LanguageSelector.tsx              # Pemilih bahasa ID / EN
+│   │   ├── dynamic-form/                         # Engine Form Dinamis Persuratan (JSON Schema)
+│   │   │   ├── DynamicFormRenderer.tsx           # Perender otomatis field form dari letter_type_versions.form_schema
+│   │   │   ├── fieldRegistry.tsx                 # Mapping tipe field JSON Schema (text, textarea, date, select, org_unit_picker, file)
+│   │   │   └── schemaToZod.ts                    # Konverter aturan validasi JSON Schema ke skema Zod untuk React Hook Form
+│   │   ├── workflow-builder/                     # Visual Builder Alur Persetujuan
+│   │   │   ├── ApprovalFlowEditor.tsx            # Editor interaktif langkah approval_flow_steps (urutan, role/user, scope_rule, SLA)
+│   │   │   └── ApprovalTimeline.tsx              # Komponen visual riwayat & progres step approval_tasks pada detail surat/booking
+│   │   └── shared/                               # Komponen bisnis bersama
+│   │       ├── DataTable.tsx                     # Tabel server-side pagination, sorting, & filter terintegrasi TanStack Table + Query
+│   │       ├── OrgUnitTreeSelect.tsx             # Dropdown hierarki pohon Fakultas > Prodi > Lab
+│   │       ├── FileUploader.tsx                  # Komponen unggah file ke MinIO via /media/upload + preview presigned URL
+│   │       ├── QrCodeViewer.tsx                  # Generator & tombol unduh QR Code verifikasi surat/tiket booking
+│   │       ├── QrScannerModal.tsx                # Pemindai kamera QR Code untuk check-in ruang & scan unit aset
+│   │       └── StatusBadge.tsx                   # Badge warna terstandar untuk seluruh status FSM (draft, pending, approved, in_use, dll.)
+│   │
+│   ├── features/                                 # Modul Fitur Bisnis (1:1 dengan backend/app/modules/)
+│   │   │
+│   │   ├── auth/                                 # 1. Autentikasi Hybrid (Lokal + Keycloak SSO) & MFA
+│   │   │   ├── api/useAuthMutations.ts           # Hook TanStack Query: useLoginLocal, useOidcCallback, useRefreshToken, useLogout, useVerifyMfa
+│   │   │   ├── components/LoginForm.tsx          # Form login internal + tombol dinamis IdP tenant ("Login dengan SSO Kampus")
+│   │   │   ├── components/MfaChallengeForm.tsx   # Form input kode 6 digit TOTP Authenticator
+│   │   │   └── pages/
+│   │   │       ├── LoginPage.tsx                 # Halaman masuk utama
+│   │   │       ├── OidcCallbackPage.tsx          # Halaman penangkap kode otorisasi Keycloak PKCE
+│   │   │       └── ResetPasswordPage.tsx         # Halaman lupa & atur ulang kata sandi lokal
+│   │   │
+│   │   ├── dashboard/                            # 2. Ringkasan Eksekutif & Operasional
+│   │   │   ├── api/useDashboardStats.ts          # Query metrik ringkasan sesuai role (tugas approval, jadwal lab hari ini, stok menipis)
+│   │   │   ├── components/StatCards.tsx          # Kartu KPI utama
+│   │   │   ├── components/TodayScheduleList.tsx  # Daftar pemakaian ruang lab hari ini
+│   │   │   └── pages/DashboardPage.tsx           # Halaman beranda setelah login
+│   │   │
+│   │   ├── approvals/                            # 3. Inbox Persetujuan Terpadu (Surat, Peminjaman, Sertifikat)
+│   │   │   ├── api/useApprovals.ts               # Query inbox approval_tasks & mutation approve/reject/return + signature_hash
+│   │   │   ├── components/ApprovalActionModal.tsx# Modal konfirmasi setujui/tolak/kembalikan beserta catatan
+│   │   │   ├── components/FlowListTable.tsx      # Tabel daftar template alur approval_flows
+│   │   │   └── pages/
+│   │   │       ├── ApprovalInboxPage.tsx         # Halaman "Perlu Persetujuan Saya"
+│   │   │       └── ApprovalFlowsPage.tsx         # Halaman konfigurasi alur persetujuan (Admin Tenant)
+│   │   │
+│   │   ├── letters/                              # 4. Sistem Persuratan Dinamis, Kop Surat & Format Penomoran
+│   │   │   ├── api/
+│   │   │   │   ├── useLetters.ts                 # Query daftar surat, detail, submit, issue, revoke, & download PDF
+│   │   │   │   └── useLetterConfig.ts            # Query & mutation letter_types, versions, letterheads, & document_number_formats
+│   │   │   ├── components/
+│   │   │   │   ├── LetterTemplateEditor.tsx      # Rich-text editor TipTap + panel sisip variabel {{NAMA}}, {{NIM}}, {{SEQ}}
+│   │   │   │   ├── FormSchemaBuilder.tsx         # Visual builder pembuat field form dinamis (JSON Schema) per jenis surat
+│   │   │   │   ├── NumberFormatBuilder.tsx       # Editor pola nomor surat + live preview hasil render (misal 001/SBL/UINSA/XII/2026)
+│   │   │   │   └── LetterheadEditor.tsx          # Editor kop surat institusi/fakultas (upload logo kiri/kanan + header HTML)
+│   │   │   └── pages/
+│   │   │       ├── LettersListPage.tsx           # Daftar surat masuk/keluar/pengajuan saya
+│   │   │       ├── LetterCreatePage.tsx          # Halaman pilih jenis surat & isi DynamicFormRenderer
+│   │   │       ├── LetterDetailPage.tsx          # Preview dokumen, status approval timeline, QR validasi, & unduh PDF
+│   │   │       └── LetterAdminConfigPage.tsx     # Halaman pengaturan Jenis Surat, Kop, & Format Nomor (Admin)
+│   │   │
+│   │   ├── rooms/                                # 5. Manajemen Ruang Laboratorium & Jadwal Blokir
+│   │   │   ├── api/useRooms.ts                   # Query katalog ruang, kalender okupansi, & mutation room_blocks
+│   │   │   ├── components/RoomCalendarView.tsx   # Kalender mingguan okupansi ruang (bookings + room_blocks)
+│   │   │   ├── components/RoomFormModal.tsx      # Modal tambah/edit ruang & aturan booking_rules (jam buka, durasi maks)
+│   │   │   └── pages/
+│   │   │       ├── RoomsCatalogPage.tsx          # Daftar ruang lab beserta status & fasilitas
+│   │   │       └── RoomDetailSchedulePage.tsx    # Detail fasilitas ruang, kalender ketersediaan, & kelola jadwal libur/blokir
+│   │   │
+│   │   ├── inventory/                            # 6. Inventaris Aset (Individual, Quantity, Consumable) & Maintenance
+│   │   │   ├── api/
+│   │   │   │   ├── useInventory.ts               # Query asset_items, asset_units, asset_stocks, & ledger mutasi
+│   │   │   │   └── useAssetOperations.ts         # [FASE 2] Mutation transfers, stock_opnames, & damage_reports
+│   │   │   ├── components/
+│   │   │   │   ├── AssetUnitTable.tsx            # Tabel unit fisik individual (kode QR, serial number, kondisi, lokasi)
+│   │   │   │   ├── StockAdjustModal.tsx          # Modal stok masuk/keluar/penyesuaian barang habis pakai
+│   │   │   │   └── DamageReportModal.tsx         # Form pelaporan kerusakan alat + unggah foto bukti
+│   │   │   └── pages/
+│   │   │       ├── InventoryCatalogPage.tsx      # Master katalog barang & kategori bertingkat
+│   │   │       ├── InventoryUnitsStockPage.tsx   # Pelacakan unit fisik & saldo stok per gudang/ruang
+│   │   │       ├── StockOpnamePage.tsx           # [FASE 2] Lembar kerja hitung fisik stock opname berkala
+│   │   │       └── MaintenanceListPage.tsx       # [FASE 2] Daftar tiket kerusakan & log biaya perbaikan
+│   │   │
+│   │   ├── bookings/                             # 7. Peminjaman Ruang & Alat Terpadu (Anti-Bentrok)
+│   │   │   ├── api/useBookings.ts                # Query daftar peminjaman, cek ketersediaan slot, create, check-in, & return
+│   │   │   ├── components/
+│   │   │   │   ├── BookingWizardForm.tsx         # Form multi-step peminjaman (pilih waktu -> pilih ruang & banyak alat -> tautkan surat)
+│   │   │   │   ├── ResourceSelectorCart.tsx      # Keranjang pemilihan ruang + unit alat spesifik + jumlah barang quantity
+│   │   │   │   └── HandoverReturnModal.tsx       # Form serah terima & pengembalian alat beserta cek kondisi fisik
+│   │   │   └── pages/
+│   │   │       ├── BookingsListPage.tsx          # Riwayat & status peminjaman ruang/alat
+│   │   │       ├── BookingCreatePage.tsx         # Halaman pengajuan peminjaman baru
+│   │   │       └── BookingDetailPage.tsx         # Detail tiket QR, daftar sumber daya dipinjam, timeline approval, & aksi check-in/out
+│   │   │
+│   │   ├── org-units/                            # 8. Struktur Organisasi Kampus, Periode Akademik & Kepengurusan Lab
+│   │   │   ├── api/useOrgUnits.ts                # Query pohon org_units, academic_periods, organizations, & lab_assignments
+│   │   │   ├── components/OrgTreeBrowser.tsx     # Komponen pohon interaktif Fakultas > Prodi > Laboratorium
+│   │   │   └── pages/
+│   │   │       ├── OrgStructurePage.tsx          # Manajemen hierarki unit organisasi & periode akademik aktif
+│   │   │       └── LabAssignmentsPage.tsx        # [FASE 2] Manajemen penugasan Koordinator Aslab, Aslab, & Laboran per periode
+│   │   │
+│   │   ├── iam/                                  # 9. Kontrol Akses Fleksibel (Scoped RBAC + Override + Self-Service Role)
+│   │   │   ├── api/useIam.ts                     # Query & mutation roles, permissions, role_permissions, user_roles, overrides, role_requests
+│   │   │   ├── components/
+│   │   │   │   ├── PermissionMatrixGrid.tsx      # Matriks centang Role x Permission (allow/deny + kondisi ABAC)
+│   │   │   │   ├── AssignRoleScopeModal.tsx      # Modal pemberian role ke user dengan pilihan unit scope & masa berlaku
+│   │   │   │   └── UserOverrideModal.tsx         # Modal pengecualian izin khusus per individu
+│   │   │   └── pages/
+│   │   │       ├── RolesPermissionsPage.tsx      # Manajemen role & matriks hak akses tenant
+│   │   │       ├── MembersAccessPage.tsx         # Daftar anggota tenant, profil akademik, & penugasan role aktif
+│   │   │       └── RoleRequestsPage.tsx          # Halaman pengajuan role mandiri (mahasiswa daftar aslab) & persetujuan admin
+│   │   │
+│   │   ├── portal/                               # 10. Portal Launcher Aplikasi Eksternal
+│   │   │   ├── api/usePortalApps.ts              # Query daftar aplikasi sesuai role user & CRUD katalog aplikasi
+│   │   │   └── pages/PortalLauncherPage.tsx      # Halaman grid shortcut aplikasi kampus (SIAKAD, E-Learning, Repository, dll.)
+│   │   │
+│   │   ├── settings/                             # 11. Pengaturan Tenant SaaS, Langganan, SSO & Audit Log
+│   │   │   ├── api/useTenantSettings.ts          # Query/mutation profil tenant, paket subscription, tenant_identity_providers, & audit_logs
+│   │   │   └── pages/
+│   │   │       ├── TenantGeneralSettingsPage.tsx # Profil institusi, logo, subdomain/custom domain, & pengaturan umum
+│   │   │       ├── TenantSsoConfigPage.tsx       # Konfigurasi Keycloak Realm / OIDC Issuer mandiri per tenant
+│   │   │       ├── SubscriptionUsagePage.tsx     # Informasi paket SaaS (FREE/PRO/ENTERPRISE) & pemakaian kuota ruang/user/aset
+│   │   │       └── AuditLogsPage.tsx             # Penelusuran jejak audit perubahan data sensitif (before/after JSON diff)
+│   │   │
+│   │   ├── public-verify/                        # 12. Halaman Verifikasi Publik (Tanpa Login)
+│   │   │   ├── api/usePublicVerify.ts            # Query endpoint publik /public/verify/letter/:qrToken & /booking/:qrToken
+│   │   │   └── pages/VerifyDocumentPage.tsx      # Halaman resmi bukti keaslian surat/tiket saat QR Code dipindai pihak luar
+│   │   │
+│   │   └── pc-control/                           # 13. [FASE 2] Monitoring PC Real-Time & AI Guard Agent
+│   │       ├── api/usePcControl.ts               # Query status PC, sesi aktif, security_alerts, ai_telemetry_logs, & mutation remote command
+│   │       ├── components/
+│   │       │   ├── PcLiveGridCard.tsx            # Kartu status tiap PC (CPU/RAM snapshot, user aktif, timer sisa waktu, tombol lock/unlock)
+│   │       │   └── AiAlertDrawer.tsx             # Panel detail pelanggaran AI Guard (process_name, risk_score, reasoning, aksi ambil alih)
+│   │       └── pages/
+│   │           ├── PcMonitoringPage.tsx          # Dashboard lantai lab real-time berbasis WebSocket
+│   │           └── SecurityAlertsPage.tsx        # Pusat penanganan insiden keamanan & log analisis AI LLM
+│   │
+│   ├── hooks/                                    # Custom hooks utilitas umum
+│   │   ├── useDebounce.ts                        # Penunda input pencarian tabel agar tidak membanjiri API
+│   │   ├── usePermission.ts                      # Hook pengecekan izin cepat di komponen: const canApprove = usePermission('letter:approve')
+│   │   └── useDocumentTitle.ts                   # Pengatur judul tab browser dinamis sesuai halaman & nama tenant
+│   │
+│   ├── lib/                                      # Fungsi helper murni tanpa ketergantungan React
+│   │   ├── cn.ts                                 # Helper penggabung kelas Tailwind (clsx + tailwind-merge)
+│   │   └── formatters.ts                         # Format tanggal/waktu sesuai timezone tenant, format Rupiah, & ukuran byte
+│   │
+│   ├── styles/                                   # Stylesheet global & preset tema CSS
+│   │   ├── globals.css                           # Import Tailwind CSS & variabel CSS dasar
+│   │   └── themes.css                            # Definisi variabel warna preset tema (seperti theme-dala, theme-mercury)
+│   │
+│   └── main.tsx                                  # Entrypoint Vite (render <App /> ke DOM #root)
+│
+├── .dockerignore                                 # Abaikan node_modules, dist, .env saat build image Docker
+├── .env.example                                  # Contoh variabel lingkungan (VITE_API_BASE_URL, VITE_WS_URL, VITE_ROOT_DOMAIN)
+├── Dockerfile                                    # Multi-stage build (Node builder -> Nginx / Caddy static server)
+├── index.html                                    # Template HTML utama Vite
+├── package.json                                  # Dependensi (react, @tanstack/react-query, react-router-dom, zustand, zod, react-hook-form, lucide-react, tailwindcss)
+├── tsconfig.json                                 # Konfigurasi TypeScript strict mode & path alias (@/* -> ./src/*)
+└── vite.config.ts                                # Konfigurasi Vite, plugin React, proxy API lokal, & alias path

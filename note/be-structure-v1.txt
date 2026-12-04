@@ -1,0 +1,163 @@
+backend/
+├── alembic/                                      # Manajemen migrasi skema PostgreSQL
+│   ├── versions/                                 # File migrasi berurutan (ekstensi btree_gist, tabel, exclusion, RLS, trigger)
+│   ├── env.py                                    # Konfigurasi koneksi async SQLAlchemy untuk Alembic
+│   └── script.py.mako                            # Template generator file migrasi baru
+│
+├── app/
+│   ├── api/                                      # Layer routing & dependency injection HTTP
+│   │   ├── deps.py                               # Dependency global: get_db, get_current_user, resolve_tenant, require_permission
+│   │   └── v1/
+│   │       ├── router.py                         # Aggregator seluruh router terautentikasi (/api/v1/...)
+│   │       └── public_router.py                  # Endpoint publik tanpa login (verifikasi QR surat & check-in booking)
+│   │
+│   ├── common/                                   # Komponen dasar yang dipakai ulang oleh semua modul
+│   │   ├── base_model.py                         # DeclarativeBase + Mixin (UUIDv4, TimestampMixin, SoftDeleteMixin, TenantMixin)
+│   │   ├── exceptions.py                         # Custom exception terstandar (TenantNotFound, ScheduleConflict, PermissionDenied)
+│   │   ├── pagination.py                         # Helper & skema Pydantic paginasi (limit/offset atau cursor)
+│   │   ├── responses.py                          # Pembungkus standar JSON response (success, message, data, meta)
+│   │   └── utils.py                              # Konverter bulan Romawi, parser template variabel, generator token QR
+│   │
+│   ├── core/                                     # Infrastruktur inti & koneksi layanan eksternal
+│   │   ├── config.py                             # Validasi environment variables (.env) via Pydantic Settings
+│   │   ├── database.py                           # Setup AsyncEngine, SessionMaker, dan injeksi SET LOCAL app.tenant_id (RLS)
+│   │   ├── middleware.py                         # Middleware ekstraksi Tenant (dari subdomain/header), Request-ID, & Audit context
+│   │   ├── oidc.py                               # Integrasi Keycloak OIDC (PKCE flow, dynamic issuer per tenant, back-channel logout)
+│   │   ├── policy_engine.py                      # Evaluator izin Scoped RBAC + Materialized Path + User Override + ABAC conditions
+│   │   ├── redis.py                              # Client Redis untuk rate-limiting, cache izin, & real-time state PC (Fase 2)
+│   │   ├── security.py                           # Generator/verifier JWT internal, hashing password Argon2, & TOTP MFA
+│   │   └── storage.py                            # Client MinIO/S3 (upload objek, checksum SHA-256, & generator Presigned URL)
+│   │
+│   ├── modules/                                  # Modul domain bisnis (Modular Monolith)
+│   │   ├── auth/                                 # Autentikasi Hybrid (Lokal + Keycloak SSO) & Manajemen Sesi
+│   │   │   ├── models.py                         # Tabel: sessions, login_history, password_reset_tokens, mfa, api_keys
+│   │   │   ├── schemas.py                        # DTO login, token response, refresh, MFA verify, & OIDC callback
+│   │   │   ├── repository.py                     # Query sesi aktif, pencatatan login_history, & validasi token reset
+│   │   │   ├── service.py                        # Logika login lokal, account linking Keycloak, SLO logout, & rotasi token
+│   │   │   └── router.py                         # Endpoint /auth/login, /auth/oidc/callback, /auth/refresh, /auth/logout
+│   │   │
+│   │   ├── tenants/                              # Manajemen Pelanggan SaaS, Langganan & Konfigurasi IdP
+│   │   │   ├── models.py                         # Tabel: tenants, tenant_subscriptions, tenant_identity_providers
+│   │   │   ├── schemas.py                        # DTO registrasi tenant baru, update pengaturan, kuota paket, & config SSO
+│   │   │   ├── repository.py                     # Query tenant berdasarkan slug/custom_domain & pengecekan limit paket
+│   │   │   ├── service.py                        # Logika onboarding tenant baru (seeding role default) & validasi kuota SaaS
+│   │   │   └── router.py                         # Endpoint /platform/tenants (Platform Admin) & /tenant/settings (Tenant Admin)
+│   │   │
+│   │   ├── users/                                # Identitas Pengguna Global, Keanggotaan & Profil Akademik
+│   │   │   ├── models.py                         # Tabel: users, platform_admins, tenant_members, user_identities, preferences, dan 5 tabel *_profiles
+│   │   │   ├── schemas.py                        # DTO profil mahasiswa/dosen/staf/alumni/eksternal & preferensi UI
+│   │   │   ├── repository.py                     # Query keanggotaan lintas tenant & pencarian NIM/NIP/NIDN
+│   │   │   ├── service.py                        # Logika undang/tambah anggota tenant, update profil spesifik, & auto-provisioning
+│   │   │   └── router.py                         # Endpoint /users/me, /members, & /members/{id}/profiles
+│   │   │
+│   │   ├── org_units/                            # Struktur Organisasi Pohon, Periode Akademik & Ormawa
+│   │   │   ├── models.py                         # Tabel: org_units, academic_periods, organizations, user_organizations, lab_assignments
+│   │   │   ├── schemas.py                        # DTO pohon unit organisasi, periode akademik, & kepengurusan aslab
+│   │   │   ├── repository.py                     # Query hierarki menggunakan materialized path (/uuid1/uuid2/)
+│   │   │   ├── service.py                        # Logika hitung ulang path saat unit dipindah & aktivasi periode tunggal
+│   │   │   └── router.py                         # Endpoint /org-units, /academic-periods, /organizations, & /lab-assignments
+│   │   │
+│   │   ├── iam/                                  # Otorisasi Fleksibel (Scoped RBAC + Override + Self-Service Request)
+│   │   │   ├── models.py                         # Tabel: permissions, roles, role_permissions, user_roles, user_permission_overrides, role_assignment_rules, role_requests
+│   │   │   ├── schemas.py                        # DTO matriks role-permission, penugasan role berbatas waktu, & pengajuan role
+│   │   │   ├── repository.py                     # Query agregasi izin aktif user pada org_unit tertentu
+│   │   │   ├── service.py                        # Logika evaluasi auto-rule, persetujuan role_requests, & proteksi role terkunci
+│   │   │   └── router.py                         # Endpoint /roles, /permissions, /user-roles, /overrides, & /role-requests
+│   │   │
+│   │   ├── approvals/                            # Generic Approval Engine (Dipakai Surat, Peminjaman & Sertifikat)
+│   │   │   ├── models.py                         # Tabel: approval_flows, approval_flow_steps, approval_requests, approval_tasks
+│   │   │   ├── schemas.py                        # DTO konfigurasi langkah approval, inbox tugas, & aksi approve/reject/return
+│   │   │   ├── repository.py                     # Query inbox tugas pending per approver & riwayat keputusan
+│   │   │   ├── service.py                        # Mesin workflow: resolve kandidat approver via user_roles, snapshot flow, & transisi step
+│   │   │   └── router.py                         # Endpoint /approval-flows & /approval-tasks (inbox persetujuan)
+│   │   │
+│   │   ├── letters/                              # Sistem Persuratan Dinamis, Penomoran & PDF Generator
+│   │   │   ├── models.py                         # Tabel: tenant_letterheads, document_number_formats, document_sequences, letter_types, letter_type_versions, letters, letter_attachments
+│   │   │   ├── schemas.py                        # DTO kop surat, pola nomor, template versi, pengajuan surat, & validasi form_data
+│   │   │   ├── repository.py                     # Query surat & atomic counter (SELECT ... FOR UPDATE pada document_sequences)
+│   │   │   ├── number_generator.py               # Parser pola nomor dinamis ({{SEQ}}/{{DOC_CODE}}/{{UNIT_CODE}}/{{ROMAN_MONTH}}/{{YEAR}})
+│   │   │   ├── pdf_renderer.py                   # Penggabung kop surat + HTML template + form_data + QR verifikasi menjadi PDF ke MinIO
+│   │   │   ├── service.py                        # Orkestrasi draft -> submit -> approval -> terbit nomor -> render PDF -> revoke
+│   │   │   └── router.py                         # Endpoint /letterheads, /number-formats, /letter-types, & /letters
+│   │   │
+│   │   ├── rooms/                                # Manajemen Ruang Laboratorium & Jadwal Blokir
+│   │   │   ├── models.py                         # Tabel: rooms, room_blocks
+│   │   │   ├── schemas.py                        # DTO ruang lab, aturan booking_rules, & jadwal penutupan/libur ruang
+│   │   │   ├── repository.py                     # Query ketersediaan ruang & kalender okupansi
+│   │   │   ├── service.py                        # Logika validasi jam operasional & pembuatan blokir ruang
+│   │   │   └── router.py                         # Endpoint /rooms & /rooms/{id}/blocks
+│   │   │
+│   │   ├── inventory/                            # Inventaris Aset (Individual, Quantity, Consumable) & Maintenance
+│   │   │   ├── models.py                         # Tabel: asset_categories, storage_locations, asset_items, asset_units, asset_stocks, asset_stock_logs, asset_transfers, stock_opnames, stock_opname_lines, asset_damage_reports, asset_maintenance_logs
+│   │   │   ├── schemas.py                        # DTO katalog barang, unit ber-QR, mutasi stok, opname, & laporan kerusakan
+│   │   │   ├── repository.py                     # Query stok per lokasi & ledger mutasi append-only
+│   │   │   ├── service.py                        # Logika penyesuaian stok atomik, transfer antar ruang, opname, & alur perbaikan
+│   │   │   └── router.py                         # Endpoint /assets/items, /assets/units, /assets/stocks, /assets/opnames, & /assets/damages
+│   │   │
+│   │   ├── bookings/                             # Peminjaman Ruang & Alat Terpadu (Anti-Bentrok)
+│   │   │   ├── models.py                         # Tabel: bookings, booking_resources
+│   │   │   ├── schemas.py                        # DTO pengajuan peminjaman multi-item, check-in/out QR, & pengembalian alat
+│   │   │   ├── repository.py                     # Query pengecekan irisan jadwal & penguncian stok (SELECT FOR UPDATE)
+│   │   │   ├── service.py                        # Logika validasi booking_rules, integrasi approval_requests, & serah terima barang
+│   │   │   └── router.py                         # Endpoint /bookings, /bookings/{id}/checkin, & /bookings/{id}/return
+│   │   │
+│   │   ├── portal/                               # Portal Launcher Aplikasi Eksternal Kampus
+│   │   │   ├── models.py                         # Tabel: external_applications, application_roles
+│   │   │   ├── schemas.py                        # DTO katalog aplikasi eksternal & pemetaan role akses
+│   │   │   ├── repository.py                     # Query daftar aplikasi aktif sesuai role pengguna
+│   │   │   ├── service.py                        # Logika CRUD launcher & filter visibilitas per role
+│   │   │   └── router.py                         # Endpoint /portal/applications
+│   │   │
+│   │   ├── media/                                # Manajemen Berkas & Object Storage (MinIO)
+│   │   │   ├── models.py                         # Tabel: media
+│   │   │   ├── schemas.py                        # DTO metadata file & presigned download URL
+│   │   │   ├── repository.py                     # Query metadata file terisolasi tenant
+│   │   │   ├── service.py                        # Validasi MIME/ukuran, hitung SHA-256, upload ke MinIO, & generate URL sementara
+│   │   │   └── router.py                         # Endpoint /media/upload & /media/{id}/url
+│   │   │
+│   │   ├── notifications/                        # Notifikasi In-App & Transactional Outbox
+│   │   │   ├── models.py                         # Tabel: notifications, notification_outbox
+│   │   │   ├── schemas.py                        # DTO notifikasi pengguna & status pengiriman kanal eksternal
+│   │   │   ├── repository.py                     # Query inbox notifikasi & mark-as-read
+│   │   │   ├── service.py                        # Helper enqueue notifikasi in-app + outbox (Email/WA/Telegram) dalam 1 transaksi DB
+│   │   │   └── router.py                         # Endpoint /notifications & /notifications/read-all
+│   │   │
+│   │   ├── audit/                                # Jejak Audit Sistem (Append-Only)
+│   │   │   ├── models.py                         # Tabel: audit_logs
+│   │   │   ├── schemas.py                        # DTO filter log audit (by modul, aktor, entity_id, rentang waktu)
+│   │   │   ├── repository.py                     # Insert log & query riwayat perubahan before/after JSONB
+│   │   │   ├── service.py                        # Helper pencatatan audit dengan sanitasi otomatis field sensitif
+│   │   │   └── router.py                         # Endpoint /audit-logs (khusus Tenant/Platform Admin)
+│   │   │
+│   │   └── pc_control/                           # [FASE 2] Kendali Workstation PC & AI Guard Agent
+│   │       ├── models.py                         # Tabel: pc_assets, pc_sessions, pc_connection_logs, security_alerts, ai_telemetry_logs
+│   │       ├── schemas.py                        # DTO heartbeat daemon, remote lock/unlock, & laporan telemetri AI
+│   │       ├── repository.py                     # Query status PC, sesi aktif tunggal, & riwayat alert keamanan
+│   │       ├── service.py                        # Logika validasi sesi login PC terhadap jadwal booking & evaluasi skor risiko AI
+│   │       ├── router.py                         # Endpoint REST untuk dashboard monitoring & kontrol PC aslab/admin
+│   │       └── ws_gateway.py                     # Endpoint WebSocket real-time komunikasi dua arah dengan daemon PC fisik
+│   │
+│   ├── seeds/                                    # Inisialisasi data bawaan sistem & template tenant baru
+│   │   ├── permissions_seed.py                   # Katalog global permissions (letter:*, booking:*, asset:*, dll.)
+│   │   └── tenant_defaults_seed.py               # Template role standar (TENANT_ADMIN, KALAB, ASLAB, DOSEN, MAHASISWA) saat tenant dibuat
+│   │
+│   ├── workers/                                  # Proses latar belakang asinkron (terpisah dari HTTP worker)
+│   │   ├── outbox_worker.py                      # Worker polling notification_outbox (FOR UPDATE SKIP LOCKED) ke SMTP/WA/Telegram
+│   │   ├── booking_scheduler.py                  # Cron job menandai booking lewat waktu menjadi no_show / expired
+│   │   └── cleanup_worker.py                     # Pembersihan sessions kedaluwarsa & rotasi partisi log lama
+│   │
+│   ├── __init__.py                               # Penanda package Python app
+│   └── main.py                                   # Entrypoint FastAPI: inisialisasi lifespan, CORS, exception handler, & mounting router
+│
+├── tests/                                        # Pengujian otomatis (Unit & Integration)
+│   ├── conftest.py                               # Fixture database test PostgreSQL, tenant isolator, & mock MinIO/Keycloak
+│   ├── unit/                                     # Unit test parser nomor surat, policy engine, & validasi skema
+│   └── integration/                              # Integration test API endpoint, exclusion constraint booking, & isolasi RLS
+│
+├── .dockerignore                                 # Daftar file yang diabaikan saat build Docker image (venv, __pycache__, .git)
+├── .env.example                                  # Contoh konfigurasi environment variables untuk deployment
+├── alembic.ini                                   # Konfigurasi CLI Alembic
+├── Dockerfile                                    # Multi-stage Docker build untuk container backend & worker
+├── docker-entrypoint.sh                          # Skrip startup container (menunggu DB siap, jalankan migrasi, lalu Uvicorn)
+├── pyproject.toml                                # Konfigurasi terpusat pytest, ruff (linter/formatter), & mypy
+└── requirements.txt                              # Daftar pustaka Python (FastAPI, SQLAlchemy, asyncpg, alembic, httpx, dll.)
