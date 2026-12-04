@@ -1,6 +1,12 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios"
 import { usePintasAuthStore } from "@/core/auth/authStore"
 import { getActiveTenantSlug } from "@/core/tenant/tenantResolver"
+import { normalizeApiError } from "@/core/api/errorHandler"
+import {
+  labelFromStatus,
+  severityFromStatus,
+  useFeedbackStore,
+} from "@/core/feedback/feedbackStore"
 
 const rawBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim()
 // In dev, relative `/api/v1` goes through Vite's `/api` proxy (see vite.config.ts)
@@ -68,7 +74,24 @@ async function tryRefreshAccessToken(): Promise<string | null> {
 }
 
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const method = response.config.method?.toUpperCase()
+    const silent =
+      response.config.headers?.["X-Silent-Feedback"] === "true" ||
+      response.config.url?.includes("/auth/refresh") ||
+      response.config.url?.includes("/auth/preferences")
+
+    if (!silent && method && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+      const serverMsg = (response.data as { message?: string } | undefined)?.message
+      useFeedbackStore.getState().pushToast({
+        statusCode: response.status,
+        severity: severityFromStatus(response.status),
+        title: labelFromStatus(response.status),
+        message: serverMsg || "Permintaan berhasil diproses.",
+      })
+    }
+    return response
+  },
   async (error: AxiosError) => {
     const original = error.config as (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined
     const isAuthEndpoint =
@@ -88,6 +111,17 @@ apiClient.interceptors.response.use(
         original.headers.Authorization = `Bearer ${newToken}`
         return apiClient(original)
       }
+    }
+
+    const silent = original?.headers?.["X-Silent-Feedback"] === "true"
+    if (!silent) {
+      const norm = normalizeApiError(error)
+      useFeedbackStore.getState().pushToast({
+        statusCode: norm.status,
+        severity: severityFromStatus(norm.status),
+        title: labelFromStatus(norm.status),
+        message: norm.message,
+      })
     }
     return Promise.reject(error)
   },

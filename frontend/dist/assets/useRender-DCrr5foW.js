@@ -1,1 +1,0 @@
-import{t as e}from"./useRenderElement-Ddaiq33t.js";function t(t){return e(t.defaultTagName??`div`,t,t)}export{t};

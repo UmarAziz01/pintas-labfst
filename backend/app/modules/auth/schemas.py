@@ -64,6 +64,26 @@ class AuthTenantInfo(BaseModel):
     name: str
 
 
+class UserPreferences(BaseModel):
+    """Per-user UI & localization preferences persisted across sessions."""
+
+    language: Literal["id", "en"] = "id"
+    theme: Literal["system", "light", "dark"] = "system"
+    theme_preset: str = Field(default="zinc", max_length=50)
+    theme_color: str = Field(default="#66667A", pattern=r"^#[0-9a-fA-F]{6}$")
+    sidebar_collapsed: bool = False
+
+
+class UserPreferencesUpdate(BaseModel):
+    """Partial update payload for user preferences."""
+
+    language: Literal["id", "en"] | None = None
+    theme: Literal["system", "light", "dark"] | None = None
+    theme_preset: str | None = Field(default=None, max_length=50)
+    theme_color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    sidebar_collapsed: bool | None = None
+
+
 class AuthUserInfo(BaseModel):
     """Authenticated user profile summary."""
 
@@ -77,6 +97,7 @@ class AuthUserInfo(BaseModel):
     is_platform_admin: bool = False
     tenant_id: uuid.UUID | None = None
     member_type: str | None = None
+    preferences: UserPreferences = Field(default_factory=UserPreferences)
 
 
 class TokenResponse(BaseModel):

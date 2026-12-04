@@ -1,4 +1,9 @@
 import { createContext, useContext, useEffect, useState } from "react"
+import {
+  PREFERENCES_SYNC_EVENT,
+  persistUserPreferences,
+} from "@/core/preferences/preferencesSync"
+import type { UserPreferences } from "@/core/auth/authStore"
 
 type Theme = "dark" | "light" | "system"
 
@@ -32,24 +37,40 @@ export function ThemeProvider({
 
   useEffect(() => {
     const root = window.document.documentElement
-    root.classList.remove("light", "dark")
+    const media = window.matchMedia("(prefers-color-scheme: dark)")
 
-    if (theme === "system") {
-      const systemTheme = window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light"
-      root.classList.add(systemTheme)
-      return
+    const applyTheme = () => {
+      root.classList.remove("light", "dark")
+      const resolved = theme === "system" ? (media.matches ? "dark" : "light") : theme
+      root.classList.add(resolved)
+      root.style.colorScheme = resolved
+      root.setAttribute("data-theme", resolved)
     }
 
-    root.classList.add(theme)
+    applyTheme()
+    if (theme === "system") {
+      media.addEventListener("change", applyTheme)
+      return () => media.removeEventListener("change", applyTheme)
+    }
+  }, [theme])
+
+  useEffect(() => {
+    const onSync = (e: Event) => {
+      const detail = (e as CustomEvent<UserPreferences>).detail
+      if (detail?.theme && detail.theme !== theme) {
+        setTheme(detail.theme)
+      }
+    }
+    window.addEventListener(PREFERENCES_SYNC_EVENT, onSync)
+    return () => window.removeEventListener(PREFERENCES_SYNC_EVENT, onSync)
   }, [theme])
 
   const value = {
     theme,
-    setTheme: (theme: Theme) => {
-      localStorage.setItem(storageKey, theme)
-      setTheme(theme)
+    setTheme: (nextTheme: Theme) => {
+      localStorage.setItem(storageKey, nextTheme)
+      setTheme(nextTheme)
+      void persistUserPreferences({ theme: nextTheme })
     },
   }
 

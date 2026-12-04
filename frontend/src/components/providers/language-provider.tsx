@@ -1,5 +1,10 @@
 import { createContext, useContext, useState, useEffect } from "react"
 import type { ReactNode } from "react"
+import {
+  PREFERENCES_SYNC_EVENT,
+  persistUserPreferences,
+} from "@/core/preferences/preferencesSync"
+import type { UserPreferences } from "@/core/auth/authStore"
 
 export type Language = "id" | "en"
 
@@ -63,10 +68,22 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     setLanguageState(lang)
     localStorage.setItem(LANGUAGE_KEY, lang)
     document.documentElement.lang = lang
+    void persistUserPreferences({ language: lang })
   }
 
   useEffect(() => {
     document.documentElement.lang = language
+  }, [language])
+
+  useEffect(() => {
+    const onSync = (e: Event) => {
+      const detail = (e as CustomEvent<UserPreferences>).detail
+      if (detail?.language && detail.language !== language) {
+        setLanguageState(detail.language)
+      }
+    }
+    window.addEventListener(PREFERENCES_SYNC_EVENT, onSync)
+    return () => window.removeEventListener(PREFERENCES_SYNC_EVENT, onSync)
   }, [language])
 
   const t = (key: keyof typeof translations["id"]) => {

@@ -1,1 +1,0 @@
-import{a as e,c as t,t as n}from"./authStore-Do2uWYMR.js";var r=t(e(),1);function i(e){let t=n(e=>e.tenant?.name);(0,r.useEffect)(()=>{let n=t?`${t} — Pintas`:`Pintas — One Gate SIM Lab`;document.title=e?`${e} | ${n}`:n},[e,t])}export{i as t};

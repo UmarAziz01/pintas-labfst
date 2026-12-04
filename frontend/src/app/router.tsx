@@ -78,11 +78,7 @@ const RolesPermissionsPage = lazy(() =>
 const PortalLauncherPage = lazy(() =>
   import("@/features/admin/pages/AdminPages").then((m) => ({ default: m.PortalLauncherPage })),
 )
-const TenantGeneralSettingsPage = lazy(() =>
-  import("@/features/admin/pages/AdminPages").then((m) => ({
-    default: m.TenantGeneralSettingsPage,
-  })),
-)
+const GeneralSettingsPage = lazy(() => import("@/pages/GeneralSettingsPage"))
 const AuditLogsPage = lazy(() =>
   import("@/features/admin/pages/AdminPages").then((m) => ({ default: m.AuditLogsPage })),
 )
@@ -143,7 +139,7 @@ export function AppRouter() {
               <Route path="/org-units" element={<OrgStructurePage />} />
               <Route path="/iam/roles" element={<RolesPermissionsPage />} />
               <Route path="/portal" element={<PortalLauncherPage />} />
-              <Route path="/settings/general" element={<TenantGeneralSettingsPage />} />
+              <Route path="/settings/general" element={<GeneralSettingsPage />} />
               <Route path="/settings/sso" element={<TenantSsoConfigPage />} />
               <Route path="/settings/audit-logs" element={<AuditLogsPage />} />
               <Route path="/profil" element={<UserProfilePage />} />

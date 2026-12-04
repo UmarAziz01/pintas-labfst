@@ -122,5 +122,5 @@ Infrastruktur inti aplikasi:
 cd backend
 cp .env.example .env
 # Sesuaikan DATABASE_URL, REDIS_URL, JWT_SECRET_KEY, ENCRYPTION_FERNET_KEY, dll.
-.venv/bin/uvicorn app.main:app --reload --host 0.0.0.0 --port 8002
+.venv/bin/uvicorn app.main:app --reload --host 0.0.0.0 --port 8003
 ```

@@ -18,6 +18,7 @@ from app.modules.auth.schemas import (
     LogoutRequest,
     RefreshRequest,
     RegisterRequest,
+    UserPreferencesUpdate,
 )
 from app.modules.auth.service import AuthService
 
@@ -185,4 +186,19 @@ async def join_tenant(
     return success_response(
         data=res.model_dump(mode="json"),
         message="Joined tenant successfully.",
+    )
+
+
+@router.patch("/preferences")
+async def update_preferences(
+    payload: UserPreferencesUpdate,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Persist per-user UI preferences (language, theme, accent color, sidebar state)."""
+    service = AuthService(db)
+    prefs = await service.update_preferences(uuid.UUID(current_user.user_id), payload)
+    return success_response(
+        data=prefs.model_dump(mode="json"),
+        message="Preferences updated.",
     )

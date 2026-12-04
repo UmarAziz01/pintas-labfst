@@ -1,4 +1,9 @@
 import { useEffect, useState } from "react"
+import {
+  PREFERENCES_SYNC_EVENT,
+  persistUserPreferences,
+} from "@/core/preferences/preferencesSync"
+import type { UserPreferences } from "@/core/auth/authStore"
 
 /**
  * Hook untuk mengelola warna aksen aplikasi.
@@ -69,6 +74,17 @@ export function useCustomTheme() {
     applyColor(resolveHex(activePreset, customHex))
   }, [activePreset, customHex])
 
+  useEffect(() => {
+    const onSync = (e: Event) => {
+      const detail = (e as CustomEvent<UserPreferences>).detail
+      if (!detail) return
+      if (detail.theme_preset) setActivePreset(detail.theme_preset)
+      if (detail.theme_color) setCustomHexState(detail.theme_color)
+    }
+    window.addEventListener(PREFERENCES_SYNC_EVENT, onSync)
+    return () => window.removeEventListener(PREFERENCES_SYNC_EVENT, onSync)
+  }, [])
+
   const selectPreset = (preset: ColorPreset) => {
     setActivePreset(preset.id)
     setCustomHexState(preset.color)
@@ -79,6 +95,7 @@ export function useCustomTheme() {
       /* abaikan */
     }
     applyColor(preset.color)
+    void persistUserPreferences({ theme_preset: preset.id, theme_color: preset.color })
   }
 
   const setCustomColor = (hex: string) => {
@@ -91,6 +108,7 @@ export function useCustomTheme() {
       /* abaikan */
     }
     applyColor(hex)
+    void persistUserPreferences({ theme_preset: "custom", theme_color: hex })
   }
 
   return { activePreset, selectPreset, customHex, setCustomColor }

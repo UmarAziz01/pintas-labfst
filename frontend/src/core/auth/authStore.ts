@@ -1,6 +1,22 @@
 import { create } from "zustand"
 import { setActiveTenantSlug } from "@/core/tenant/tenantResolver"
 
+export interface UserPreferences {
+  language: "id" | "en"
+  theme: "system" | "light" | "dark"
+  theme_preset: string
+  theme_color: string
+  sidebar_collapsed: boolean
+}
+
+export const DEFAULT_USER_PREFERENCES: UserPreferences = {
+  language: "id",
+  theme: "system",
+  theme_preset: "zinc",
+  theme_color: "#66667A",
+  sidebar_collapsed: false,
+}
+
 export interface AuthUser {
   id: string
   email: string
@@ -12,6 +28,7 @@ export interface AuthUser {
   is_platform_admin: boolean
   tenant_id?: string | null
   member_type?: string | null
+  preferences?: UserPreferences
 }
 
 export interface AuthTenant {
@@ -57,6 +74,7 @@ interface AuthState {
   }) => void
   setTokens: (accessToken: string, refreshToken: string) => void
   setUser: (user: AuthUser) => void
+  updateUserPreferences: (partial: Partial<UserPreferences>) => void
   setActiveWorkspace: (tenant: AuthTenant | null, department?: WorkspaceDepartment | null) => void
   switchAccount: (userId: string) => void
   removeSavedAccount: (userId: string) => void
@@ -189,6 +207,31 @@ export const usePintasAuthStore = create<AuthState>((set, get) => ({
     }
     saveSession(next)
     set({ user, savedAccounts: nextSaved })
+  },
+
+  updateUserPreferences: (partial) => {
+    const state = get()
+    if (!state.user) return
+    const mergedPrefs: UserPreferences = {
+      ...DEFAULT_USER_PREFERENCES,
+      ...(state.user.preferences ?? {}),
+      ...partial,
+    }
+    const updatedUser: AuthUser = { ...state.user, preferences: mergedPrefs }
+    const nextSaved = state.savedAccounts.map((a) =>
+      a.user.id === updatedUser.id ? { ...a, user: updatedUser } : a,
+    )
+    const next: PersistedSession = {
+      user: updatedUser,
+      tenant: state.tenant,
+      activeDepartment: state.activeDepartment,
+      accessToken: state.accessToken,
+      refreshToken: state.refreshToken,
+      effectivePermissions: state.effectivePermissions,
+      savedAccounts: nextSaved,
+    }
+    saveSession(next)
+    set({ user: updatedUser, savedAccounts: nextSaved })
   },
 
   setActiveWorkspace: (tenant, department = null) => {

@@ -1,6 +1,7 @@
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, ForeignKey, String, Text, UniqueConstraint, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -32,6 +33,54 @@ class Tenant(Base, UUIDMixin, TimestampMixin, SoftDeleteMixin):
         nullable=False,
         default=True,
         server_default=text("true"),
+    )
+
+
+class TenantSubscription(Base, UUIDMixin):
+    """SaaS plan, quota limits, and feature flags per tenant."""
+
+    __tablename__ = "tenant_subscriptions"
+    __table_args__ = (Index("ix_tenant_subscriptions_tenant_status", "tenant_id", "status"),)
+
+    tenant_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    plan_code: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+        default="FREE",
+        server_default=text("'FREE'"),
+    )
+    limits: Mapped[dict[str, Any]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=lambda: {"max_rooms": 5, "max_users": 500, "max_assets": 2000},
+        server_default=text('\'{"max_rooms":5,"max_users":500,"max_assets":2000}\'::jsonb'),
+    )
+    features: Mapped[dict[str, Any]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=lambda: {"ai_guard": False, "certificates": True},
+        server_default=text('\'{"ai_guard":false,"certificates":true}\'::jsonb'),
+    )
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="active",
+        server_default=text("'active'"),
+    )
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("now()"),
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("now()"),
     )
 
 

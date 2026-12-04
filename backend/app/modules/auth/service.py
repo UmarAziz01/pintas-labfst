@@ -37,6 +37,8 @@ from app.modules.auth.schemas import (
     RegisterRequest,
     SSOAuthorizeResponse,
     TokenResponse,
+    UserPreferences,
+    UserPreferencesUpdate,
     WorkspaceDepartmentInfo,
     WorkspacesResponse,
     WorkspaceTenantInfo,
@@ -118,15 +120,9 @@ class AuthService:
             access_token=access_token,
             refresh_token=refresh_token,
             expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-            user=AuthUserInfo(
-                id=user.id,
-                email=user.email,
-                username=getattr(user, "username", None),
-                full_name=user.full_name,
-                phone=user.phone,
-                avatar_url=user.avatar_url,
-                status=user.status,
-                is_platform_admin=is_admin,
+            user=self._to_auth_user_info(
+                user,
+                is_admin=is_admin,
                 tenant_id=tenant.id if tenant else None,
                 member_type=member.member_type if member else None,
             ),
@@ -485,6 +481,36 @@ class AuthService:
             idp_refresh_token=tokens.get("refresh_token"),
         )
 
+    @staticmethod
+    def _parse_preferences(raw: dict | None) -> UserPreferences:
+        data = raw if isinstance(raw, dict) else {}
+        try:
+            return UserPreferences(**data)
+        except Exception:
+            return UserPreferences()
+
+    def _to_auth_user_info(
+        self,
+        user: User,
+        *,
+        is_admin: bool,
+        tenant_id: uuid.UUID | None,
+        member_type: str | None,
+    ) -> AuthUserInfo:
+        return AuthUserInfo(
+            id=user.id,
+            email=user.email,
+            username=getattr(user, "username", None),
+            full_name=user.full_name,
+            phone=user.phone,
+            avatar_url=user.avatar_url,
+            status=user.status,
+            is_platform_admin=is_admin,
+            tenant_id=tenant_id,
+            member_type=member_type,
+            preferences=self._parse_preferences(getattr(user, "preferences", None)),
+        )
+
     async def get_me(
         self,
         user_id: uuid.UUID,
@@ -497,18 +523,28 @@ class AuthService:
         member = (
             await self.repo.get_tenant_member(tenant_id, user.id) if tenant_id else None
         )
-        return AuthUserInfo(
-            id=user.id,
-            email=user.email,
-            username=getattr(user, "username", None),
-            full_name=user.full_name,
-            phone=user.phone,
-            avatar_url=user.avatar_url,
-            status=user.status,
-            is_platform_admin=is_admin,
+        return self._to_auth_user_info(
+            user,
+            is_admin=is_admin,
             tenant_id=tenant_id,
             member_type=member.member_type if member else None,
         )
+
+    async def update_preferences(
+        self,
+        user_id: uuid.UUID,
+        payload: UserPreferencesUpdate,
+    ) -> UserPreferences:
+        user = await self.repo.get_user_by_id(user_id)
+        if user is None:
+            raise UnauthorizedError("User not found.")
+        current = self._parse_preferences(getattr(user, "preferences", None)).model_dump()
+        updates = payload.model_dump(exclude_none=True)
+        merged = UserPreferences(**{**current, **updates})
+        user.preferences = merged.model_dump()
+        await self.db.commit()
+        await self.db.refresh(user)
+        return self._parse_preferences(user.preferences)
 
     async def get_workspaces(self, user_id: uuid.UUID) -> WorkspacesResponse:
         is_admin = await self.repo.is_platform_admin(user_id)

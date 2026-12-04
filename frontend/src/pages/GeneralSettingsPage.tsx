@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Sun, Moon, Laptop, RotateCcw, Check, Palette, Globe } from "lucide-react"
 import { useTheme } from "@/components/providers/theme-provider"
 import { Switch } from "@/components/ui/switch"
@@ -6,108 +6,132 @@ import { Button } from "@/components/ui/button"
 import { useLanguage } from "@/components/providers/language-provider"
 import { PageHeader } from "@/components/PageHeader"
 import { useCustomTheme, PRESETS } from "@/hooks/use-custom-theme"
+import { DEFAULT_USER_PREFERENCES } from "@/core/auth/authStore"
+import {
+  PREFERENCES_SYNC_EVENT,
+  persistUserPreferences,
+} from "@/core/preferences/preferencesSync"
+import type { UserPreferences } from "@/core/auth/authStore"
 
 export default function GeneralSettingsPage() {
-    const { language, setLanguage } = useLanguage()
+  const { language, setLanguage } = useLanguage()
   const { theme, setTheme } = useTheme()
   const { activePreset, selectPreset, customHex, setCustomColor } = useCustomTheme()
 
   const [isCollapsed, setIsCollapsed] = useState(
-    () => localStorage.getItem("sidebar-collapsed") === "true"
+    () => localStorage.getItem("sidebar-collapsed") === "true",
   )
+
+  useEffect(() => {
+    const onSync = (e: Event) => {
+      const detail = (e as CustomEvent<UserPreferences>).detail
+      if (typeof detail?.sidebar_collapsed === "boolean") {
+        setIsCollapsed(detail.sidebar_collapsed)
+      }
+    }
+    window.addEventListener(PREFERENCES_SYNC_EVENT, onSync)
+    return () => window.removeEventListener(PREFERENCES_SYNC_EVENT, onSync)
+  }, [])
 
   const handleSidebarCollapseToggle = (checked: boolean) => {
     setIsCollapsed(checked)
     localStorage.setItem("sidebar-collapsed", String(checked))
-    // CustomEvent ber-detail — Sidebar ambil nilainya langsung dari
-    // event.detail, tidak perlu baca ulang localStorage.
     window.dispatchEvent(
       new CustomEvent("sidebar-toggle", { detail: { collapsed: checked } }),
     )
+    void persistUserPreferences({ sidebar_collapsed: checked })
   }
 
   const handleResetLayout = () => {
-    localStorage.clear()
-    window.location.reload()
+    void persistUserPreferences(DEFAULT_USER_PREFERENCES)
+    setTheme(DEFAULT_USER_PREFERENCES.theme)
+    setLanguage(DEFAULT_USER_PREFERENCES.language)
+    setIsCollapsed(DEFAULT_USER_PREFERENCES.sidebar_collapsed)
   }
+
+  const isEn = language === "en"
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Pengaturan Tampilan"
-        description="Sesuaikan tema, palet warna aksen, dan tata letak Arsip Pintar secara langsung."
+        title={isEn ? "Appearance Preferences" : "Pengaturan Tampilan"}
+        description={
+          isEn
+            ? "Customize your personal theme, accent color palette, language, and layout across all devices."
+            : "Sesuaikan tema, palet warna aksen, bahasa, dan tata letak pribadi Anda yang tersinkron di semua perangkat."
+        }
       />
 
       <section className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 space-y-4">
-  <div>
-    <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-      <Globe className="h-4 w-4 text-primary" /> Bahasa Sistem
-    </h2>
-    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-      Pilih bahasa antarmuka aplikasi.
-    </p>
-  </div>
+        <div>
+          <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+            <Globe className="h-4 w-4 text-primary" /> {isEn ? "Interface Language" : "Bahasa Sistem"}
+          </h2>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+            {isEn ? "Choose your preferred interface language." : "Pilih bahasa antarmuka aplikasi."}
+          </p>
+        </div>
 
-  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-    <button
-      type="button"
-      onClick={() => setLanguage("id")}
-      className={`flex items-center justify-between p-3.5 rounded-lg border text-left transition-all ${
-        language === "id"
-          ? "border-primary bg-primary/10 text-primary font-medium"
-          : "border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700"
-      }`}
-    >
-      <div className="flex items-center gap-2.5">
-        <span className="font-bold text-xs bg-zinc-100 dark:bg-zinc-800 px-2 py-1 rounded">
-          ID
-        </span>
-        <span className="text-sm">Bahasa Indonesia</span>
-      </div>
-      {language === "id" && <Check className="h-4 w-4 text-primary" />}
-    </button>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => setLanguage("id")}
+            className={`flex items-center justify-between p-3.5 rounded-lg border text-left transition-all ${
+              language === "id"
+                ? "border-primary bg-primary/10 text-primary font-medium"
+                : "border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700"
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="font-bold text-xs bg-zinc-100 dark:bg-zinc-800 px-2 py-1 rounded">
+                ID
+              </span>
+              <span className="text-sm">Bahasa Indonesia</span>
+            </div>
+            {language === "id" && <Check className="h-4 w-4 text-primary" />}
+          </button>
 
-    <button
-      type="button"
-      onClick={() => setLanguage("en")}
-      className={`flex items-center justify-between p-3.5 rounded-lg border text-left transition-all ${
-        language === "en"
-          ? "border-primary bg-primary/10 text-primary font-medium"
-          : "border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700"
-      }`}
-    >
-      <div className="flex items-center gap-2.5">
-        <span className="font-bold text-xs bg-zinc-100 dark:bg-zinc-800 px-2 py-1 rounded">
-          EN
-        </span>
-        <span className="text-sm">English (US)</span>
-      </div>
-      {language === "en" && <Check className="h-4 w-4 text-primary" />}
-    </button>
-  </div>
-</section>
+          <button
+            type="button"
+            onClick={() => setLanguage("en")}
+            className={`flex items-center justify-between p-3.5 rounded-lg border text-left transition-all ${
+              language === "en"
+                ? "border-primary bg-primary/10 text-primary font-medium"
+                : "border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700"
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="font-bold text-xs bg-zinc-100 dark:bg-zinc-800 px-2 py-1 rounded">
+                EN
+              </span>
+              <span className="text-sm">English (US)</span>
+            </div>
+            {language === "en" && <Check className="h-4 w-4 text-primary" />}
+          </button>
+        </div>
+      </section>
 
-      {/* Mode Terang / Gelap */}
+      {/* Mode Terang / Gelap / Sistem */}
       <section className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 space-y-4">
         <div>
           <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-            <Sun className="h-4 w-4 text-primary" /> Tema Portal
+            <Sun className="h-4 w-4 text-primary" /> {isEn ? "Portal Theme" : "Tema Portal"}
           </h2>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Pilih preferensi kontras layar.
+            {isEn ? "Choose screen contrast preference (System by default)." : "Pilih preferensi kontras layar (default mengikuti Sistem)."}
           </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {[
-            { mode: "light", label: "Terang", Icon: Sun },
-            { mode: "dark", label: "Gelap", Icon: Moon },
-            { mode: "system", label: "Sistem", Icon: Laptop },
+            { mode: "system", label: isEn ? "System" : "Sistem", Icon: Laptop },
+            { mode: "light", label: isEn ? "Light" : "Terang", Icon: Sun },
+            { mode: "dark", label: isEn ? "Dark" : "Gelap", Icon: Moon },
           ].map(({ mode, label, Icon }) => (
             <button
               key={mode}
               type="button"
-              onClick={() => setTheme(mode as any)}
+              onClick={() => setTheme(mode as "system" | "light" | "dark")}
               className={`flex items-center justify-between p-3.5 rounded-lg border text-left transition-all ${
                 theme === mode
                   ? "border-primary bg-primary/10 text-primary font-medium"
@@ -118,6 +142,7 @@ export default function GeneralSettingsPage() {
                 <Icon className="h-4 w-4" />
                 <span className="text-sm">{label}</span>
               </div>
+              {theme === mode && <Check className="h-4 w-4 text-primary" />}
             </button>
           ))}
         </div>

@@ -245,3 +245,44 @@ def test_refresh_and_logout(
     assert logout_resp.status_code == 200
     assert logout_resp.json()["success"] is True
     assert AuthService is not None
+
+
+def test_update_user_preferences(
+    client: TestClient,
+    mock_db_override,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user_id = uuid.uuid4()
+    fake_user = SimpleNamespace(
+        id=user_id,
+        email="pref@uinsa.ac.id",
+        full_name="Pref User",
+        phone=None,
+        avatar_url=None,
+        status="active",
+        preferences={},
+    )
+    monkeypatch.setattr(
+        "app.modules.auth.repository.AuthRepository.get_user_by_id",
+        AsyncMock(return_value=fake_user),
+    )
+
+    access_tok = create_access_token(str(user_id), extra_claims={"email": fake_user.email})
+    resp = client.patch(
+        f"{settings.API_V1_PREFIX}/auth/preferences",
+        headers={"Authorization": f"Bearer {access_tok}"},
+        json={
+            "language": "en",
+            "theme": "dark",
+            "theme_preset": "emerald",
+            "theme_color": "#16a34a",
+            "sidebar_collapsed": True,
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert data["language"] == "en"
+    assert data["theme"] == "dark"
+    assert data["theme_preset"] == "emerald"
+    assert data["theme_color"] == "#16a34a"
+    assert data["sidebar_collapsed"] is True
