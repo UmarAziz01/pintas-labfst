@@ -1,0 +1,118 @@
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application settings loaded and validated from environment variables / .env."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=True,
+        extra="ignore",
+    )
+
+    # ---- Environment ----
+    APP_ENV: Literal["development", "staging", "production", "test"] = "development"
+    APP_NAME: str = "One-Auth by sinflab"
+    APP_VERSION: str = "0.1.0"
+    DEBUG: bool = True
+
+    # ---- Logging ----
+    LOG_LEVEL: str = "DEBUG"
+    LOG_FORMAT: Literal["plain", "json"] = "plain"
+
+    # ---- Server & Routing ----
+    HOST: str = "0.0.0.0"
+    PORT: int = 8001
+    API_V1_PREFIX: str = "/api/v1"
+    ROOT_DOMAIN: str = "sinflab.my.id"
+    FRONTEND_BASE_URL: str = "https://sinflab.my.id"
+    CORS_ORIGINS: list[str] = Field(
+        default_factory=lambda: [
+            "http://localhost:3008",
+            "https://sinflab.my.id",
+            "https://*.sinflab.my.id",
+        ]
+    )
+
+    # ---- Database PostgreSQL & Redis ----
+    DATABASE_URL: str = (
+        "postgresql+asyncpg://onegate_user:change_me_db_password@localhost:5432/onegate_db"
+    )
+    DATABASE_SYNC_URL: str = (
+        "postgresql://onegate_user:change_me_db_password@localhost:5432/onegate_db"
+    )
+    REDIS_URL: str = "redis://:change_me_redis_password@localhost:6379/0"
+    DB_POOL_SIZE: int = 20
+    DB_MAX_OVERFLOW: int = 10
+    DB_ECHO: bool = False
+
+    # ---- Security, JWT & Encryption ----
+    JWT_SECRET_KEY: str = "change_me_super_secret_jwt_key_min_32_chars"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    ENCRYPTION_FERNET_KEY: str = "change_me_32_byte_url_safe_base64_fernet_key="
+
+    # ---- Default Platform OIDC / SSO ----
+    OIDC_PROVIDER_NAME: str = "keycloak"
+    OIDC_ISSUER_URL: str = "https://sso.sinflab.my.id/realms/SINF-UINSA"
+    OIDC_CLIENT_ID: str = "sinf-web-client"
+    OIDC_CLIENT_SECRET: str = ""
+    OIDC_SCOPES: str = "openid profile email"
+    SSO_REDIRECT_URI: str = "https://api.sinflab.my.id/api/v1/auth/sso/callback"
+
+    # ---- Admin Service Account IdP (Optional) ----
+    KEYCLOAK_URL: str = "https://sso.sinflab.my.id"
+    KEYCLOAK_REALM: str = "SINF-UINSA"
+    KEYCLOAK_ADMIN_CLIENT_ID: str = "sinf-web-admin"
+    KEYCLOAK_ADMIN_CLIENT_SECRET: str = ""
+
+    # ---- Object Storage (MinIO / S3) ----
+    S3_ENDPOINT_URL: str = "http://localhost:9000"
+    S3_PUBLIC_ENDPOINT_URL: str = "http://localhost:9000"
+    S3_ACCESS_KEY: str = "onegate_minio_admin"
+    S3_SECRET_KEY: str = "change_me_minio_secret_key"
+    S3_BUCKET_NAME: str = "onegate-storage"
+    S3_REGION: str = "us-east-1"
+    S3_USE_SSL: bool = False
+    PRESIGNED_URL_EXPIRE_SECONDS: int = 3600
+
+    # ---- Transactional Outbox Notification Providers ----
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_USER: str = "noreply@onegate.id"
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_NAME: str = "One Gate SIM Lab"
+    SMTP_FROM_EMAIL: str = "noreply@onegate.id"
+    SMTP_TLS: bool = True
+
+    TELEGRAM_BOT_TOKEN: str = ""
+    WHATSAPP_API_URL: str = ""
+    WHATSAPP_API_TOKEN: str = ""
+
+    # ---- [FASE 2] AI Guard Agent (External LLM API) ----
+    AI_GUARD_ENABLED: bool = False
+    LLM_API_BASE_URL: str = "https://api.openai.com/v1"
+    LLM_API_KEY: str = ""
+    LLM_MODEL_NAME: str = "gpt-4o-mini"
+    AI_RISK_THRESHOLD_WARN: int = 60
+    AI_RISK_THRESHOLD_LOCK: int = 85
+
+    # ---- Initial Platform Admin Seed ----
+    PLATFORM_ADMIN_EMAIL: str = "superadmin@onegate.id"
+    PLATFORM_ADMIN_PASSWORD: str = "ChangeMe123!"
+    PLATFORM_ADMIN_NAME: str = "Platform Super Admin"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return cached Settings instance."""
+    return Settings()
+
+
+settings = get_settings()

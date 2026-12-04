@@ -1,0 +1,45 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends
+
+from app.api.deps import CurrentUser, get_current_user
+from app.common.responses import success_response
+from app.modules.auth.router import router as auth_router
+
+router = APIRouter()
+
+
+@router.get("/auth/session-info", tags=["System"])
+async def get_session_info(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> dict:
+    """Return minimal authenticated principal info from the active JWT."""
+    return success_response(
+        data={
+            "user_id": current_user.user_id,
+            "tenant_id": current_user.tenant_id,
+            "email": current_user.email,
+            "is_platform_admin": current_user.is_platform_admin,
+        },
+        message="Authenticated session is valid.",
+    )
+
+
+router.include_router(auth_router, prefix="/auth", tags=["Auth"])
+
+# Remaining module routers will be mounted here as domain modules are implemented:
+# router.include_router(tenants_router, tags=["Tenants"])
+# router.include_router(users_router, tags=["Users"])
+# router.include_router(org_units_router, tags=["Org Units"])
+# router.include_router(iam_router, tags=["IAM"])
+# router.include_router(approvals_router, tags=["Approvals"])
+# router.include_router(letters_router, tags=["Letters"])
+# router.include_router(rooms_router, tags=["Rooms"])
+# router.include_router(inventory_router, prefix="/assets", tags=["Inventory"])
+# router.include_router(bookings_router, prefix="/bookings", tags=["Bookings"])
+# router.include_router(practicums_router, tags=["Practicums"])
+# router.include_router(portal_router, prefix="/portal", tags=["Portal"])
+# router.include_router(media_router, prefix="/media", tags=["Media"])
+# router.include_router(notifications_router, prefix="/notifications", tags=["Notifications"])
+# router.include_router(audit_router, prefix="/audit-logs", tags=["Audit"])
+# router.include_router(pc_control_router, prefix="/pc-control", tags=["PC Control"])
