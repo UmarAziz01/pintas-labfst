@@ -1,0 +1,1681 @@
+Project Skema_DB_v1 {
+  database_type: 'PostgreSQL'
+  Note: 'One Gate - Multi-tenant Lab Management. FASE 1: Persuratan + Peminjaman Ruang & Alat. Otorisasi fleksibel (scoped RBAC + override) dan approval engine generik. FASE 2: PC control, AI Guard, maintenance, sertifikat.'
+}
+
+////////////////////////////////////////////////////////
+// KONVENSI
+// - Semua waktu memakai timestamptz (bukan bigint) agar bisa
+//   memakai tstzrange + exclusion constraint untuk cegah booking bentrok.
+// - Soft delete: deleted_at. Unique yang terdampak dibuat PARTIAL
+//   (WHERE deleted_at IS NULL) di migration SQL (lihat catatan akhir).
+// - Nilai status/enum berupa varchar + CHECK (lihat catatan akhir).
+// - Tabel bertenant: tenant_id NOT NULL + composite FK (tenant_id, id)
+//   agar tidak bisa menunjuk data tenant lain. Ditambah RLS.
+// - Tabel global (tanpa tenant_id): users, permissions, platform_admins.
+////////////////////////////////////////////////////////
+
+////////////////////////////////////////////////////////
+// 1. TENANT & LANGGANAN SAAS
+////////////////////////////////////////////////////////
+
+Table tenants {
+  id uuid [pk, default: `gen_random_uuid()`]
+  code varchar(30) [not null, unique, note: 'Kode singkat untuk nomor surat, misal UINSA']
+  slug varchar(100) [not null, unique, note: 'Subdomain/path, misal uinsa -> uinsa.onegate.id']
+  name varchar(150) [not null]
+  institution_type varchar(30) [note: 'university | school | company | government']
+  address text
+  phone varchar(30)
+  email varchar(100)
+  logo_url varchar(500)
+  custom_domain varchar(150) [unique]
+  settings jsonb [not null, default: `'{}'::jsonb`, note: 'timezone, tema, kebijakan umum tenant']
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+
+  Note: 'Pelanggan SaaS (kampus/institusi). Data profil institusi digabung di sini'
+}
+
+Table tenant_subscriptions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  plan_code varchar(50) [not null, note: 'FREE | PRO | ENTERPRISE']
+  limits jsonb [not null, default: `'{}'::jsonb`, note: '{"max_rooms":5,"max_users":500,"max_assets":2000}']
+  features jsonb [not null, default: `'{}'::jsonb`, note: '{"ai_guard":false,"certificates":true}']
+  status varchar(20) [not null, default: 'active', note: 'trial | active | past_due | suspended | canceled']
+  started_at timestamptz [not null]
+  expires_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, status)
+  }
+
+  Note: 'Paket dan kuota per tenant. Limit berupa JSON agar fleksibel tanpa ubah skema'
+}
+
+Table tenant_identity_providers {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  provider varchar(30) [not null, default: 'keycloak', note: 'keycloak | google | custom_oidc']
+  display_name varchar(100) [not null]
+  issuer_url varchar(255) [not null]
+  client_id varchar(150) [not null]
+  client_secret_enc text
+  scopes varchar(255) [not null, default: 'openid profile email']
+  auto_provision_user boolean [not null, default: true]
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, provider, issuer_url) [unique]
+  }
+
+  Note: 'Konfigurasi SSO/OIDC per tenant'
+}
+
+////////////////////////////////////////////////////////
+// 2. PENGGUNA, KEANGGOTAAN & AUTENTIKASI
+////////////////////////////////////////////////////////
+
+Table users {
+  id uuid [pk, default: `gen_random_uuid()`]
+  email varchar(150) [not null, unique, note: 'SQL: gunakan citext atau unique index lower(email)']
+  email_verified_at timestamptz
+  password_hash varchar(255) [note: 'NULL jika hanya login SSO']
+  password_updated_at timestamptz
+  must_change_password boolean [not null, default: false]
+  full_name varchar(150) [not null]
+  gender varchar(20)
+  birth_date date
+  phone varchar(30)
+  avatar_url varchar(500)
+  status varchar(30) [not null, default: 'active', note: 'active | suspended | pending_verification']
+  last_login_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+
+  Note: 'Identitas global lintas tenant. Login lewat email'
+}
+
+Table platform_admins {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null, unique]
+  created_at timestamptz [not null, default: `now()`]
+
+  Note: 'Admin level platform SaaS (di luar sistem role tenant)'
+}
+
+Table tenant_members {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  user_id uuid [not null]
+  member_type varchar(20) [not null, default: 'internal', note: 'internal | external']
+  status varchar(20) [not null, default: 'active', note: 'active | inactive | suspended | pending']
+  joined_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+
+  Indexes {
+    (tenant_id, user_id) [unique]
+    (tenant_id, id) [unique]
+    (tenant_id, status)
+  }
+
+  Note: 'Keanggotaan pengguna di sebuah tenant. Semua aksi bertenant merujuk ke sini'
+}
+
+Table user_identities {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  tenant_id uuid [note: 'NULL jika IdP level platform']
+  provider varchar(30) [not null]
+  issuer_url varchar(255) [not null]
+  provider_sub varchar(255) [not null]
+  preferred_username varchar(100)
+  email_at_link_time varchar(150)
+  linked_at timestamptz [not null, default: `now()`]
+  last_login_at timestamptz
+
+  Indexes {
+    (issuer_url, provider_sub) [unique, name: 'uq_issuer_sub']
+    user_id
+  }
+
+  Note: 'Pemetaan akun OIDC/Keycloak ke user'
+}
+
+Table sessions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  tenant_id uuid [note: 'Tenant aktif pada sesi']
+  auth_provider varchar(30) [not null, default: 'local']
+  refresh_token_hash varchar(255) [not null, unique]
+  idp_session_id varchar(255) [note: 'Claim sid Keycloak untuk back-channel logout']
+  idp_refresh_token_enc text
+  ip_address inet
+  user_agent text
+  revoked_at timestamptz
+  expires_at timestamptz [not null]
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    idp_session_id
+    (user_id, revoked_at)
+  }
+
+  Note: 'Sesi refresh token terpadu (lokal + SSO)'
+}
+
+Table login_history {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid
+  user_id uuid [note: 'NULL jika login gagal dan user tidak dikenali']
+  identifier varchar(150) [note: 'Email yang dicoba']
+  auth_provider varchar(30) [not null, default: 'local']
+  status varchar(20) [not null, note: 'success | failed | blocked']
+  failure_reason varchar(100)
+  ip_address inet
+  user_agent text
+  login_at timestamptz [not null, default: `now()`]
+  logout_at timestamptz
+
+  Indexes {
+    (tenant_id, login_at)
+    (user_id, login_at)
+  }
+
+  Note: 'Riwayat login. Kandidat partisi per bulan'
+}
+
+Table password_reset_tokens {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null]
+  token_hash varchar(255) [not null, unique]
+  expires_at timestamptz [not null]
+  used_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+
+  Note: 'Token reset password akun lokal'
+}
+
+Table mfa {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null, unique]
+  secret_enc varchar(255) [not null]
+  backup_codes_hash jsonb
+  enabled boolean [not null, default: false]
+  updated_at timestamptz [not null, default: `now()`]
+
+  Note: 'TOTP MFA untuk akun lokal'
+}
+
+Table preferences {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null, unique]
+  language varchar(10) [not null, default: 'id']
+  theme varchar(20) [not null, default: 'light']
+  timezone varchar(50) [not null, default: 'Asia/Jakarta']
+  notification_enabled boolean [not null, default: true]
+
+  Note: 'Preferensi UI pengguna'
+}
+
+////////////////////////////////////////////////////////
+// 3. STRUKTUR ORGANISASI, PROFIL & PERIODE
+////////////////////////////////////////////////////////
+
+Table org_units {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  parent_id uuid
+  type varchar(30) [not null, note: 'faculty | study_program | laboratory | department | other (bebas diperluas)']
+  code varchar(30) [not null]
+  name varchar(150) [not null]
+  path text [not null, note: 'Materialized path, misal /uuidFakultas/uuidProdi/uuidLab/ untuk query turunan dan pewarisan scope']
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, code) [unique, note: 'SQL: partial WHERE deleted_at IS NULL']
+    (tenant_id, parent_id)
+    (tenant_id, type)
+    path [note: 'SQL: text_pattern_ops atau ltree']
+  }
+
+  Note: 'Pohon unit organisasi (fakultas > prodi > lab). SATU-SATUNYA referensi scope otorisasi, jadi scope punya FK nyata'
+}
+
+Table academic_periods {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  name varchar(50) [not null, note: 'Contoh: 2025/2026 Ganjil']
+  start_date date [not null]
+  end_date date [not null]
+  is_active boolean [not null, default: false, note: 'SQL: partial unique (tenant_id) WHERE is_active']
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, name) [unique]
+  }
+
+  Note: 'Periode akademik per tenant'
+}
+
+Table student_profiles {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  user_id uuid [not null]
+  nim varchar(50) [not null]
+  study_program_unit_id uuid [note: 'org_units bertipe study_program. Fakultas diturunkan dari parent']
+  class_name varchar(50)
+  semester int
+  batch_year int
+  academic_status varchar(20) [not null, default: 'active', note: 'active | leave | graduated | dropout']
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, user_id) [unique]
+    (tenant_id, nim) [unique]
+  }
+
+  Note: 'Profil mahasiswa'
+}
+
+Table lecturer_profiles {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  user_id uuid [not null]
+  home_unit_id uuid [note: 'Fakultas/prodi homebase']
+  nidn varchar(50)
+  nip varchar(50)
+  functional_position varchar(100)
+  degree varchar(100)
+  expertise varchar(255)
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, user_id) [unique]
+    (tenant_id, nidn) [unique, note: 'NULL boleh banyak']
+    (tenant_id, nip) [unique]
+  }
+
+  Note: 'Profil dosen'
+}
+
+Table staff_profiles {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  user_id uuid [not null]
+  home_unit_id uuid
+  employee_number varchar(50)
+  position varchar(100)
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, user_id) [unique]
+    (tenant_id, employee_number) [unique]
+  }
+
+  Note: 'Profil tendik / laboran'
+}
+
+Table alumni_profiles {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  user_id uuid [not null]
+  graduation_year int
+  company varchar(150)
+  job_title varchar(100)
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, user_id) [unique]
+  }
+
+  Note: 'Profil alumni'
+}
+
+Table external_participant_profiles {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  user_id uuid [not null]
+  identity_number varchar(50) [not null, note: 'NIK / Paspor']
+  institution varchar(150)
+  position varchar(100)
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, user_id) [unique]
+  }
+
+  Note: 'Profil peserta eksternal'
+}
+
+Table organizations {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  name varchar(150) [not null]
+  type varchar(30) [note: 'ukm | himpunan | komunitas']
+  description text
+  created_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, name) [unique]
+  }
+
+  Note: 'Organisasi mahasiswa (pemohon surat/peminjaman atas nama organisasi)'
+}
+
+Table user_organizations {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  user_id uuid [not null]
+  organization_id uuid [not null]
+  position varchar(100)
+  start_date date
+  end_date date
+
+  Indexes {
+    (organization_id, user_id, start_date) [unique]
+  }
+
+  Note: 'Keanggotaan organisasi mahasiswa'
+}
+
+////////////////////////////////////////////////////////
+// 4. OTORISASI FLEKSIBEL (SCOPED RBAC + OVERRIDE)
+// Semua tabel di bagian ini bisa dikelola lewat web oleh admin tenant,
+// kecuali katalog `permissions` yang dikelola developer (seed).
+////////////////////////////////////////////////////////
+
+Table permissions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  code varchar(100) [not null, unique, note: 'Format resource:action, misal letter:approve, booking:create']
+  module varchar(50) [not null, note: 'letter | booking | asset | room | member | role | approval | audit | ...']
+  resource varchar(50) [not null]
+  action varchar(50) [not null]
+  level varchar(20) [not null, default: 'tenant', note: 'platform | tenant']
+  name varchar(100) [not null]
+  description text
+  is_active boolean [not null, default: true]
+
+  Note: 'Katalog hak akses global. Developer menambah baris baru saat fitur baru rilis; admin tenant hanya memilihnya di UI'
+}
+
+Table roles {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  code varchar(50) [not null, note: 'TENANT_ADMIN | KALAB | ASLAB | DOSEN | MAHASISWA | custom']
+  name varchar(100) [not null]
+  description text
+  allowed_scope_types text[] [note: 'Tipe org_unit yang boleh jadi scope role ini. NULL = hanya tenant-wide. Contoh: {laboratory,study_program}']
+  is_system boolean [not null, default: false, note: 'Role bawaan hasil seed. Tidak bisa dihapus, izinnya tetap bisa diedit kecuali is_locked']
+  is_locked boolean [not null, default: false, note: 'True untuk TENANT_ADMIN agar admin tidak mengunci dirinya sendiri']
+  is_active boolean [not null, default: true]
+  idp_role_name varchar(100) [note: 'Pemetaan ke role/group Keycloak']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, code) [unique, note: 'SQL: partial WHERE deleted_at IS NULL']
+  }
+
+  Note: 'Peran per tenant. Setiap tenant baru di-seed dari template role default (disalin, bukan dibagi) sehingga bebas diubah'
+}
+
+Table role_permissions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  role_id uuid [not null]
+  permission_id uuid [not null]
+  effect varchar(10) [not null, default: 'allow', note: 'allow | deny. Deny selalu menang']
+  conditions jsonb [note: 'Syarat tambahan (ABAC), misal {"own_only":true} atau {"max_duration_hours":4}']
+
+  Indexes {
+    (role_id, permission_id) [unique]
+    (tenant_id, permission_id)
+  }
+
+  Note: 'Matriks izin per role. Diedit lewat UI matriks role x permission'
+}
+
+Table user_roles {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  user_id uuid [not null]
+  role_id uuid [not null]
+  org_unit_id uuid [note: 'Scope. NULL = berlaku seluruh tenant']
+  include_descendants boolean [not null, default: true, note: 'True: scope mencakup unit turunan (Kalab prodi otomatis mencakup lab di bawahnya)']
+  valid_from timestamptz [not null, default: `now()`]
+  valid_until timestamptz [note: 'Penugasan berbatas waktu, misal masa kepengurusan aslab']
+  source varchar(30) [not null, default: 'manual', note: 'manual | idp_sync | role_request | auto_rule']
+  granted_by uuid
+  revoked_at timestamptz
+  revoked_by uuid
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, user_id) [note: 'Lookup utama saat evaluasi izin']
+    (tenant_id, role_id, org_unit_id)
+    (user_id, role_id, org_unit_id) [unique, note: 'SQL: NULLS NOT DISTINCT dan WHERE revoked_at IS NULL']
+  }
+
+  Note: 'Penugasan role ke user pada scope tertentu, bisa berbatas waktu. Satu user bisa punya banyak role di banyak scope'
+}
+
+Table user_permission_overrides {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  user_id uuid [not null]
+  permission_id uuid [not null]
+  effect varchar(10) [not null, note: 'allow | deny']
+  org_unit_id uuid [note: 'NULL = seluruh tenant']
+  include_descendants boolean [not null, default: true]
+  valid_until timestamptz
+  reason text
+  granted_by uuid [not null]
+  revoked_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, user_id)
+  }
+
+  Note: 'Pengecualian izin per orang tanpa membuat role baru (grant atau blokir satu permission)'
+}
+
+Table role_assignment_rules {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  role_id uuid [not null]
+  match jsonb [not null, note: 'Kondisi otomatis, misal {"profile":"student"} atau {"member_type":"external"}']
+  org_unit_id uuid [note: 'Scope role yang diberikan']
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+
+  Note: 'Aturan pemberian role otomatis (misal semua mahasiswa dapat MAHASISWA)'
+}
+
+Table role_requests {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  user_id uuid [not null]
+  role_id uuid [not null]
+  org_unit_id uuid
+  reason text
+  supporting_media_id uuid
+  status varchar(20) [not null, default: 'pending', note: 'pending | approved | rejected | cancelled']
+  reviewed_by uuid
+  reviewed_at timestamptz
+  review_note text
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, status)
+  }
+
+  Note: 'Permohonan self-service untuk mendapat role. Saat approved, membuat baris user_roles (source = role_request)'
+}
+
+////////////////////////////////////////////////////////
+// 5. APPROVAL ENGINE GENERIK
+// Dipakai surat, peminjaman, dan nanti sertifikat.
+// Alur diatur lewat UI (bukan JSON tersembunyi di template).
+////////////////////////////////////////////////////////
+
+Table approval_flows {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  code varchar(50) [not null]
+  name varchar(150) [not null]
+  subject_type varchar(30) [not null, note: 'letter | booking | certificate | ...']
+  description text
+  is_active boolean [not null, default: true]
+  created_by uuid
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, code) [unique]
+  }
+
+  Note: 'Definisi alur persetujuan yang bisa dipakai ulang oleh template surat, ruang, atau alat'
+}
+
+Table approval_flow_steps {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  flow_id uuid [not null]
+  step_order int [not null]
+  name varchar(100) [not null, note: 'Contoh: Persetujuan Aslab, Persetujuan Kalab']
+  approver_kind varchar(20) [not null, note: 'role | user']
+  role_id uuid [note: 'Pemegang role ini yang berhak menyetujui']
+  user_id uuid [note: 'Jika approver_kind = user (orang tetap)']
+  scope_rule varchar(30) [not null, default: 'subject_unit', note: 'subject_unit (unit tempat objek berada) | requester_unit | fixed_unit | tenant']
+  fixed_org_unit_id uuid
+  min_approvals int [not null, default: 1, note: 'Jumlah persetujuan minimal jika ada beberapa kandidat']
+  condition jsonb [note: 'Langkah hanya berlaku jika terpenuhi, misal {"duration_hours_gt":4}']
+  sla_hours int
+  allow_requester_self_approve boolean [not null, default: false]
+
+  Indexes {
+    (flow_id, step_order) [unique]
+  }
+
+  Note: 'Langkah alur. Penerima ditentukan dari role + scope lewat user_roles, jadi ganti Kalab cukup ubah penugasan role'
+}
+
+Table approval_requests {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  subject_type varchar(30) [not null]
+  subject_id uuid [not null, note: 'Polimorfik: letters.id | bookings.id | ... (divalidasi aplikasi)']
+  flow_id uuid [not null]
+  flow_snapshot jsonb [not null, note: 'Salinan alur saat diajukan agar perubahan alur tidak memengaruhi permohonan berjalan']
+  org_unit_id uuid [note: 'Unit konteks untuk menentukan scope approver']
+  requested_by uuid [not null]
+  status varchar(20) [not null, default: 'pending', note: 'pending | approved | rejected | returned | cancelled']
+  current_step int [not null, default: 1]
+  submitted_at timestamptz [not null, default: `now()`]
+  completed_at timestamptz
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, subject_type, subject_id) [unique]
+    (tenant_id, status)
+  }
+
+  Note: 'Satu permohonan approval untuk satu objek'
+}
+
+Table approval_tasks {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  request_id uuid [not null]
+  step_order int [not null]
+  assignee_id uuid [not null]
+  status varchar(20) [not null, default: 'pending', note: 'pending | approved | rejected | returned | skipped | cancelled']
+  decision_note text
+  signature_hash varchar(255) [note: 'Hash tanda tangan elektronik / bukti verifikasi pejabat']
+  due_at timestamptz
+  decided_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (request_id, step_order, assignee_id) [unique]
+    (tenant_id, assignee_id, status) [note: 'Inbox "perlu persetujuan saya"']
+  }
+
+  Note: 'Tugas persetujuan per approver sekaligus riwayat keputusan'
+}
+
+////////////////////////////////////////////////////////
+// 6. PERSURATAN DINAMIS
+////////////////////////////////////////////////////////
+
+Table media {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  uploaded_by uuid
+  bucket varchar(100) [not null]
+  object_key varchar(500) [not null, note: 'Simpan key, bukan URL. URL dibuat saat diakses (presigned)']
+  file_name varchar(255) [not null]
+  mime_type varchar(100)
+  file_size bigint
+  checksum_sha256 varchar(64)
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (bucket, object_key) [unique]
+  }
+
+  Note: 'Metadata file di object storage (MinIO/S3)'
+}
+
+Table tenant_letterheads {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  org_unit_id uuid [note: 'NULL = kop tingkat institusi; terisi = kop khusus fakultas/lab']
+  name varchar(150) [not null]
+  header_html text [not null]
+  footer_html text
+  logo_left_media_id uuid
+  logo_right_media_id uuid
+  is_default boolean [not null, default: false, note: 'SQL: partial unique per (tenant_id, org_unit_id) WHERE is_default']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, id) [unique]
+  }
+
+  Note: 'Kop surat dinamis per institusi/unit'
+}
+
+Table document_number_formats {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  code varchar(50) [not null]
+  name varchar(150) [not null]
+  pattern varchar(255) [not null, note: '{{SEQ}}/{{DOC_CODE}}/{{UNIT_CODE}}/{{TENANT_CODE}}/{{ROMAN_MONTH}}/{{YEAR}}']
+  doc_code varchar(50) [note: 'Nilai {{DOC_CODE}}, misal B.1, SK-LAB']
+  sequence_padding int [not null, default: 3]
+  reset_policy varchar(20) [not null, default: 'yearly', note: 'never | yearly | monthly | academic_period']
+  sequence_scope varchar(20) [not null, default: 'tenant', note: 'tenant | org_unit | letter_type']
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, code) [unique]
+  }
+
+  Note: 'Aturan format nomor surat, bisa dikustomisasi per institusi'
+}
+
+Table document_sequences {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  format_id uuid [not null]
+  scope_key varchar(100) [not null, note: 'Kunci partisi counter: 2026 | 2026-12 | <unitId>-2026']
+  current_number int [not null, default: 0]
+  updated_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, format_id, scope_key) [unique, name: 'uq_doc_seq_counter']
+  }
+
+  Note: 'Counter atomik nomor surat (UPDATE ... RETURNING / SELECT FOR UPDATE)'
+}
+
+Table letter_types {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  code varchar(50) [not null, note: 'SURAT_PEMINJAMAN_RUANG | SURAT_BEBAS_LAB | SURAT_PENELITIAN']
+  name varchar(150) [not null]
+  category varchar(30) [note: 'personal | organization | class']
+  letterhead_id uuid
+  number_format_id uuid
+  approval_flow_id uuid [note: 'NULL = langsung terbit tanpa approval']
+  number_trigger varchar(20) [not null, default: 'on_approved', note: 'on_submit | on_approved']
+  published_version_id uuid [note: 'Versi yang dipakai untuk surat baru']
+  is_active boolean [not null, default: true]
+  created_by uuid
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, code) [unique]
+  }
+
+  Note: 'Jenis surat. Konfigurasi kop, penomoran, dan alur approval diatur per jenis'
+}
+
+Table letter_type_versions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  letter_type_id uuid [not null]
+  version int [not null]
+  content_html text [not null]
+  form_schema jsonb [not null, note: 'JSON Schema form dinamis']
+  change_note text
+  created_by uuid
+  published_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (letter_type_id, version) [unique]
+  }
+
+  Note: 'Riwayat versi template. Surat lama tetap memakai versi saat dibuat'
+}
+
+Table letters {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  letter_type_id uuid [not null]
+  version_id uuid [not null]
+  requester_id uuid [not null]
+  organization_id uuid [note: 'Jika diajukan atas nama organisasi']
+  org_unit_id uuid [note: 'Unit penerbit/konteks approval']
+  subject varchar(255) [note: 'Perihal']
+  form_data jsonb [not null, default: `'{}'::jsonb`, note: 'Isian form dinamis']
+  document_number varchar(150)
+  sequence_number int
+  status varchar(20) [not null, default: 'draft', note: 'draft | submitted | in_review | returned | approved | issued | rejected | cancelled | revoked']
+  qr_token varchar(255) [unique, note: 'Token verifikasi keaslian surat']
+  rendered_media_id uuid [note: 'PDF final']
+  submitted_at timestamptz
+  issued_at timestamptz
+  revoked_at timestamptz
+  revoke_reason text
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, document_number) [unique, note: 'NULL boleh banyak (draft belum bernomor)']
+    (tenant_id, requester_id, status)
+    (tenant_id, org_unit_id, status)
+    (tenant_id, letter_type_id, created_at)
+  }
+
+  Note: 'Transaksi surat generik. Peminjaman ruang hanyalah satu jenis surat yang bisa ditautkan ke bookings'
+}
+
+Table letter_attachments {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  letter_id uuid [not null]
+  media_id uuid [not null]
+  label varchar(100)
+
+  Indexes {
+    (letter_id, media_id) [unique]
+  }
+
+  Note: 'Lampiran pendukung surat'
+}
+
+////////////////////////////////////////////////////////
+// 7. RUANG & INVENTARIS (BISA DIPINJAM)
+////////////////////////////////////////////////////////
+
+Table rooms {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  org_unit_id uuid [not null, note: 'Unit pengelola (lab/prodi). Menentukan scope otorisasi dan approver']
+  code varchar(30) [not null]
+  name varchar(150) [not null]
+  room_type varchar(30) [not null, default: 'laboratory', note: 'laboratory | classroom | meeting | other']
+  location varchar(150)
+  capacity int
+  facilities jsonb [note: 'Fasilitas: proyektor, AC, jumlah PC, dll']
+  is_bookable boolean [not null, default: true]
+  approval_flow_id uuid [note: 'NULL = otomatis disetujui']
+  required_letter_type_id uuid [note: 'Jika diisi, peminjaman wajib melampirkan surat jenis ini']
+  booking_rules jsonb [note: '{"max_hours":4,"open":"07:00","close":"17:00","min_lead_hours":24,"allowed_member_types":["internal"]}']
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, code) [unique, note: 'SQL: partial WHERE deleted_at IS NULL']
+    (tenant_id, org_unit_id)
+  }
+
+  Note: 'Ruang yang dapat dipinjam. Aturan peminjaman disimpan fleksibel di booking_rules'
+}
+
+Table room_blocks {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  room_id uuid [not null]
+  starts_at timestamptz [not null]
+  ends_at timestamptz [not null]
+  reason varchar(255)
+  created_by uuid
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, room_id, starts_at)
+  }
+
+  Note: 'Penutupan ruang (libur, maintenance, ujian). SQL: exclusion constraint terhadap booking_resources'
+}
+
+Table asset_categories {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  parent_id uuid
+  code varchar(30) [not null]
+  name varchar(100) [not null]
+  deleted_at timestamptz
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, code) [unique, note: 'SQL: partial WHERE deleted_at IS NULL']
+  }
+
+  Note: 'Kategori aset bertingkat'
+}
+
+Table storage_locations {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  org_unit_id uuid [note: 'Unit pemilik/pengelola. NULL = gudang pusat']
+  room_id uuid [note: 'Jika lokasi berada di ruang tertentu']
+  code varchar(30) [not null]
+  name varchar(150) [not null, note: 'Gudang Fakultas, Lemari A Lab 1']
+  deleted_at timestamptz
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, code) [unique]
+    (tenant_id, org_unit_id)
+  }
+
+  Note: 'Lokasi penyimpanan fisik, sumber tunggal lokasi aset'
+}
+
+Table asset_items {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  category_id uuid [not null]
+  name varchar(150) [not null]
+  brand varchar(100)
+  model varchar(100)
+  description text
+  tracking_mode varchar(20) [not null, note: 'individual (tiap unit dilacak) | quantity (hanya jumlah) | consumable (habis pakai)']
+  unit_name varchar(30) [note: 'pcs | box | liter. Wajib untuk quantity & consumable']
+  min_stock_threshold numeric(14,3)
+  is_loanable boolean [not null, default: false, note: 'Boleh dipinjam lewat modul peminjaman']
+  approval_flow_id uuid [note: 'NULL = otomatis disetujui']
+  loan_rules jsonb [note: '{"max_days":7,"allowed_member_types":["internal"]}']
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, category_id)
+    (tenant_id, name)
+  }
+
+  Note: 'KATALOG jenis barang'
+}
+
+Table asset_units {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  item_id uuid [not null]
+  location_id uuid [not null]
+  asset_code varchar(100) [note: 'NULLABLE. Kode inventaris/QR; kosong untuk barang tanpa label']
+  serial_number varchar(100)
+  lifecycle_status varchar(20) [not null, default: 'available', note: 'available | reserved | borrowed | in_repair | disposed | lost']
+  condition_status varchar(20) [not null, default: 'good', note: 'good | light_damage | heavy_damage']
+  purchase_date date
+  purchase_price numeric(14,2)
+  supplier varchar(150)
+  funding_source varchar(100)
+  warranty_expires_at date
+  useful_life_years int
+  disposed_at timestamptz
+  notes text
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, asset_code) [unique, note: 'SQL: partial WHERE asset_code IS NOT NULL AND deleted_at IS NULL']
+    (tenant_id, item_id)
+    (tenant_id, location_id, lifecycle_status)
+    (tenant_id, serial_number)
+  }
+
+  Note: 'UNIT FISIK untuk item individual. Status pemakaian dipisah dari kondisi fisik'
+}
+
+Table asset_stocks {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  item_id uuid [not null]
+  location_id uuid [not null]
+  quantity numeric(14,3) [not null, default: 0, note: 'SQL: CHECK (quantity >= 0)']
+  updated_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, item_id, location_id) [unique, name: 'uq_stock_item_location']
+  }
+
+  Note: 'Stok per item per lokasi (quantity & consumable)'
+}
+
+Table asset_stock_logs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  stock_id uuid [not null]
+  actor_id uuid [not null]
+  change_type varchar(20) [not null, note: 'stock_in | stock_out | adjustment | transfer_in | transfer_out | opname | loan_out | loan_return']
+  quantity numeric(14,3) [not null, note: 'Delta bertanda: + masuk, - keluar']
+  quantity_after numeric(14,3) [not null]
+  ref_type varchar(30) [note: 'booking | asset_transfer | stock_opname | manual']
+  ref_id uuid
+  notes text
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, stock_id, created_at)
+  }
+
+  Note: 'Ledger mutasi stok (append-only)'
+}
+
+////////////////////////////////////////////////////////
+// 8. PEMINJAMAN RUANG & ALAT (SATU PERMOHONAN, BANYAK SUMBER DAYA)
+////////////////////////////////////////////////////////
+
+Table bookings {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  code varchar(40) [not null, note: 'Kode tiket peminjaman, misal BK-2026-000123']
+  requester_id uuid [not null]
+  organization_id uuid [note: 'Jika atas nama organisasi']
+  org_unit_id uuid [note: 'Unit konteks approval (umumnya unit pengelola ruang utama)']
+  letter_id uuid [note: 'Surat pengantar (opsional atau wajib sesuai aturan ruang)']
+  approval_flow_id uuid [note: 'Alur yang dipilih sistem dari aturan ruang/alat']
+  purpose text [not null]
+  attendee_count int
+  starts_at timestamptz [not null, note: 'SQL: CHECK ends_at > starts_at']
+  ends_at timestamptz [not null]
+  status varchar(20) [not null, default: 'draft', note: 'draft | pending_approval | approved | rejected | cancelled | in_use | completed | no_show | expired']
+  qr_token varchar(255) [unique, note: 'Untuk check-in di lokasi']
+  checked_in_at timestamptz
+  checked_out_at timestamptz
+  cancel_reason text
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, code) [unique]
+    (tenant_id, requester_id, status)
+    (tenant_id, status, starts_at)
+  }
+
+  Note: 'Header peminjaman. Status approval detail ada di approval_requests, di sini hanya status siklus hidup'
+}
+
+Table booking_resources {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  booking_id uuid [not null]
+  resource_type varchar(20) [not null, note: 'room | asset_unit | asset_item']
+  room_id uuid
+  unit_id uuid [note: 'Untuk item individual (proyektor spesifik)']
+  item_id uuid [note: 'Untuk item quantity (kabel HDMI x 3)']
+  stock_id uuid [note: 'Stok lokasi asal untuk item quantity']
+  quantity numeric(14,3) [not null, default: 1]
+  starts_at timestamptz [not null, note: 'Salinan dari bookings agar bisa dipakai exclusion constraint']
+  ends_at timestamptz [not null]
+  is_active boolean [not null, default: true, note: 'False saat dibatalkan/selesai agar tidak memblokir jadwal']
+  handed_over_at timestamptz
+  returned_at timestamptz
+  condition_on_return varchar(20) [note: 'good | light_damage | heavy_damage | lost']
+  return_notes text
+
+  Indexes {
+    (tenant_id, booking_id)
+    (tenant_id, room_id, starts_at)
+    (tenant_id, unit_id, starts_at)
+    (tenant_id, item_id, starts_at)
+  }
+
+  Note: 'Item dalam satu peminjaman. SQL: CHECK tepat satu target terisi sesuai resource_type, plus EXCLUDE agar ruang/unit tidak bentrok'
+}
+
+////////////////////////////////////////////////////////
+// 9. NOTIFIKASI & AUDIT
+////////////////////////////////////////////////////////
+
+Table notifications {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  user_id uuid [not null]
+  title varchar(150) [not null]
+  message text [not null]
+  entity_type varchar(30) [note: 'letter | booking | approval_task | ...']
+  entity_id uuid
+  read_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, user_id, read_at)
+  }
+
+  Note: 'Notifikasi in-app dengan tautan ke objek'
+}
+
+Table notification_outbox {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  user_id uuid
+  channel varchar(20) [not null, note: 'email | telegram | whatsapp']
+  destination varchar(150) [not null]
+  subject varchar(150)
+  content text [not null]
+  idempotency_key varchar(150) [unique]
+  status varchar(20) [not null, default: 'pending', note: 'pending | processing | sent | failed']
+  retry_count int [not null, default: 0]
+  next_retry_at timestamptz
+  error_message text
+  sent_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (status, next_retry_at) [note: 'Polling worker, gunakan FOR UPDATE SKIP LOCKED']
+  }
+
+  Note: 'Transactional outbox untuk email/WA/Telegram asinkron'
+}
+
+Table audit_logs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid
+  actor_id uuid
+  module varchar(50) [not null]
+  action varchar(50) [not null]
+  entity_type varchar(50)
+  entity_id uuid
+  before_data jsonb
+  after_data jsonb
+  ip_address inet
+  request_id varchar(64)
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, created_at)
+    (tenant_id, entity_type, entity_id)
+    (tenant_id, actor_id, created_at)
+  }
+
+  Note: 'Jejak audit append-only (cabut UPDATE/DELETE). Wajib mencatat perubahan role, permission, dan approval. Jangan simpan rahasia di before/after'
+}
+
+////////////////////////////////////////////////////////
+// =====================  FASE 2  =====================
+// Ditunda sampai Fase 1 stabil. Sudah disiapkan agar tidak perlu ubah Fase 1.
+////////////////////////////////////////////////////////
+
+////////////////////////////////////////////////////////
+// 10. KEPENGURUSAN LAB (dasar untuk sertifikat aslab)
+////////////////////////////////////////////////////////
+
+Table lab_assignments {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  org_unit_id uuid [not null, note: 'Unit bertipe laboratory']
+  user_id uuid [not null]
+  period_id uuid [not null]
+  role_title varchar(50) [not null, note: 'Koordinator Aslab | Aslab | Teknisi | Laboran']
+  sk_media_id uuid
+  start_date date
+  end_date date
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, org_unit_id, user_id, period_id, role_title) [unique]
+    (tenant_id, id) [unique]
+  }
+
+  Note: 'Catatan administratif kepengurusan aslab per lab per periode. Hak akses tetap lewat user_roles'
+}
+
+////////////////////////////////////////////////////////
+// 11. INVENTARIS LANJUTAN: MUTASI, OPNAME, KERUSAKAN
+////////////////////////////////////////////////////////
+
+Table asset_transfers {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  item_id uuid [not null]
+  unit_id uuid
+  quantity numeric(14,3) [not null, default: 1]
+  from_location_id uuid [not null]
+  to_location_id uuid [not null, note: 'SQL: CHECK from <> to']
+  requested_by uuid [not null]
+  approved_by uuid
+  status varchar(20) [not null, default: 'requested', note: 'requested | approved | completed | rejected']
+  notes text
+  created_at timestamptz [not null, default: `now()`]
+  completed_at timestamptz
+
+  Indexes {
+    (tenant_id, unit_id)
+    (tenant_id, status)
+  }
+
+  Note: 'Perpindahan aset antar lokasi'
+}
+
+Table stock_opnames {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  location_id uuid [not null]
+  period_id uuid
+  conducted_by uuid [not null]
+  status varchar(20) [not null, default: 'draft', note: 'draft | counting | closed']
+  started_at timestamptz
+  closed_at timestamptz
+  notes text
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, location_id, status)
+  }
+
+  Note: 'Sesi stock opname'
+}
+
+Table stock_opname_lines {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  opname_id uuid [not null]
+  item_id uuid [not null]
+  unit_id uuid
+  system_qty numeric(14,3) [not null]
+  counted_qty numeric(14,3)
+  note text
+
+  Indexes {
+    (opname_id, item_id, unit_id) [unique, note: 'SQL: NULLS NOT DISTINCT']
+  }
+
+  Note: 'Hasil hitung fisik vs sistem'
+}
+
+Table asset_damage_reports {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  item_id uuid [not null]
+  unit_id uuid
+  location_id uuid [not null, note: 'Snapshot lokasi saat dilaporkan']
+  booking_id uuid [note: 'Jika kerusakan ditemukan saat pengembalian peminjaman']
+  reported_by uuid [not null]
+  assigned_to uuid
+  damage_level varchar(20) [not null, note: 'light | medium | critical']
+  description text [not null]
+  photo_media_id uuid
+  status varchar(20) [not null, default: 'reported', note: 'reported | in_maintenance | repaired | written_off']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  closed_at timestamptz
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, status)
+    (tenant_id, unit_id)
+  }
+
+  Note: 'Laporan kerusakan barang'
+}
+
+Table asset_maintenance_logs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  damage_report_id uuid [not null]
+  handled_by uuid [not null]
+  action_taken text [not null]
+  repair_cost numeric(14,2) [not null, default: 0]
+  status_after varchar(20) [not null, note: 'repaired | replaced | written_off']
+  created_at timestamptz [not null, default: `now()`]
+
+  Note: 'Catatan perbaikan dan biaya'
+}
+
+////////////////////////////////////////////////////////
+// 12. KENDALI PC & AI GUARD
+////////////////////////////////////////////////////////
+
+Table pc_assets {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  unit_id uuid [not null, unique, note: '1 PC = 1 asset_unit. Lab diturunkan dari unit -> lokasi -> org_unit']
+  alias_pc varchar(50)
+  hostname varchar(100) [not null]
+  ip_address inet
+  mac_address macaddr
+  status varchar(20) [not null, default: 'offline', note: 'offline | locked | in_use | suspended | maintenance']
+  processor_spec varchar(100)
+  ram_gb int
+  storage_spec varchar(100)
+  telemetry_snapshot jsonb
+  redis_state_key varchar(100)
+  last_ping_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, hostname) [unique]
+    (tenant_id, status)
+  }
+
+  Note: 'Workstation PC dan status endpoint daemon'
+}
+
+Table api_keys {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  created_by uuid [not null]
+  pc_id uuid [note: 'Terisi jika key milik daemon PC tertentu']
+  name varchar(100) [not null]
+  key_prefix varchar(20) [not null]
+  api_key_hash varchar(255) [not null, unique]
+  scopes text[] [note: 'Daftar permission code yang boleh dipakai key ini']
+  expires_at timestamptz
+  last_used_at timestamptz
+  revoked_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+
+  Note: 'Kunci API integrasi dan daemon PC'
+}
+
+Table pc_sessions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  pc_id uuid [not null]
+  user_id uuid [not null]
+  booking_id uuid
+  auth_provider varchar(30) [not null, default: 'local']
+  login_at timestamptz [not null, default: `now()`]
+  logout_at timestamptz
+  end_reason varchar(30) [default: 'NORMAL_LOGOUT', note: 'NORMAL_LOGOUT | TIME_EXPIRED | KILLED_BY_AI | FORCED_BY_ADMIN']
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, pc_id, login_at)
+    pc_id [note: 'SQL: partial unique WHERE logout_at IS NULL (satu sesi terbuka per PC)']
+  }
+
+  Note: 'Sesi pemakaian PC fisik'
+}
+
+Table pc_connection_logs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  pc_id uuid [not null]
+  event_type varchar(30) [not null, note: 'online | offline | heartbeat_timeout']
+  notes text
+  logged_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, pc_id, logged_at)
+  }
+
+  Note: 'Log koneksi daemon. Partisi per bulan + retensi'
+}
+
+Table security_alerts {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  pc_id uuid [not null]
+  pc_session_id uuid
+  user_id uuid
+  alert_type varchar(50) [not null, note: 'kiosk_killed | watchdog_tampered | unauthorized_app']
+  severity varchar(20) [not null, default: 'high', note: 'low | medium | high | critical']
+  message text [not null]
+  status varchar(20) [not null, default: 'unresolved', note: 'unresolved | resolved | false_alarm']
+  resolved_by uuid
+  resolved_at timestamptz
+  resolution_note text
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, status, created_at)
+  }
+
+  Note: 'Alarm keamanan workstation'
+}
+
+Table ai_telemetry_logs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  pc_id uuid [not null]
+  pc_session_id uuid [note: 'Agar aksi AI bisa ditelusuri ke pengguna']
+  process_name varchar(100)
+  window_title varchar(255) [note: 'Data sensitif (PII): terapkan retensi singkat']
+  ai_risk_score int [note: 'SQL: CHECK 0..100']
+  ai_reasoning text
+  model_name varchar(100)
+  action_taken varchar(30) [note: 'IGNORE | WARN_USER | KILL_PROCESS | LOCK_WORKSTATION']
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, pc_id, created_at)
+  }
+
+  Note: 'Log analisis AI. Partisi per bulan + retensi'
+}
+
+////////////////////////////////////////////////////////
+// 13. PORTAL APLIKASI EKSTERNAL
+////////////////////////////////////////////////////////
+
+Table external_applications {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  name varchar(100) [not null]
+  slug varchar(100) [not null]
+  description text
+  app_url varchar(500) [not null]
+  icon_url varchar(500)
+  open_mode varchar(20) [not null, default: 'same_tab', note: 'same_tab | new_tab | iframe']
+  display_order int [not null, default: 0]
+  is_active boolean [not null, default: true]
+  created_by uuid
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (tenant_id, id) [unique]
+    (tenant_id, slug) [unique]
+  }
+
+  Note: 'Launcher aplikasi eksternal'
+}
+
+Table application_roles {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tenant_id uuid [not null]
+  application_id uuid [not null]
+  role_id uuid [not null]
+
+  Indexes {
+    (application_id, role_id) [unique]
+  }
+
+  Note: 'Role mana yang boleh melihat aplikasi'
+}
+
+////////////////////////////////////////////////////////
+// RELASI
+////////////////////////////////////////////////////////
+
+// --- Tenant
+Ref: tenant_subscriptions.tenant_id > tenants.id
+Ref: tenant_identity_providers.tenant_id > tenants.id
+
+// --- Pengguna
+Ref: platform_admins.user_id - users.id
+Ref: tenant_members.tenant_id > tenants.id
+Ref: tenant_members.user_id > users.id
+Ref: user_identities.user_id > users.id
+Ref: user_identities.tenant_id > tenants.id
+Ref: sessions.user_id > users.id
+Ref: sessions.tenant_id > tenants.id
+Ref: login_history.user_id > users.id
+Ref: login_history.tenant_id > tenants.id
+Ref: password_reset_tokens.user_id > users.id
+Ref: mfa.user_id - users.id
+Ref: preferences.user_id - users.id
+
+// --- Organisasi & profil
+Ref: org_units.tenant_id > tenants.id
+Ref: org_units.(tenant_id, parent_id) > org_units.(tenant_id, id)
+Ref: academic_periods.tenant_id > tenants.id
+
+Ref: student_profiles.(tenant_id, user_id) - tenant_members.(tenant_id, user_id)
+Ref: student_profiles.(tenant_id, study_program_unit_id) > org_units.(tenant_id, id)
+Ref: lecturer_profiles.(tenant_id, user_id) - tenant_members.(tenant_id, user_id)
+Ref: lecturer_profiles.(tenant_id, home_unit_id) > org_units.(tenant_id, id)
+Ref: staff_profiles.(tenant_id, user_id) - tenant_members.(tenant_id, user_id)
+Ref: staff_profiles.(tenant_id, home_unit_id) > org_units.(tenant_id, id)
+Ref: alumni_profiles.(tenant_id, user_id) - tenant_members.(tenant_id, user_id)
+Ref: external_participant_profiles.(tenant_id, user_id) - tenant_members.(tenant_id, user_id)
+Ref: organizations.tenant_id > tenants.id
+Ref: user_organizations.(tenant_id, user_id) > tenant_members.(tenant_id, user_id)
+Ref: user_organizations.(tenant_id, organization_id) > organizations.(tenant_id, id)
+
+// --- Otorisasi
+Ref: roles.tenant_id > tenants.id
+Ref: role_permissions.(tenant_id, role_id) > roles.(tenant_id, id)
+Ref: role_permissions.permission_id > permissions.id
+Ref: user_roles.(tenant_id, user_id) > tenant_members.(tenant_id, user_id)
+Ref: user_roles.(tenant_id, role_id) > roles.(tenant_id, id)
+Ref: user_roles.(tenant_id, org_unit_id) > org_units.(tenant_id, id)
+Ref: user_roles.granted_by > users.id
+Ref: user_roles.revoked_by > users.id
+Ref: user_permission_overrides.(tenant_id, user_id) > tenant_members.(tenant_id, user_id)
+Ref: user_permission_overrides.permission_id > permissions.id
+Ref: user_permission_overrides.(tenant_id, org_unit_id) > org_units.(tenant_id, id)
+Ref: user_permission_overrides.granted_by > users.id
+Ref: role_assignment_rules.(tenant_id, role_id) > roles.(tenant_id, id)
+Ref: role_assignment_rules.(tenant_id, org_unit_id) > org_units.(tenant_id, id)
+Ref: role_requests.(tenant_id, user_id) > tenant_members.(tenant_id, user_id)
+Ref: role_requests.(tenant_id, role_id) > roles.(tenant_id, id)
+Ref: role_requests.(tenant_id, org_unit_id) > org_units.(tenant_id, id)
+Ref: role_requests.(tenant_id, supporting_media_id) > media.(tenant_id, id)
+Ref: role_requests.reviewed_by > users.id
+
+// --- Approval engine
+Ref: approval_flows.tenant_id > tenants.id
+Ref: approval_flows.created_by > users.id
+Ref: approval_flow_steps.(tenant_id, flow_id) > approval_flows.(tenant_id, id)
+Ref: approval_flow_steps.(tenant_id, role_id) > roles.(tenant_id, id)
+Ref: approval_flow_steps.(tenant_id, user_id) > tenant_members.(tenant_id, user_id)
+Ref: approval_flow_steps.(tenant_id, fixed_org_unit_id) > org_units.(tenant_id, id)
+Ref: approval_requests.(tenant_id, flow_id) > approval_flows.(tenant_id, id)
+Ref: approval_requests.(tenant_id, org_unit_id) > org_units.(tenant_id, id)
+Ref: approval_requests.(tenant_id, requested_by) > tenant_members.(tenant_id, user_id)
+Ref: approval_tasks.(tenant_id, request_id) > approval_requests.(tenant_id, id)
+Ref: approval_tasks.(tenant_id, assignee_id) > tenant_members.(tenant_id, user_id)
+
+// --- Persuratan
+Ref: media.tenant_id > tenants.id
+Ref: media.uploaded_by > users.id
+Ref: tenant_letterheads.tenant_id > tenants.id
+Ref: tenant_letterheads.(tenant_id, org_unit_id) > org_units.(tenant_id, id)
+Ref: tenant_letterheads.(tenant_id, logo_left_media_id) > media.(tenant_id, id)
+Ref: tenant_letterheads.(tenant_id, logo_right_media_id) > media.(tenant_id, id)
+Ref: document_number_formats.tenant_id > tenants.id
+Ref: document_sequences.(tenant_id, format_id) > document_number_formats.(tenant_id, id)
+Ref: letter_types.tenant_id > tenants.id
+Ref: letter_types.(tenant_id, letterhead_id) > tenant_letterheads.(tenant_id, id)
+Ref: letter_types.(tenant_id, number_format_id) > document_number_formats.(tenant_id, id)
+Ref: letter_types.(tenant_id, approval_flow_id) > approval_flows.(tenant_id, id)
+Ref: letter_types.(tenant_id, published_version_id) > letter_type_versions.(tenant_id, id)
+Ref: letter_types.created_by > users.id
+Ref: letter_type_versions.(tenant_id, letter_type_id) > letter_types.(tenant_id, id)
+Ref: letter_type_versions.created_by > users.id
+Ref: letters.(tenant_id, letter_type_id) > letter_types.(tenant_id, id)
+Ref: letters.(tenant_id, version_id) > letter_type_versions.(tenant_id, id)
+Ref: letters.(tenant_id, requester_id) > tenant_members.(tenant_id, user_id)
+Ref: letters.(tenant_id, organization_id) > organizations.(tenant_id, id)
+Ref: letters.(tenant_id, org_unit_id) > org_units.(tenant_id, id)
+Ref: letters.(tenant_id, rendered_media_id) > media.(tenant_id, id)
+Ref: letter_attachments.(tenant_id, letter_id) > letters.(tenant_id, id)
+Ref: letter_attachments.(tenant_id, media_id) > media.(tenant_id, id)
+
+// --- Ruang & inventaris
+Ref: rooms.(tenant_id, org_unit_id) > org_units.(tenant_id, id)
+Ref: rooms.(tenant_id, approval_flow_id) > approval_flows.(tenant_id, id)
+Ref: rooms.(tenant_id, required_letter_type_id) > letter_types.(tenant_id, id)
+Ref: room_blocks.(tenant_id, room_id) > rooms.(tenant_id, id)
+Ref: room_blocks.created_by > users.id
+Ref: asset_categories.tenant_id > tenants.id
+Ref: asset_categories.(tenant_id, parent_id) > asset_categories.(tenant_id, id)
+Ref: storage_locations.(tenant_id, org_unit_id) > org_units.(tenant_id, id)
+Ref: storage_locations.(tenant_id, room_id) > rooms.(tenant_id, id)
+Ref: asset_items.(tenant_id, category_id) > asset_categories.(tenant_id, id)
+Ref: asset_items.(tenant_id, approval_flow_id) > approval_flows.(tenant_id, id)
+Ref: asset_units.(tenant_id, item_id) > asset_items.(tenant_id, id)
+Ref: asset_units.(tenant_id, location_id) > storage_locations.(tenant_id, id)
+Ref: asset_stocks.(tenant_id, item_id) > asset_items.(tenant_id, id)
+Ref: asset_stocks.(tenant_id, location_id) > storage_locations.(tenant_id, id)
+Ref: asset_stock_logs.(tenant_id, stock_id) > asset_stocks.(tenant_id, id)
+Ref: asset_stock_logs.actor_id > users.id
+
+// --- Peminjaman
+Ref: bookings.(tenant_id, requester_id) > tenant_members.(tenant_id, user_id)
+Ref: bookings.(tenant_id, organization_id) > organizations.(tenant_id, id)
+Ref: bookings.(tenant_id, org_unit_id) > org_units.(tenant_id, id)
+Ref: bookings.(tenant_id, letter_id) > letters.(tenant_id, id)
+Ref: bookings.(tenant_id, approval_flow_id) > approval_flows.(tenant_id, id)
+Ref: booking_resources.(tenant_id, booking_id) > bookings.(tenant_id, id)
+Ref: booking_resources.(tenant_id, room_id) > rooms.(tenant_id, id)
+Ref: booking_resources.(tenant_id, unit_id) > asset_units.(tenant_id, id)
+Ref: booking_resources.(tenant_id, item_id) > asset_items.(tenant_id, id)
+Ref: booking_resources.(tenant_id, stock_id) > asset_stocks.(tenant_id, id)
+
+// --- Notifikasi & audit
+Ref: notifications.(tenant_id, user_id) > tenant_members.(tenant_id, user_id)
+Ref: notification_outbox.tenant_id > tenants.id
+Ref: notification_outbox.user_id > users.id
+Ref: audit_logs.tenant_id > tenants.id
+Ref: audit_logs.actor_id > users.id
+
+// --- Fase 2
+Ref: lab_assignments.(tenant_id, org_unit_id) > org_units.(tenant_id, id)
+Ref: lab_assignments.(tenant_id, user_id) > tenant_members.(tenant_id, user_id)
+Ref: lab_assignments.(tenant_id, period_id) > academic_periods.(tenant_id, id)
+Ref: lab_assignments.(tenant_id, sk_media_id) > media.(tenant_id, id)
+
+Ref: asset_transfers.(tenant_id, item_id) > asset_items.(tenant_id, id)
+Ref: asset_transfers.(tenant_id, unit_id) > asset_units.(tenant_id, id)
+Ref: asset_transfers.(tenant_id, from_location_id) > storage_locations.(tenant_id, id)
+Ref: asset_transfers.(tenant_id, to_location_id) > storage_locations.(tenant_id, id)
+Ref: asset_transfers.requested_by > users.id
+Ref: asset_transfers.approved_by > users.id
+Ref: stock_opnames.(tenant_id, location_id) > storage_locations.(tenant_id, id)
+Ref: stock_opnames.(tenant_id, period_id) > academic_periods.(tenant_id, id)
+Ref: stock_opnames.conducted_by > users.id
+Ref: stock_opname_lines.(tenant_id, opname_id) > stock_opnames.(tenant_id, id)
+Ref: stock_opname_lines.(tenant_id, item_id) > asset_items.(tenant_id, id)
+Ref: stock_opname_lines.(tenant_id, unit_id) > asset_units.(tenant_id, id)
+Ref: asset_damage_reports.(tenant_id, item_id) > asset_items.(tenant_id, id)
+Ref: asset_damage_reports.(tenant_id, unit_id) > asset_units.(tenant_id, id)
+Ref: asset_damage_reports.(tenant_id, location_id) > storage_locations.(tenant_id, id)
+Ref: asset_damage_reports.(tenant_id, booking_id) > bookings.(tenant_id, id)
+Ref: asset_damage_reports.(tenant_id, photo_media_id) > media.(tenant_id, id)
+Ref: asset_damage_reports.reported_by > users.id
+Ref: asset_damage_reports.assigned_to > users.id
+Ref: asset_maintenance_logs.(tenant_id, damage_report_id) > asset_damage_reports.(tenant_id, id)
+Ref: asset_maintenance_logs.handled_by > users.id
+
+Ref: pc_assets.(tenant_id, unit_id) - asset_units.(tenant_id, id)
+Ref: api_keys.tenant_id > tenants.id
+Ref: api_keys.(tenant_id, pc_id) > pc_assets.(tenant_id, id)
+Ref: api_keys.created_by > users.id
+Ref: pc_sessions.(tenant_id, pc_id) > pc_assets.(tenant_id, id)
+Ref: pc_sessions.(tenant_id, user_id) > tenant_members.(tenant_id, user_id)
+Ref: pc_sessions.(tenant_id, booking_id) > bookings.(tenant_id, id)
+Ref: pc_connection_logs.(tenant_id, pc_id) > pc_assets.(tenant_id, id)
+Ref: security_alerts.(tenant_id, pc_id) > pc_assets.(tenant_id, id)
+Ref: security_alerts.(tenant_id, pc_session_id) > pc_sessions.(tenant_id, id)
+Ref: security_alerts.user_id > users.id
+Ref: security_alerts.resolved_by > users.id
+Ref: ai_telemetry_logs.(tenant_id, pc_id) > pc_assets.(tenant_id, id)
+Ref: ai_telemetry_logs.(tenant_id, pc_session_id) > pc_sessions.(tenant_id, id)
+
+Ref: external_applications.tenant_id > tenants.id
+Ref: external_applications.created_by > users.id
+Ref: application_roles.(tenant_id, application_id) > external_applications.(tenant_id, id)
+Ref: application_roles.(tenant_id, role_id) > roles.(tenant_id, id)
+
+////////////////////////////////////////////////////////
+// CATATAN: HAL YANG HARUS DITULIS DI MIGRATION SQL
+// (DBML tidak mendukung partial index, exclusion, CHECK)
+////////////////////////////////////////////////////////
+//
+// -- 1. Ekstensi
+// CREATE EXTENSION IF NOT EXISTS btree_gist;
+// CREATE EXTENSION IF NOT EXISTS citext;   -- atau unique index lower(email)
+//
+// -- 2. Cegah booking bentrok (ruang dan unit alat)
+// ALTER TABLE booking_resources ADD CONSTRAINT ex_room_no_overlap
+//   EXCLUDE USING gist (room_id WITH =, tstzrange(starts_at, ends_at) WITH &&)
+//   WHERE (is_active AND room_id IS NOT NULL);
+// ALTER TABLE booking_resources ADD CONSTRAINT ex_unit_no_overlap
+//   EXCLUDE USING gist (unit_id WITH =, tstzrange(starts_at, ends_at) WITH &&)
+//   WHERE (is_active AND unit_id IS NOT NULL);
+// -- Item quantity: cek ketersediaan di aplikasi (stok - SUM reserved yang overlap)
+//   di dalam transaksi dengan SELECT ... FOR UPDATE pada asset_stocks.
+//
+// -- 3. CHECK
+// ALTER TABLE bookings ADD CHECK (ends_at > starts_at);
+// ALTER TABLE booking_resources ADD CHECK (
+//   (resource_type='room'       AND room_id IS NOT NULL AND unit_id IS NULL AND item_id IS NULL) OR
+//   (resource_type='asset_unit' AND unit_id IS NOT NULL AND room_id IS NULL AND item_id IS NULL) OR
+//   (resource_type='asset_item' AND item_id IS NOT NULL AND room_id IS NULL AND unit_id IS NULL));
+// ALTER TABLE asset_items ADD CHECK (tracking_mode IN ('individual','quantity','consumable'));
+// ALTER TABLE asset_stocks ADD CHECK (quantity >= 0);
+// ALTER TABLE role_permissions ADD CHECK (effect IN ('allow','deny'));
+// ALTER TABLE user_roles ADD CHECK (valid_until IS NULL OR valid_until > valid_from);
+// ALTER TABLE approval_flow_steps ADD CHECK (
+//   (approver_kind='role' AND role_id IS NOT NULL) OR (approver_kind='user' AND user_id IS NOT NULL));
+// ALTER TABLE letters ADD CHECK (status IN
+//   ('draft','submitted','in_review','returned','approved','issued','rejected','cancelled','revoked'));
+// (lakukan CHECK serupa untuk semua kolom status/enum lain)
+//
+// -- 4. Partial / NULLS NOT DISTINCT unique (soft delete & scope NULL)
+// CREATE UNIQUE INDEX uq_user_roles_active ON user_roles
+//   (user_id, role_id, org_unit_id) NULLS NOT DISTINCT WHERE revoked_at IS NULL;
+// CREATE UNIQUE INDEX uq_one_active_period ON academic_periods (tenant_id) WHERE is_active;
+// CREATE UNIQUE INDEX uq_pc_open_session ON pc_sessions (pc_id) WHERE logout_at IS NULL;
+// CREATE UNIQUE INDEX uq_letterhead_default ON tenant_letterheads
+//   (tenant_id, org_unit_id) NULLS NOT DISTINCT WHERE is_default;
+// -- partial WHERE deleted_at IS NULL untuk: org_units.code, roles.code,
+//    rooms.code, asset_units.asset_code, asset_categories.code, dst.
+//
+// -- 5. Row Level Security di semua tabel bertenant
+// ALTER TABLE letters ENABLE ROW LEVEL SECURITY;
+// CREATE POLICY tenant_isolation ON letters
+//   USING (tenant_id = current_setting('app.tenant_id')::uuid);
+//
+// -- 6. updated_at otomatis via trigger, audit_logs append-only (REVOKE UPDATE, DELETE).
+//
+////////////////////////////////////////////////////////
+// CARA EVALUASI IZIN (aturan yang dipegang aplikasi/OPA)
+////////////////////////////////////////////////////////
+// Pengguna U boleh melakukan permission P pada objek di unit X jika:
+//  1. Ada user_roles aktif (revoked_at NULL, sekarang di antara valid_from/valid_until)
+//     dengan role yang punya P (effect = allow), DAN scope-nya cakupan X:
+//     org_unit_id NULL, atau X.path diawali path unit tersebut (include_descendants).
+//  2. Tidak ada deny pada role_permissions maupun user_permission_overrides
+//     yang berlaku untuk U di X. Deny selalu menang.
+//  3. user_permission_overrides allow menambah izin walau role tidak punya.
+//  4. conditions (ABAC) pada role_permissions dievaluasi terhadap objek,
+//     misal own_only: objek.requester_id = U.
+//  5. Platform admin (platform_admins) hanya untuk permission level = platform.
+//
+// Seed permission Fase 1 (contoh code):
+//  tenant:manage, member:read, member:manage, role:read, role:manage,
+//  org_unit:manage, approval_flow:manage, audit:read,
+//  letter_type:manage, number_format:manage, letterhead:manage,
+//  letter:create, letter:read_own, letter:read_unit, letter:read_all,
+//  letter:approve, letter:issue, letter:revoke,
+//  room:manage, room:book, booking:create, booking:read_own,
+//  booking:read_unit, booking:approve, booking:checkin, booking:cancel_any,
+//  asset:manage, asset:stock_adjust, asset:loan, asset:loan_approve
+//
+////////////////////////////////////////////////////////
+// RENCANA FASE 2: SERTIFIKAT ASISTEN LAB & PRAKTIKUM (belum dibuat)
+////////////////////////////////////////////////////////
+// Tidak perlu mengubah tabel Fase 1. Tinggal menambah:
+//  - practicum_courses / practicum_classes (org_unit_id, period_id, dosen pengampu)
+//  - certificate_types (seperti letter_types: kop, format nomor, approval_flow_id,
+//    template + versi) -> dapat memakai tabel letter_types dengan category = 'certificate',
+//    atau tabel kembar dengan struktur sama
+//  - certificate_requests (pemohon, lab_assignment_id / practicum_class_id,
+//    bukti pendukung via media, status) -> disetujui lewat approval_requests
+//    (subject_type = 'certificate'), nomor dari document_number_formats
+//  - certificates (nomor, qr_token, pdf media, issued_at, revoked_at)
+//  Hak akses cukup menambah baris permissions (certificate:request, certificate:approve, ...)
+//  dan alur lewat approval_flows lewat UI.
