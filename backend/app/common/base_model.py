@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import DateTime, MetaData, func, text
 from sqlalchemy.dialects.postgresql import UUID
@@ -44,7 +44,10 @@ class TimestampMixin:
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
-        onupdate=func.now(),
+        # Client-side onupdate on purpose: a server-side expression (func.now())
+        # leaves the attribute expired after an UPDATE, and re-reading it in async
+        # code raises MissingGreenlet because the lazy SELECT cannot be awaited.
+        onupdate=lambda: datetime.now(UTC),
     )
 
 
