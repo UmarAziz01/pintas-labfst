@@ -163,7 +163,14 @@ async def create_role(
             )
         ).all()
         for pid, pcode in src_perms:
-            db.add(RolePermission(role_id=role.id, permission_id=pid, effect="allow"))
+            db.add(
+                RolePermission(
+                    tenant_id=tenant_ctx.tenant_id,
+                    role_id=role.id,
+                    permission_id=pid,
+                    effect="allow",
+                )
+            )
             cloned_codes.append(pcode)
 
     await db.commit()
@@ -214,7 +221,14 @@ async def update_role_permissions(
 
     await db.execute(delete(RolePermission).where(RolePermission.role_id == role.id))
     for p in perms:
-        db.add(RolePermission(role_id=role.id, permission_id=p.id, effect="allow"))
+        db.add(
+            RolePermission(
+                tenant_id=tenant_ctx.tenant_id,
+                role_id=role.id,
+                permission_id=p.id,
+                effect="allow",
+            )
+        )
 
     await db.commit()
     return success_response(

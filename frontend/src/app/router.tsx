@@ -89,6 +89,12 @@ const PlatformTenantsPage = lazy(
 const TenantSsoConfigPage = lazy(
   () => import("@/features/settings/pages/TenantSsoConfigPage"),
 )
+const SubscriptionPage = lazy(
+  () => import("@/features/settings/pages/SubscriptionPage"),
+)
+const TenantProfilePage = lazy(
+  () => import("@/features/settings/pages/TenantProfilePage"),
+)
 
 function RouteFallback() {
   return (
@@ -141,6 +147,8 @@ export function AppRouter() {
               <Route path="/iam/roles" element={<RolesPermissionsPage />} />
               <Route path="/portal" element={<PortalLauncherPage />} />
               <Route path="/settings/general" element={<GeneralSettingsPage />} />
+              <Route path="/settings/tenant" element={<TenantProfilePage />} />
+              <Route path="/settings/subscription" element={<SubscriptionPage />} />
               <Route path="/settings/sso" element={<TenantSsoConfigPage />} />
               <Route path="/settings/audit-logs" element={<AuditLogsPage />} />
               <Route path="/profil" element={<UserProfilePage />} />

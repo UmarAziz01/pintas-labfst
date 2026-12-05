@@ -8,6 +8,13 @@ import {
   type WorkspaceDepartment,
 } from "@/core/auth/authStore"
 
+// `useWorkspaces` (+ tipenya) dipindah ke `core/auth/useWorkspaces` supaya
+// lapisan `core/` boleh memakainya tanpa mengimpor dari `features/`.
+import { useWorkspaces } from "@/core/auth/useWorkspaces"
+import type { WorkspaceTenant, WorkspacesPayload } from "@/core/auth/useWorkspaces"
+export { useWorkspaces }
+export type { WorkspaceTenant, WorkspacesPayload }
+
 export interface AuthTokenPayload {
   access_token: string
   refresh_token: string
@@ -33,20 +40,7 @@ export interface RegisterInput {
   member_type?: "internal" | "external"
 }
 
-export interface WorkspaceTenant extends AuthTenant {
-  member_type: string
-  role_codes: string[]
-  permissions: string[]
-  departments: WorkspaceDepartment[]
-}
-
-export interface WorkspacesPayload {
-  is_platform_admin: boolean
-  tenants: WorkspaceTenant[]
-}
-
-export interface PlatformOverviewPayload {
-  tenants: Array<{
+export interface PlatformOverviewPayload {  tenants: Array<{
     id: string
     code: string
     slug: string
@@ -180,18 +174,6 @@ export function useOidcCallback() {
         refreshToken: data.refresh_token,
       })
     },
-  })
-}
-
-export function useWorkspaces() {
-  const { isAuthenticated, user } = usePintasAuthStore()
-  return useQuery({
-    queryKey: ["auth", "workspaces", user?.id ?? "anon"],
-    queryFn: async () => {
-      const resp = await apiClient.get<{ data: WorkspacesPayload }>("/auth/workspaces")
-      return resp.data.data
-    },
-    enabled: Boolean(isAuthenticated && user),
   })
 }
 

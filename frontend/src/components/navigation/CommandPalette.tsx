@@ -1,40 +1,30 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, type ComponentType } from "react"
 import { useNavigate } from "react-router-dom"
 import {
-  Building2,
-  Calendar,
-  CalendarClock,
-  CheckSquare,
   CornerDownLeft,
-  DoorOpen,
-  FileText,
-  Globe,
-  KeyRound,
   Laptop,
-  LayoutDashboard,
   Moon,
   Search,
-  Settings,
-  ShieldCheck,
   Sun,
-  UserCircle,
-  Users,
-  Boxes,
-  AppWindow,
+  Globe,
 } from "lucide-react"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { usePintasAuthStore } from "@/core/auth/authStore"
+import {
+  NAV_GROUPS,
+  PERSONAL_ITEMS,
+  buildNavGroups,
+} from "@/core/auth/navigation"
+import { useEffectivePermissions } from "@/core/auth/useEffectivePermissions"
 import { useTheme } from "@/components/providers/theme-provider"
 import { useLanguage } from "@/components/providers/language-provider"
-import { usePermission } from "@/hooks/usePermission"
 
 interface CommandItem {
   id: string
   label: string
   category: string
   keywords?: string
-  icon: typeof Search
+  icon: ComponentType<{ className?: string }>
   shortcut?: string
   action: () => void
 }
@@ -51,15 +41,10 @@ export function CommandPalette() {
   const [activeIndex, setActiveIndex] = useState(0)
   const navigate = useNavigate()
 
-  const { user, tenant } = usePintasAuthStore()
   const { setTheme } = useTheme()
   const { language, setLanguage } = useLanguage()
-    const canManageTenant = usePermission("tenant:manage")
-  const canManageOrg = usePermission("org_unit:manage")
-  const canManageMembers = usePermission("member:manage")
-  const canManageRoles = usePermission("role:manage")
-  const canApprove = usePermission("approval_task:act")
-  const canReadAudit = usePermission("audit:read")
+  /** Permission efektif user — sumber yang sama dengan Sidebar. */
+  const permissions = useEffectivePermissions()
 
   const isEn = language === "en"
 
@@ -83,164 +68,29 @@ export function CommandPalette() {
     const navGroup = isEn ? "Navigation" : "Navigasi"
     const actionGroup = isEn ? "Preferences & Quick Actions" : "Preferensi & Aksi Cepat"
 
-    const list: CommandItem[] = [
-      {
-        id: "nav-dashboard",
-        label: isEn ? "Dashboard" : "Beranda",
-        category: navGroup,
-        keywords: "home beranda dashboard",
-        icon: LayoutDashboard,
-        action: () => navigate("/beranda"),
-      },
-      {
-        id: "nav-public-cal",
-        label: isEn ? "Public Lab Calendar" : "Kalender Lab Publik",
-        category: navGroup,
-        keywords: "kalender calendar jadwal publik",
-        icon: Calendar,
-        action: () => navigate("/public/calendar"),
-      },
-      {
-        id: "nav-profile",
-        label: isEn ? "User Profile" : "Profil Pengguna",
-        category: navGroup,
-        keywords: "profile akun user",
-        icon: UserCircle,
-        action: () => navigate("/profil"),
-      },
-      {
-        id: "nav-settings-general",
-        label: isEn ? "Appearance & Language Preferences" : "Pengaturan Tampilan & Bahasa",
-        category: navGroup,
-        keywords: "theme warna bahasa settings general preferences",
-        icon: Settings,
-        action: () => navigate("/settings/general"),
-      },
-    ]
+    const list: CommandItem[] = []
 
-    if (user?.is_platform_admin) {
-      list.push(
-        {
-          id: "nav-platform-tenants",
-          label: isEn ? "Manage Tenants & All Labs" : "Kelola Tenant & Seluruh Lab",
-          category: navGroup,
-          keywords: "platform tenant lab department org",
-          icon: Globe,
-          action: () => navigate("/platform/tenants"),
-        },
-        {
-          id: "nav-platform-users",
-          label: isEn ? "Manage Users & Accounts" : "Akun & Pengguna",
-          category: navGroup,
-          keywords: "user akun password email username",
-          icon: Users,
-          action: () => navigate("/users"),
-        },
-      )
+    // Menu persis seperti yang tampil di Sidebar (permission-driven).
+    for (const item of PERSONAL_ITEMS) {
+      list.push({
+        id: `nav-${item.path}`,
+        label: item.label,
+        category: navGroup,
+        keywords: `${item.path} ${item.label}`,
+        icon: item.icon,
+        action: () => navigate(item.path),
+      })
     }
 
-    if (tenant) {
-      list.push(
-        {
-          id: "nav-letters",
-          label: isEn ? "Letters & Samples" : "Persuratan & Sampel",
-          category: navGroup,
-          keywords: "surat letter f-06 bebas lab",
-          icon: FileText,
-          action: () => navigate("/letters"),
-        },
-        {
-          id: "nav-bookings",
-          label: isEn ? "Room & Equipment Bookings" : "Peminjaman Ruang & Alat",
-          category: navGroup,
-          keywords: "booking pinjam ruang alat",
-          icon: CalendarClock,
-          action: () => navigate("/bookings"),
-        },
-        {
-          id: "nav-rooms",
-          label: isEn ? "Lab Rooms & Schedule" : "Ruang & Jadwal Lab",
-          category: navGroup,
-          keywords: "rooms ruang jadwal",
-          icon: DoorOpen,
-          action: () => navigate("/rooms"),
-        },
-        {
-          id: "nav-inventory",
-          label: isEn ? "Inventory & Assets" : "Inventaris & Stok Alat",
-          category: navGroup,
-          keywords: "inventory aset barang stok",
-          icon: Boxes,
-          action: () => navigate("/inventory"),
-        },
-        {
-          id: "nav-portal",
-          label: isEn ? "Campus App Portal" : "Portal Aplikasi Kampus",
-          category: navGroup,
-          keywords: "portal launcher",
-          icon: AppWindow,
-          action: () => navigate("/portal"),
-        },
-      )
-
-      if (canApprove) {
+    for (const group of buildNavGroups(NAV_GROUPS, permissions)) {
+      for (const item of group.items) {
         list.push({
-          id: "nav-approvals",
-          label: isEn ? "Approval Inbox" : "Kotak Masuk Persetujuan",
-          category: navGroup,
-          keywords: "approval persetujuan inbox",
-          icon: CheckSquare,
-          action: () => navigate("/approvals"),
-        })
-      }
-      if (canManageOrg) {
-        list.push({
-          id: "nav-org-units",
-          label: isEn ? "Organization Structure" : "Organisasi & Departemen",
-          category: navGroup,
-          keywords: "org unit fakultas prodi lab",
-          icon: Building2,
-          action: () => navigate("/org-units"),
-        })
-      }
-      if (canManageMembers && !user?.is_platform_admin) {
-        list.push({
-          id: "nav-tenant-users",
-          label: isEn ? "Manage Accounts & Members" : "Akun & Pengguna",
-          category: navGroup,
-          keywords: "user member akun password email username",
-          icon: Users,
-          action: () => navigate("/users"),
-        })
-      }
-      if (canManageRoles) {
-        list.push({
-          id: "nav-iam-roles",
-          label: isEn ? "Roles & Permissions" : "Role & Hak Akses",
-          category: navGroup,
-          keywords: "iam role permission rbac",
-          icon: ShieldCheck,
-          action: () => navigate("/iam/roles"),
-        })
-      }
-      if (canManageTenant || user?.is_platform_admin) {
-        list.push({
-          id: "nav-sso",
-          label: isEn ? "Tenant SSO Settings" : "Pengaturan SSO Tenant",
-          category: navGroup,
-          keywords: "sso oidc keycloak",
-          icon: KeyRound,
-          action: () => navigate("/settings/sso"),
-        })
-      }
-      if (canReadAudit || user?.is_platform_admin) {
-        list.push({
-          id: "nav-audit",
-          label: isEn ? "Audit Logs" : "Log Aktivitas",
-          category: navGroup,
-          keywords: "audit log",
-          icon: ShieldCheck,
-          action: () => navigate("/settings/audit-logs"),
+          id: `nav-${item.path}`,
+          label: item.label,
+          category: isEn ? `${navGroup} · ${group.label}` : `${navGroup} · ${group.label}`,
+          keywords: `${item.path} ${item.label} ${group.label}`,
+          icon: item.icon,
+          action: () => navigate(item.path),
         })
       }
     }
@@ -289,19 +139,7 @@ export function CommandPalette() {
     )
 
     return list
-  }, [
-    isEn,
-    user?.is_platform_admin,
-    tenant,
-    canApprove,
-    canManageOrg,
-    canManageRoles,
-    canManageTenant,
-    canReadAudit,
-    navigate,
-    setTheme,
-    setLanguage,
-  ])
+  }, [isEn, permissions, navigate, setTheme, setLanguage])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()

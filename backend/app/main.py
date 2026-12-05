@@ -14,17 +14,26 @@ from app.core.config import settings
 from app.core.database import dispose_engine
 from app.core.middleware import RequestContextMiddleware
 from app.core.redis import close_redis, init_redis
+from app.core.storage import storage_client
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
-    """Manage startup and shutdown lifecycle for Redis and PostgreSQL pools."""
+    """Manage startup and shutdown lifecycle for Redis, PostgreSQL, and MinIO."""
     try:
         await init_redis()
     except Exception as exc:
         logger.warning("Redis initialization skipped or failed at startup: %s", exc)
+    if settings.STORAGE_AUTO_PROVISION_BUCKETS:
+        try:
+            storage_client.ensure_bucket_exists()
+            storage_client.ensure_bucket_exists(
+                storage_client.public_bucket_name, is_public=True
+            )
+        except Exception as exc:
+            logger.warning("Bucket provisioning skipped or failed at startup: %s", exc)
     yield
     await close_redis()
     await dispose_engine()

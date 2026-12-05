@@ -6,6 +6,7 @@ from app.api.deps import CurrentUser, get_current_user
 from app.common.responses import success_response
 from app.modules.auth.router import router as auth_router
 from app.modules.iam.router import router as iam_router
+from app.modules.storage.router import router as storage_router
 from app.modules.tenants.router import router as tenants_router
 
 router = APIRouter()
@@ -30,6 +31,7 @@ async def get_session_info(
 router.include_router(auth_router, prefix="/auth", tags=["Auth"])
 router.include_router(tenants_router, tags=["Tenants & Platform"])
 router.include_router(iam_router, prefix="/iam", tags=["IAM"])
+router.include_router(storage_router, prefix="/storage", tags=["Object Storage"])
 
 # Remaining module routers will be mounted here as domain modules are implemented:
 # router.include_router(tenants_router, tags=["Tenants"])
@@ -43,7 +45,7 @@ router.include_router(iam_router, prefix="/iam", tags=["IAM"])
 # router.include_router(bookings_router, prefix="/bookings", tags=["Bookings"])
 # router.include_router(practicums_router, tags=["Practicums"])
 # router.include_router(portal_router, prefix="/portal", tags=["Portal"])
-# router.include_router(media_router, prefix="/media", tags=["Media"])
+# router.include_router(media_router, prefix="/media", tags=["Media"])  # superseded by /storage
 # router.include_router(notifications_router, prefix="/notifications", tags=["Notifications"])
 # router.include_router(audit_router, prefix="/audit-logs", tags=["Audit"])
 # router.include_router(pc_control_router, prefix="/pc-control", tags=["PC Control"])

@@ -368,6 +368,54 @@ class StorageClient:
         target = bucket or self.bucket_name
         self._client.delete_object(Bucket=target, Key=object_key)
 
+    def copy_object(
+        self,
+        source_key: str,
+        destination_key: str,
+        *,
+        source_bucket: str | None = None,
+        destination_bucket: str | None = None,
+        content_type: str | None = None,
+        metadata: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """Copy an object between buckets without streaming bytes through this process.
+
+        Used to publish a private object into the anonymously readable public
+        bucket while keeping the private original as the master copy.
+        """
+        src_bucket = source_bucket or self.bucket_name
+        dst_bucket = destination_bucket or self.public_bucket_name
+        extra_args: dict[str, Any] = {
+            "CopySource": {"Bucket": src_bucket, "Key": source_key},
+        }
+        if content_type:
+            extra_args["ContentType"] = content_type
+        if metadata:
+            extra_args["Metadata"] = metadata
+        self._client.copy_object(Bucket=dst_bucket, Key=destination_key, **extra_args)
+        return {
+            "bucket": dst_bucket,
+            "object_key": destination_key,
+            "public_url": self.public_url(destination_key),
+        }
+
+    def upload_fileobj(
+        self,
+        fileobj: Any,
+        object_key: str,
+        *,
+        content_type: str = "application/octet-stream",
+        metadata: dict[str, str] | None = None,
+        bucket: str | None = None,
+    ) -> dict[str, Any]:
+        """Stream a file-like object to MinIO/S3 without buffering it fully in memory."""
+        target = bucket or self.bucket_name
+        extra_args: dict[str, Any] = {"ContentType": content_type}
+        if metadata:
+            extra_args["Metadata"] = metadata
+        self._client.upload_fileobj(fileobj, target, object_key, ExtraArgs=extra_args)
+        return {"bucket": target, "object_key": object_key, "content_type": content_type}
+
     def object_exists(self, object_key: str, *, bucket: str | None = None) -> bool:
         target = bucket or self.bucket_name
         try:

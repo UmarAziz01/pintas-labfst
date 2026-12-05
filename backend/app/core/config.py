@@ -103,6 +103,40 @@ class Settings(BaseSettings):
     so every public asset also requires a presigned URL."""
     STORAGE_CREATE_FOLDER_MARKERS: bool = True
     """Create zero-byte .keep objects so folders are visible in the MinIO console."""
+    STORAGE_MAX_FILE_BYTES: int = 52_428_800
+    """Maximum size of a single uploaded file (50 MB). Enforced server-side."""
+    STORAGE_ALLOWED_MIME_TYPES: list[str] = [
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "image/gif",
+        "image/avif",
+        "image/x-icon",
+        "application/pdf",
+        "text/plain",
+        "text/csv",
+        "application/zip",
+        "application/msword",
+        "application/vnd.ms-excel",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ]
+    """Mime types accepted for upload. `image/svg+xml` is intentionally excluded
+    because SVG can carry script and objects may end up in the public bucket."""
+    STORAGE_PUBLISHABLE_MIME_TYPES: list[str] = [
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "image/gif",
+        "image/avif",
+        "image/x-icon",
+        "application/pdf",
+    ]
+    """Mime types allowed to be copied into the anonymously readable public bucket."""
+    STORAGE_SHARE_LINK_EXPIRE_SECONDS: int = 300
+    """Lifetime of the presigned URL minted for a public share-link download."""
+    STORAGE_AUTO_PROVISION_BUCKETS: bool = True
+    """Ensure both buckets exist when the application starts."""
 
     # ---- Transactional Outbox Notification Providers ----
     SMTP_HOST: str = "smtp.gmail.com"

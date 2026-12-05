@@ -160,6 +160,53 @@ PERMISSIONS_CATALOG: list[tuple[str, str, str, str, str, str]] = [
         "tenant",
         "Login Sesi Workstation PC Lab",
     ),
+    # Object storage. Kode sengaja tidak berakhiran ":read"/":create" karena
+    # `TenantService.seed_default_roles` menyuntikkan conditions
+    # {"own_only": True} pada kode seperti itu, sedangkan `require_permission`
+    # tidak pernah mengisi `resource_attributes` sehingga grant tersebut
+    # tidak pernah bisa cocok.
+    ("storage:browse", "storage", "file", "browse", "tenant", "Telusuri Object Storage"),
+    ("storage:upload", "storage", "file", "upload", "tenant", "Unggah Berkas ke Object Storage"),
+    (
+        "storage:download",
+        "storage",
+        "file",
+        "download",
+        "tenant",
+        "Unduh Berkas Sesuai Hak Akses",
+    ),
+    (
+        "storage:manage",
+        "storage",
+        "file",
+        "manage",
+        "tenant",
+        "Kelola Folder, Metadata & Visibilitas Berkas",
+    ),
+    (
+        "storage:share",
+        "storage",
+        "share",
+        "share",
+        "tenant",
+        "Kelola Pembagian & Tautan Akses Berkas",
+    ),
+    (
+        "storage:publish",
+        "storage",
+        "asset",
+        "publish",
+        "tenant",
+        "Publikasikan Aset ke Bucket Publik",
+    ),
+    (
+        "storage:delete",
+        "storage",
+        "file",
+        "delete",
+        "tenant",
+        "Hapus Berkas dari Object Storage",
+    ),
 ]
 
 

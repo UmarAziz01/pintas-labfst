@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { Navigate, Outlet, useLocation } from "react-router-dom"
 import { Spinner } from "@/components/Spinner"
 import { usePintasAuthStore } from "@/core/auth/authStore"
+import { useEffectivePermissions } from "@/core/auth/useEffectivePermissions"
 
 function SessionLoading() {
   return (
@@ -56,17 +57,26 @@ interface PermissionGuardProps {
   fallback?: ReactNode
 }
 
+/**
+ * Menahan render sampai user benar-benar punya permission.
+ *
+ * Sumber kebenaran: `GET /auth/workspaces` → `tenants[].permissions`.
+ * Fail-closed: selama daftar permission belum termuat, konten tidak
+ * dirender (fallback ditampilkan) alih-alih membocorkan UI yang akan
+ * ditolak backend.
+ */
 export function PermissionGuard({ permission, children, fallback = null }: PermissionGuardProps) {
-  const { user, effectivePermissions } = usePintasAuthStore()
+  const { user } = usePintasAuthStore()
+  const permissions = useEffectivePermissions()
 
   if (!user) return <>{fallback}</>
   if (user.is_platform_admin) return <>{children}</>
-  if (effectivePermissions.length === 0) return <>{children}</>
+  if (!permissions) return <>{fallback}</>
 
   const allowed =
-    effectivePermissions.includes("*") ||
-    effectivePermissions.includes(permission) ||
-    effectivePermissions.some((p) => p.endsWith(":*") && permission.startsWith(p.slice(0, -1)))
+    permissions.includes("*") ||
+    permissions.includes(permission) ||
+    permissions.some((p) => p.endsWith(":*") && permission.startsWith(p.slice(0, -1)))
 
   return allowed ? <>{children}</> : <>{fallback}</>
 }

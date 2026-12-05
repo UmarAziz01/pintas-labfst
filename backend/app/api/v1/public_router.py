@@ -1,9 +1,16 @@
-from fastapi import APIRouter, Query
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from typing import Annotated
 
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_db
 from app.common.responses import success_response
+from app.core.config import settings
 from app.core.health import run_health_checks
+from app.core.storage import storage_client
+from app.modules.storage.service import StorageService
 
 public_router = APIRouter(tags=["Public"])
 
@@ -68,6 +75,30 @@ async def verify_letter_qr(qr_token: str) -> dict:
         data={"qr_token": qr_token, "verified": False},
         message="Letter QR verification endpoint ready (letters module pending).",
     )
+
+
+@public_router.get("/public/storage/shares/{token}")
+async def resolve_storage_share(
+    token: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> RedirectResponse:
+    """Resolve a storage share link into a short-lived download URL.
+
+    The token is the durable secret; the URL handed to the browser expires in
+    a few minutes so a leaked link cannot be replayed indefinitely.
+    """
+    obj = await StorageService(db).resolve_link_share(token)
+    await db.commit()
+    if obj.public_object_key:
+        url = storage_client.public_url(obj.public_object_key)
+    else:
+        url = storage_client.generate_presigned_download_url(
+            obj.object_key,
+            bucket=obj.bucket,
+            filename=obj.filename,
+            expires_in=settings.STORAGE_SHARE_LINK_EXPIRE_SECONDS,
+        )
+    return RedirectResponse(url=url, status_code=302)
 
 
 @public_router.post("/public/bookings/checkin/{qr_token}")

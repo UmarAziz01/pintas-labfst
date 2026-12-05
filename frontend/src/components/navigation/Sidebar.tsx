@@ -1,29 +1,18 @@
-import { useEffect, useRef, useState, type ComponentType } from "react"
+import { useEffect, useMemo, useRef, useState, type ComponentType } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import {
-  LayoutDashboard,
-  FileText,
-  CheckSquare,
-  CalendarClock,
-  FlaskConical,
-  Boxes,
-  DoorOpen,
   Building2,
-  ShieldCheck,
-  AppWindow,
   Settings,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
   UserCircle,
-  Activity,
   ChevronsUpDown,
   Check,
   Plus,
   UserPlus,
   Globe,
-  KeyRound,
-  Users,
+  ChevronRight,
 } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -36,15 +25,26 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 // import { ModeToggle } from "@/components/mode-toggle"
 // import { LanguageToggle } from "@/components/language-toggle"
 import { Spinner } from "@/components/Spinner"
 import { usePintasAuthStore } from "@/core/auth/authStore"
 import {
-  useJoinTenant,
-  useLogout,
-  useWorkspaces,
-} from "@/features/auth/api/useAuthMutations"
+  NAV_GROUPS,
+  PERSONAL_ITEMS,
+  buildNavGroups,
+  filterItemsByPermission,
+  type NavGroup,
+  type NavItem,
+} from "@/core/auth/navigation"
+import { useEffectivePermissions } from "@/core/auth/useEffectivePermissions"
+import { useWorkspaces } from "@/core/auth/useWorkspaces"
+import { useJoinTenant, useLogout } from "@/features/auth/api/useAuthMutations"
 import { normalizeApiError } from "@/core/api/errorHandler"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -60,6 +60,8 @@ import { Button } from "@/components/ui/button"
 
 const SIDEBAR_WIDTH_KEY = "sidebar-width"
 const SIDEBAR_COLLAPSED_KEY = "sidebar-collapsed"
+/** Kunci localStorage untuk menyimpan grup mana yang sedang terbuka. */
+const SIDEBAR_OPEN_GROUPS_KEY = "sidebar-open-groups"
 
 const MIN_WIDTH = 240
 const MAX_WIDTH = 420
@@ -76,54 +78,16 @@ function initialsFromName(name: string): string {
   )
 }
 
-const PLATFORM_NAV_ITEMS = [
-  { type: "link" as const, label: "Beranda", path: "/beranda", icon: LayoutDashboard },
-  { type: "link" as const, label: "Kelola Tenant & Lab", path: "/platform/tenants", icon: Globe },
-  { type: "link" as const, label: "Organisasi & Dept", path: "/org-units", icon: Building2 },
-  { type: "link" as const, label: "Akun & Pengguna", path: "/users", icon: Users },
-  { type: "link" as const, label: "Pengaturan SSO", path: "/settings/sso", icon: KeyRound },
-  { type: "link" as const, label: "Role & Hak Akses", path: "/iam/roles", icon: ShieldCheck },
-  { type: "link" as const, label: "Audit Logs", path: "/settings/audit-logs", icon: Activity },
-  { type: "link" as const, label: "Profil", path: "/profil", icon: UserCircle },
-]
-
-const TENANT_OPERATIONAL_ITEMS = [
-  { type: "link" as const, label: "Beranda", path: "/beranda", icon: LayoutDashboard },
-  { type: "link" as const, label: "Persetujuan", path: "/approvals", icon: CheckSquare },
-  { type: "link" as const, label: "Persuratan", path: "/letters", icon: FileText },
-  { type: "link" as const, label: "Peminjaman", path: "/bookings", icon: CalendarClock },
-  { type: "link" as const, label: "Ruang Lab", path: "/rooms", icon: DoorOpen },
-  { type: "link" as const, label: "Praktikum", path: "/practicums", icon: FlaskConical },
-  { type: "link" as const, label: "Inventaris", path: "/inventory", icon: Boxes },
-  { type: "link" as const, label: "Portal Kampus", path: "/portal", icon: AppWindow },
-  { type: "link" as const, label: "Profil", path: "/profil", icon: UserCircle },
-]
-
-const EXTERNAL_MEMBER_ITEMS = [
-  { type: "link" as const, label: "Beranda", path: "/beranda", icon: LayoutDashboard },
-  { type: "link" as const, label: "Persuratan", path: "/letters", icon: FileText },
-  { type: "link" as const, label: "Peminjaman", path: "/bookings", icon: CalendarClock },
-  { type: "link" as const, label: "Ruang Lab", path: "/rooms", icon: DoorOpen },
-  { type: "link" as const, label: "Portal Kampus", path: "/portal", icon: AppWindow },
-  { type: "link" as const, label: "Akun & Keanggotaan", path: "/users", icon: Users },
-  { type: "link" as const, label: "Profil", path: "/profil", icon: UserCircle },
-]
-
-const GUEST_NAV_ITEMS = [
-  { type: "link" as const, label: "Beranda", path: "/beranda", icon: LayoutDashboard },
-  { type: "link" as const, label: "Profil", path: "/profil", icon: UserCircle },
-]
-
-const ADMIN_NAV_ITEMS = [
-  { type: "link" as const, label: "Organisasi & Dept", path: "/org-units", icon: Building2 },
-  { type: "link" as const, label: "Akun & Pengguna", path: "/users", icon: Users },
-  { type: "link" as const, label: "Role & Hak Akses", path: "/iam/roles", icon: ShieldCheck },
-  { type: "link" as const, label: "Pengaturan Tenant", path: "/settings/general", icon: Settings },
-  { type: "link" as const, label: "Pengaturan SSO", path: "/settings/sso", icon: KeyRound },
-  { type: "link" as const, label: "Audit Logs", path: "/settings/audit-logs", icon: Activity },
-]
-
-type AdminNavLink = (typeof ADMIN_NAV_ITEMS)[number]
+function loadOpenGroups(): string[] {
+  try {
+    const raw = localStorage.getItem(SIDEBAR_OPEN_GROUPS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : []
+  } catch {
+    return []
+  }
+}
 
 export default function Sidebar() {
   const location = useLocation()
@@ -156,15 +120,15 @@ export default function Sidebar() {
   const [showLogoutDialog, setShowLogoutDialog] = useState(false)
   const sidebarRef = useRef<HTMLElement>(null)
 
+  /** Permission efektif user pada tenant aktif (sumber: /auth/workspaces). */
+  const effectivePermissions = useEffectivePermissions()
+  /** Sumber kebenaran apakah daftar permission sudah termuat. */
+  const permissionsLoaded = effectivePermissions !== undefined
 
   const isActive = (path: string) =>
-    path === "/beranda" ? location.pathname === "/" || location.pathname === path : location.pathname === path || location.pathname.startsWith(path + "/")
-
-  useEffect(() => {
-    if (user) {
-      // nothing — placeholder for cross-tab sync
-    }
-  }, [user?.id])
+    path === "/beranda"
+      ? location.pathname === "/" || location.pathname === path
+      : location.pathname === path || location.pathname.startsWith(path + "/")
 
   const handleLogout = async () => {
     setShowLogoutDialog(false)
@@ -172,55 +136,58 @@ export default function Sidebar() {
     navigate("/login", { replace: true })
   }
 
-  const activeMembership = (workspacesQ.data?.tenants ?? []).find((t) => t.id === tenant?.id)
-  const isPlatformAdmin = Boolean(user?.is_platform_admin)
-  const roleCodes = activeMembership?.role_codes ?? []
-  const isTenantAdmin = roleCodes.includes("TENANT_ADMIN")
-  const isSubOrgOrDept = roleCodes.some((r) =>
-    ["DEKAN_KAPRODI", "KALAB", "ASLAB"].includes(r),
+  /**
+   * Group menu yang sudah difilter berdasarkan permission. Group tanpa
+   * item yang lolos dibuang, sehingga tidak ada header kosong.
+   */
+  const visibleGroups = useMemo(
+    () => buildNavGroups(NAV_GROUPS, effectivePermissions),
+    [effectivePermissions],
   )
-  const isExternalMember =
-    activeMembership?.member_type === "external" || roleCodes.includes("EXTERNAL_GUEST")
 
-  const resolvedNavItems = isPlatformAdmin
-    ? PLATFORM_NAV_ITEMS
-    : !tenant
-      ? GUEST_NAV_ITEMS
-      : isExternalMember
-        ? EXTERNAL_MEMBER_ITEMS
-        : isTenantAdmin || isSubOrgOrDept
-          ? TENANT_OPERATIONAL_ITEMS
-          : [
-              { type: "link" as const, label: "Beranda", path: "/beranda", icon: LayoutDashboard },
-              ...(roleCodes.includes("DOSEN")
-                ? [{ type: "link" as const, label: "Persetujuan", path: "/approvals", icon: CheckSquare }]
-                : []),
-              { type: "link" as const, label: "Persuratan", path: "/letters", icon: FileText },
-              { type: "link" as const, label: "Peminjaman", path: "/bookings", icon: CalendarClock },
-              { type: "link" as const, label: "Ruang Lab", path: "/rooms", icon: DoorOpen },
-              { type: "link" as const, label: "Portal Kampus", path: "/portal", icon: AppWindow },
-              { type: "link" as const, label: "Akun & Keanggotaan", path: "/users", icon: Users },
-              { type: "link" as const, label: "Profil", path: "/profil", icon: UserCircle },
-            ]
-
-  const filteredNavItems = searchQuery.trim()
-    ? resolvedNavItems.filter((n) => n.label.toLowerCase().includes(searchQuery.toLowerCase()))
-    : resolvedNavItems
-
-  const filteredAdminItems = searchQuery.trim()
-    ? ADMIN_NAV_ITEMS.filter((n) => n.label.toLowerCase().includes(searchQuery.toLowerCase()))
-    : ADMIN_NAV_ITEMS
-
-  const activePermissions = activeMembership?.permissions ?? []
-  const showAdminMenu = Boolean(
-    user &&
-      tenant &&
-      !isExternalMember &&
-      (isPlatformAdmin ||
-        isTenantAdmin ||
-        activePermissions.includes("member:manage") ||
-        activePermissions.includes("org_unit:manage")),
+  const visiblePersonalItems = useMemo(
+    () => filterItemsByPermission(PERSONAL_ITEMS, effectivePermissions),
+    [effectivePermissions],
   )
+
+  /**
+   * Group yang aktif (path saat ini ada di dalamnya) selalu dibuka
+   * otomatis, walau user menutupnya manual.
+   */
+  const activeGroupIds = useMemo(
+    () =>
+      new Set(
+        visibleGroups
+          .filter((g) => g.items.some((item) => isActive(item.path)))
+          .map((g) => g.id),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visibleGroups, location.pathname],
+  )
+
+  const [openGroups, setOpenGroups] = useState<string[]>(() => loadOpenGroups())
+
+  useEffect(() => {
+    localStorage.setItem(SIDEBAR_OPEN_GROUPS_KEY, JSON.stringify(openGroups))
+  }, [openGroups])
+
+  const toggleGroup = (groupId: string, open: boolean) => {
+    setOpenGroups((prev) =>
+      open ? [...new Set([...prev, groupId])] : prev.filter((g) => g !== groupId),
+    )
+  }
+
+  // Pencarian menu (saat ini tanpa input di sidebar; dipakai command palette).
+  const matchesQuery = (item: NavItem) =>
+    !searchQuery.trim() ||
+    item.label.toLowerCase().includes(searchQuery.trim().toLowerCase())
+
+  const filteredPersonal = visiblePersonalItems.filter(matchesQuery)
+  const filteredGroups = visibleGroups
+    .map((g) => ({ ...g, items: g.items.filter(matchesQuery) }))
+    .filter((g) => g.items.length > 0)
+
+  const hasNoMenu = filteredPersonal.length === 0 && filteredGroups.length === 0
 
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
@@ -445,31 +412,35 @@ export default function Sidebar() {
               Menu
             </p>
           )}
-          {filteredNavItems.map((entry) => (
-            <SidebarLink key={entry.path} entry={entry} isActive={isActive} isCollapsed={isCollapsed} />
-          ))}
-          {searchQuery && filteredNavItems.length === 0 && (
-            <p className="px-2.5 py-1 text-xs text-muted-foreground">Tidak ada menu.</p>
-          )}
 
-          {showAdminMenu && (
-            <>
-              <div className="h-px bg-zinc-200 dark:bg-zinc-800 my-2 mx-2" />
-              {!isCollapsed && (
-                <p className="px-2.5 py-1 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                  <ShieldCheck className="h-3 w-3" />
-                  Admin
-                </p>
-              )}
-              {filteredAdminItems.map((entry) => (
-                <SidebarLink
-                  key={entry.path}
-                  entry={entry as AdminNavLink}
-                  isActive={isActive}
-                  isCollapsed={isCollapsed}
-                />
-              ))}
-            </>
+          {/* Item personal (Beranda, Profil) — selalu tersedia */}
+          {filteredPersonal.map((entry) => (
+            <SidebarLink
+              key={entry.path}
+              entry={entry}
+              isActive={isActive}
+              isCollapsed={isCollapsed}
+            />
+          ))}
+
+          {/* Group fitur — bisa di-collapse & expand */}
+          {filteredGroups.map((group) => (
+            <NavGroupSection
+              key={group.id}
+              group={group}
+              isActive={isActive}
+              isCollapsed={isCollapsed}
+              open={openGroups.includes(group.id) || activeGroupIds.has(group.id)}
+              onOpenChange={(open) => toggleGroup(group.id, open)}
+            />
+          ))}
+
+          {hasNoMenu && (
+            <p className="px-2.5 py-1 text-xs text-muted-foreground">
+              {permissionsLoaded
+                ? "Tidak ada menu yang tersedia untuk akun ini."
+                : "Memuat menu sesuai izin Anda..."}
+            </p>
           )}
         </div>
 
@@ -478,28 +449,11 @@ export default function Sidebar() {
             <div className="flex flex-col gap-1 justify-center">
               {/* <LanguageToggle isCollapsed={isCollapsed} /> */}
               {/* <ModeToggle isCollapsed={isCollapsed} /> */}
-              {/* <Link
-                to="/settings"
-                className="h-9 w-full flex items-center gap-2.5 px-2.5 rounded-lg text-xs font-medium text-zinc-700 dark:text-zinc-300 border border-transparent hover:border-zinc-200 dark:hover:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors"
-                title="Pengaturan Tampilan"
-                aria-label="Pengaturan Tampilan"
-              >
-                <Settings className="h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" />
-                <span className="truncate flex-1 text-left">Pengaturan</span>
-              </Link> */}
             </div>
           ) : (
             <div className="flex flex-col gap-1.5">
-              {/* <LanguageToggle isCollapsed={isCollapsed} />
-              <ModeToggle isCollapsed={isCollapsed} />
-              <Link
-                to="/settings"
-                className="h-9 w-full flex items-center justify-center rounded-lg text-zinc-700 dark:text-zinc-300 border border-transparent hover:border-zinc-200 dark:hover:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors"
-                title="Pengaturan"
-                aria-label="Pengaturan"
-              > */}
-                {/* <Settings className="h-4 w-4 text-zinc-500 dark:text-zinc-400" /> */}
-              {/* </Link> */}
+              {/* <LanguageToggle isCollapsed={isCollapsed} /> */}
+              {/* <ModeToggle isCollapsed={isCollapsed} /> */}
             </div>
           )}
 
@@ -686,14 +640,102 @@ export default function Sidebar() {
   )
 }
 
+/**
+ * Group menu yang dapat di-collapse. Saat sidebar dalam mode mini
+ * (collapsed), group ditampilkan sebagai ikon saja dan sub-menu dibuka
+ * lewat popover — agar tetap bisa diakses.
+ */
+function NavGroupSection({
+  group,
+  isActive,
+  isCollapsed,
+  open,
+  onOpenChange,
+}: {
+  group: NavGroup
+  isActive: (path: string) => boolean
+  isCollapsed: boolean
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const navigateTo = useNavigate()
+  const GroupIcon = group.icon
+
+  if (isCollapsed) {
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          className="w-full h-9 flex items-center justify-center rounded-md text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50 transition-colors"
+          title={group.label}
+        >
+          <GroupIcon className="h-4 w-4 shrink-0" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="right" align="start" className="w-56">
+          <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            {group.label}
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          {group.items.map((item) => {
+            const Icon = item.icon
+            return (
+              <DropdownMenuItem
+                key={item.path}
+                onClick={() => {
+                  // Navigasi lewat react-router.
+                  navigateTo(item.path)
+                }}
+                className="cursor-pointer text-xs gap-2"
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {item.label}
+              </DropdownMenuItem>
+            )
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    )
+  }
+
+  return (
+    <Collapsible open={open} onOpenChange={onOpenChange}>
+      <CollapsibleTrigger
+        className="group w-full h-8 flex items-center gap-2 rounded-md px-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring data-[panel-open]:text-foreground"
+      >
+        <GroupIcon className="h-3.5 w-3.5 shrink-0" />
+        <span className="flex-1 text-left truncate">{group.label}</span>
+        <ChevronRight
+          className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${
+            open ? "rotate-90" : ""
+          }`}
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="overflow-hidden">
+        <div className="mt-0.5 space-y-0.5 pl-2 border-l border-zinc-200 dark:border-zinc-800 ml-3">
+          {group.items.map((entry) => (
+            <SidebarLink
+              key={entry.path}
+              entry={entry}
+              isActive={isActive}
+              isCollapsed={false}
+              nested
+            />
+          ))}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
 function SidebarLink({
   entry,
   isActive,
   isCollapsed,
+  nested = false,
 }: {
-  entry: { label: string; path: string; icon: ComponentType<{ className?: string }> }
+  entry: { label: string; path: string; icon: ComponentType<{ className?: string }>; hint?: string }
   isActive: (path: string) => boolean
   isCollapsed: boolean
+  nested?: boolean
 }) {
   const Icon = entry.icon
   const active = isActive(entry.path)
@@ -704,8 +746,8 @@ function SidebarLink({
         active
           ? "bg-primary/10 text-primary font-semibold border-l-2 border-primary"
           : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"
-      } ${isCollapsed ? "justify-center px-0" : "justify-start px-2.5 gap-2.5"}`}
-      title={isCollapsed ? entry.label : undefined}
+      } ${isCollapsed ? "justify-center px-0" : nested ? "justify-start px-2.5 gap-2.5" : "justify-start px-2.5 gap-2.5"}`}
+      title={isCollapsed ? entry.label : (entry.hint ?? undefined)}
     >
       <Icon className="h-4 w-4 shrink-0" />
       {!isCollapsed && <span className="truncate">{entry.label}</span>}

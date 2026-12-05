@@ -10,6 +10,7 @@ from app.common.exceptions import BadRequestError, ConflictError, PermissionDeni
 from app.core.security import encrypt_secret, hash_password
 from app.modules.iam.models import Permission, Role, RolePermission, UserRole
 from app.modules.org_units.models import OrgUnit
+from app.modules.storage.seed import ensure_tenant_storage
 from app.modules.tenants.models import Tenant, TenantIdentityProvider, TenantSubscription
 from app.modules.tenants.repository import TenantRepository
 from app.modules.tenants.schemas import (
@@ -29,15 +30,30 @@ from app.modules.users.models import TenantMember, User
 
 PLAN_DEFAULTS: dict[str, dict[str, Any]] = {
     "FREE": {
-        "limits": {"max_rooms": 5, "max_users": 500, "max_assets": 2000},
+        "limits": {
+            "max_rooms": 5,
+            "max_users": 500,
+            "max_assets": 2000,
+            "max_storage_bytes": 1_073_741_824,
+        },
         "features": {"ai_guard": False, "certificates": True, "custom_domain": False},
     },
     "PRO": {
-        "limits": {"max_rooms": 25, "max_users": 5000, "max_assets": 20000},
+        "limits": {
+            "max_rooms": 25,
+            "max_users": 5000,
+            "max_assets": 20000,
+            "max_storage_bytes": 21_474_836_480,
+        },
         "features": {"ai_guard": True, "certificates": True, "custom_domain": True},
     },
     "ENTERPRISE": {
-        "limits": {"max_rooms": 9999, "max_users": 999999, "max_assets": 999999},
+        "limits": {
+            "max_rooms": 9999,
+            "max_users": 999999,
+            "max_assets": 999999,
+            "max_storage_bytes": 214_748_364_800,
+        },
         "features": {"ai_guard": True, "certificates": True, "custom_domain": True},
     },
 }
@@ -60,6 +76,14 @@ DEFAULT_ROLE_TEMPLATES: list[dict[str, Any]] = [
         "is_system": True,
         "is_locked": False,
         "permission_prefixes": ["letter:", "booking:", "room:", "asset:", "practicum:", "approval:", "member:read"],
+        "permission_codes": [
+            "storage:browse",
+            "storage:upload",
+            "storage:download",
+            "storage:manage",
+            "storage:share",
+            "storage:publish",
+        ],
     },
     {
         "code": "ASLAB",
@@ -76,6 +100,9 @@ DEFAULT_ROLE_TEMPLATES: list[dict[str, Any]] = [
             "booking:revise_resources",
             "asset:stock_adjust",
             "practicum:manage",
+            "storage:browse",
+            "storage:upload",
+            "storage:download",
         ],
     },
     {
@@ -92,6 +119,9 @@ DEFAULT_ROLE_TEMPLATES: list[dict[str, Any]] = [
             "booking:create",
             "booking:read",
             "approval_task:act",
+            "storage:browse",
+            "storage:upload",
+            "storage:download",
         ],
     },
     {
@@ -108,6 +138,9 @@ DEFAULT_ROLE_TEMPLATES: list[dict[str, Any]] = [
             "booking:create",
             "booking:read",
             "role_request:create",
+            "storage:browse",
+            "storage:upload",
+            "storage:download",
         ],
     },
 ]
@@ -232,6 +265,8 @@ class TenantService:
         self.db.add(subscription)
 
         roles_map = await self.seed_default_roles(tenant.id)
+
+        await ensure_tenant_storage(self.db, tenant.id, tenant.slug)
 
         assigned_admin_email: str | None = None
         if payload.initial_admin_email:
