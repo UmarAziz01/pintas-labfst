@@ -28,7 +28,7 @@
  *      sehingga token TIDAK harus dikirim sebagai cookie ke backend.
  *      Refresh token dikirim via body di POST /auth/refresh — aman
  *      untuk cross-origin.
- *   4. Presigned URL MinIO harus pakai MINIO_PUBLIC_ENDPOINT yang
+ *   4. Presigned URL MinIO harus memakai S3_PUBLIC_ENDPOINT_URL yang
  *      bisa diakses dari browser (lihat backend .env).
  *
  * env (Vite):

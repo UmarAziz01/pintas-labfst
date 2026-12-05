@@ -77,10 +77,21 @@ class Settings(BaseSettings):
     S3_PUBLIC_ENDPOINT_URL: str = "http://localhost:9000"
     S3_ACCESS_KEY: str = "onegate_minio_admin"
     S3_SECRET_KEY: str = "change_me_minio_secret_key"
-    S3_BUCKET_NAME: str = "onegate-storage"
+    S3_BUCKET_NAME: str = "pintas-storage-labfst"
+    S3_PUBLIC_BUCKET_NAME: str = "pintas-media-public"
     S3_REGION: str = "us-east-1"
     S3_USE_SSL: bool = False
     PRESIGNED_URL_EXPIRE_SECONDS: int = 3600
+    PUBLIC_ASSET_BASE_URL: str = ""
+    """Base URL for permanent (non-expiring) public links. Empty = derived from
+    S3_PUBLIC_ENDPOINT_URL + S3_PUBLIC_BUCKET_NAME."""
+
+    # ---- Storage Policy ----
+    STORAGE_PUBLIC_BUCKET_ENABLED: bool = True
+    """When False the public bucket is created without a public-read policy,
+    so every public asset also requires a presigned URL."""
+    STORAGE_CREATE_FOLDER_MARKERS: bool = True
+    """Create zero-byte .keep objects so folders are visible in the MinIO console."""
 
     # ---- Transactional Outbox Notification Providers ----
     SMTP_HOST: str = "smtp.gmail.com"

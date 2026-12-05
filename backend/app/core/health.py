@@ -53,6 +53,7 @@ async def _check_redis() -> dict[str, Any]:
 
 def _sync_check_minio() -> None:
     storage_client._client.head_bucket(Bucket=storage_client.bucket_name)
+    storage_client._client.head_bucket(Bucket=storage_client.public_bucket_name)
 
 
 async def _check_minio() -> dict[str, Any]:
@@ -65,12 +66,15 @@ async def _check_minio() -> dict[str, Any]:
         return {
             "status": "healthy",
             "bucket": storage_client.bucket_name,
+            "public_bucket": storage_client.public_bucket_name,
+            "public_base_url": storage_client.public_base_url,
             "latency_ms": round((time.perf_counter() - start) * 1000, 2),
         }
     except Exception as exc:
         return {
             "status": "unhealthy",
             "bucket": storage_client.bucket_name,
+            "public_bucket": storage_client.public_bucket_name,
             "latency_ms": round((time.perf_counter() - start) * 1000, 2),
             "error": str(exc),
         }
