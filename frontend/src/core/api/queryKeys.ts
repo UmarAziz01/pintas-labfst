@@ -58,6 +58,8 @@ export const queryKeys = {
     shares: (objectId: string | null) => ["storage", "shares", objectId] as const,
     shareTargets: () => ["storage", getActiveTenantSlug(), "shareTargets"] as const,
     usage: () => ["storage", getActiveTenantSlug(), "usage"] as const,
+    previewUrl: (objectId: string | null) =>
+      ["storage", getActiveTenantSlug(), "previewUrl", objectId] as const,
   },
   settings: {
     general: (tenantSlug = getActiveTenantSlug()) => ["settings", tenantSlug, "general"] as const,

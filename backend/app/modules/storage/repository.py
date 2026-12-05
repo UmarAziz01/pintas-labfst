@@ -45,6 +45,25 @@ class StorageRepository:
             StorageFolder.deleted_at.is_(None),
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+    async def list_child_folders(
+        self, tenant_id: uuid.UUID, parent_id: uuid.UUID
+    ) -> list[StorageFolder]:
+        stmt = select(StorageFolder).where(
+            StorageFolder.tenant_id == tenant_id,
+            StorageFolder.parent_id == parent_id,
+            StorageFolder.deleted_at.is_(None),
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
+
+    async def list_all_objects_in_folder(
+        self, tenant_id: uuid.UUID, folder_id: uuid.UUID
+    ) -> list[StorageObject]:
+        stmt = select(StorageObject).where(
+            StorageObject.tenant_id == tenant_id,
+            StorageObject.folder_id == folder_id,
+            StorageObject.deleted_at.is_(None),
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
 
     async def get_folder_by_slug(
         self, tenant_id: uuid.UUID, parent_id: uuid.UUID | None, slug: str

@@ -10,6 +10,7 @@ Visibility = Literal["private", "restricted", "public"]
 Purpose = Literal["user_file", "web_asset"]
 ShareType = Literal["user", "role", "link"]
 AssetCategory = Literal["logo", "favicon", "illustration", "banner", "photo", "icon", "document"]
+Disposition = Literal["inline", "attachment"]
 
 
 class FolderCreateRequest(BaseModel):
@@ -22,9 +23,17 @@ class FolderCreateRequest(BaseModel):
 
 
 class FolderUpdateRequest(BaseModel):
-    """Rename a storage folder."""
+    """Rename, move, or update visibility of a storage folder."""
 
-    name: str = Field(min_length=1, max_length=150)
+    name: str | None = Field(default=None, min_length=1, max_length=150)
+    parent_id: uuid.UUID | None = None
+    move_to_root: bool = False
+    default_visibility: Visibility | None = None
+
+class DownloadUrlRequest(BaseModel):
+    """Options when generating an access URL."""
+
+    disposition: Disposition = "attachment"
 
 
 class ObjectUpdateRequest(BaseModel):

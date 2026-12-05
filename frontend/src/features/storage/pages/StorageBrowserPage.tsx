@@ -2,6 +2,8 @@ import { useMemo, useState } from "react"
 import {
   Copy,
   Download,
+  ExternalLink,
+  Eye,
   FolderPlus,
   Globe,
   HardDrive,
@@ -34,9 +36,11 @@ import { PageHeader } from "@/components/PageHeader"
 import { StorageFolderTree } from "@/features/storage/components/StorageFolderTree"
 import { StorageUploadDialog } from "@/features/storage/components/StorageUploadDialog"
 import { StorageShareDialog } from "@/features/storage/components/StorageShareDialog"
+import { StoragePreviewDialog } from "@/features/storage/components/StoragePreviewDialog"
 import { StorageVisibilityBadge } from "@/features/storage/components/StorageVisibilityBadge"
 import {
   useCreateStorageFolder,
+  useDeleteStorageFolder,
   useDeleteStorageObject,
   usePublishStorageObject,
   useStorageDownloadUrl,
@@ -44,6 +48,7 @@ import {
   useStorageObjects,
   useStorageUsage,
   useUnpublishStorageObject,
+  useUpdateStorageFolder,
   useUpdateStorageObject,
   type StorageFolder,
   type StorageObject,
@@ -58,6 +63,8 @@ import { formatBytes, formatDate, isImage } from "@/features/storage/utils/forma
 export default function StorageBrowserPage() {
   useDocumentTitle("Object Storage")
   const permissions = useEffectivePermissions()
+  const updateFolder = useUpdateStorageFolder()
+  const deleteFolder = useDeleteStorageFolder()
   const canUpload = hasPermission(permissions, ["storage:upload"])
   const canManage = hasPermission(permissions, ["storage:manage"])
   const canPublish = hasPermission(permissions, ["storage:publish"])
@@ -78,6 +85,15 @@ export default function StorageBrowserPage() {
   const [folderDialogOpen, setFolderDialogOpen] = useState(false)
   const [folderParent, setFolderParent] = useState<StorageFolder | null>(null)
   const [folderName, setFolderName] = useState("")
+  const [previewTarget, setPreviewTarget] = useState<StorageObject | null>(null)
+  const [renameFolderTarget, setRenameFolderTarget] = useState<StorageFolder | null>(
+    null,
+  )
+  const [renameFolderValue, setRenameFolderValue] = useState("")
+  const [deleteFolderTarget, setDeleteFolderTarget] = useState<StorageFolder | null>(
+    null,
+  )
+  const [forceDeleteFolder, setForceDeleteFolder] = useState(false)
 
   const foldersQ = useStorageFolders()
   const objectsQ = useStorageObjects({
@@ -175,6 +191,46 @@ export default function StorageBrowserPage() {
     setFolderDialogOpen(true)
   }
 
+  const handleMoveFolder = async (
+    sourceFolderId: string,
+    targetParentId: string | null,
+  ) => {
+    try {
+      await updateFolder.mutateAsync({
+        folderId: sourceFolderId,
+        parentId: targetParentId,
+        moveToRoot: targetParentId === null,
+      })
+      toast("success", "Folder Dipindahkan", "Struktur folder berhasil diperbarui.")
+    } catch {
+      // Toast dari interceptor axios.
+    }
+  }
+
+  const handleMoveObjectToFolder = async (
+    objectId: string,
+    targetFolderId: string,
+  ) => {
+    try {
+      await updateObject.mutateAsync({ objectId, folderId: targetFolderId })
+      toast("success", "Berkas Dipindahkan", "Berkas dipindahkan ke folder tujuan.")
+    } catch {
+      // Toast dari interceptor axios.
+    }
+  }
+
+  const handleOpenNewTab = async (obj: StorageObject) => {
+    try {
+      const result = await downloadUrl.mutateAsync({
+        objectId: obj.id,
+        disposition: "inline",
+      })
+      window.open(result.url, "_blank", "noopener")
+    } catch {
+      // Toast dari interceptor axios.
+    }
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -236,6 +292,24 @@ export default function StorageBrowserPage() {
                 setPage(1)
               }}
               onCreateChild={canManage ? (parent) => openFolderDialog(parent) : undefined}
+              onRename={
+                canManage
+                  ? (folder) => {
+                      setRenameFolderTarget(folder)
+                      setRenameFolderValue(folder.name)
+                    }
+                  : undefined
+              }
+              onDelete={
+                canManage
+                  ? (folder) => {
+                      setDeleteFolderTarget(folder)
+                      setForceDeleteFolder(false)
+                    }
+                  : undefined
+              }
+              onMoveFolder={canManage ? handleMoveFolder : undefined}
+              onMoveObject={canManage ? handleMoveObjectToFolder : undefined}
               canManage={canManage}
             />
           </CardContent>
@@ -283,7 +357,15 @@ export default function StorageBrowserPage() {
             ) : (
               <ul className="divide-y">
                 {objects.map((obj) => (
-                  <li key={obj.id} className="flex items-center gap-3 py-2.5">
+                  <li
+                    key={obj.id}
+                    draggable={canManage}
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData("application/x-storage-object", obj.id)
+                      e.dataTransfer.effectAllowed = "move"
+                    }}
+                    className="flex items-center gap-3 py-2.5"
+                  >
                     {isImage(obj.content_type) && obj.public_url ? (
                       <img
                         src={obj.public_url}
@@ -295,13 +377,17 @@ export default function StorageBrowserPage() {
                         {obj.filename.split(".").pop()?.slice(0, 4) ?? "?"}
                       </div>
                     )}
-                    <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewTarget(obj)}
+                      className="min-w-0 flex-1 text-left hover:underline"
+                    >
                       <p className="truncate text-sm font-medium">{obj.filename}</p>
                       <p className="text-xs text-muted-foreground">
                         {formatBytes(obj.size_bytes)} · {formatDate(obj.created_at)}
                         {obj.asset_category ? ` · ${obj.asset_category}` : ""}
                       </p>
-                    </div>
+                    </button>
                     <StorageVisibilityBadge visibility={obj.visibility} />
                     <DropdownMenu>
                       <DropdownMenuTrigger
@@ -312,10 +398,20 @@ export default function StorageBrowserPage() {
                         }
                       />
                       <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={() => setPreviewTarget(obj)}>
+                          <Eye className="h-4 w-4" />
+                          Pratinjau
+                        </DropdownMenuItem>
                         {canDownload && (
                           <DropdownMenuItem onSelect={() => handleDownload(obj)}>
                             <Download className="h-4 w-4" />
                             Unduh
+                          </DropdownMenuItem>
+                        )}
+                        {canDownload && (
+                          <DropdownMenuItem onSelect={() => handleOpenNewTab(obj)}>
+                            <ExternalLink className="h-4 w-4" />
+                            Buka di Tab Baru
                           </DropdownMenuItem>
                         )}
                         {obj.public_url && (
@@ -395,6 +491,90 @@ export default function StorageBrowserPage() {
           </CardContent>
         </Card>
       </div>
+      
+      <StoragePreviewDialog
+        object={previewTarget}
+        onOpenChange={(open) => !open && setPreviewTarget(null)}
+        onDownload={canDownload ? handleDownload : undefined}
+      />
+
+      <Dialog
+        open={Boolean(renameFolderTarget)}
+        onOpenChange={(open) => !open && setRenameFolderTarget(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Ubah Nama Folder</DialogTitle>
+          </DialogHeader>
+          <Input
+            value={renameFolderValue}
+            onChange={(e) => setRenameFolderValue(e.target.value)}
+          />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRenameFolderTarget(null)}>
+              Batal
+            </Button>
+            <Button
+              disabled={!renameFolderValue.trim() || updateFolder.isPending}
+              onClick={async () => {
+                if (!renameFolderTarget) return
+                await updateFolder.mutateAsync({
+                  folderId: renameFolderTarget.id,
+                  name: renameFolderValue.trim(),
+                })
+                setRenameFolderTarget(null)
+              }}
+            >
+              Simpan
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(deleteFolderTarget)}
+        onOpenChange={(open) => !open && setDeleteFolderTarget(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Hapus Folder</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 text-sm text-muted-foreground">
+            <p>
+              Yakin ingin menghapus folder{" "}
+              <span className="font-medium text-foreground">{deleteFolderTarget?.name}</span>?
+            </p>
+            <label className="flex items-center gap-2 text-xs text-foreground">
+              <input
+                type="checkbox"
+                checked={forceDeleteFolder}
+                onChange={(e) => setForceDeleteFolder(e.target.checked)}
+              />
+              Hapus paksa beserta seluruh sub-folder dan berkas di dalamnya
+            </label>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteFolderTarget(null)}>
+              Batal
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={deleteFolder.isPending}
+              onClick={async () => {
+                if (!deleteFolderTarget) return
+                await deleteFolder.mutateAsync({
+                  folderId: deleteFolderTarget.id,
+                  force: forceDeleteFolder,
+                })
+                if (folderId === deleteFolderTarget.id) setFolderId(null)
+                setDeleteFolderTarget(null)
+              }}
+            >
+              Hapus
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <StorageUploadDialog
         open={uploadOpen}

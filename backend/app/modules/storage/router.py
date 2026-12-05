@@ -23,6 +23,7 @@ from app.common.exceptions import NotFoundError
 from app.common.pagination import PaginationMeta, PaginationParams
 from app.common.responses import success_response
 from app.modules.storage.schemas import (
+    DownloadUrlRequest,
     FolderCreateRequest,
     FolderUpdateRequest,
     ObjectUpdateRequest,
@@ -90,12 +91,34 @@ async def update_folder(
     tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> dict:
-    """Rename a storage folder."""
-    folder = await _service(db).rename_folder(
-        _require_tenant_id(tenant_ctx), folder_id, payload.name
+    """Rename, move, or update a storage folder."""
+    folder = await _service(db).update_folder(
+        _require_tenant_id(tenant_ctx),
+        _require_tenant_slug(tenant_ctx),
+        folder_id,
+        name=payload.name,
+        parent_id=payload.parent_id,
+        move_to_root=payload.move_to_root,
+        default_visibility=payload.default_visibility,
     )
     await db.commit()
     return success_response(data=folder, message="Folder updated.")
+
+
+@router.delete("/folders/{folder_id}")
+async def delete_folder(
+    folder_id: uuid.UUID,
+    _: Annotated[CurrentUser, Depends(require_permission("storage:manage"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    force: Annotated[bool, Query()] = False,
+) -> dict:
+    """Delete a custom storage folder."""
+    result = await _service(db).delete_folder(
+        _require_tenant_id(tenant_ctx), folder_id, force=force
+    )
+    await db.commit()
+    return success_response(data=result, message="Folder deleted.")
 
 
 @router.get("/objects")
@@ -215,10 +238,12 @@ async def download_url(
     user: Annotated[CurrentUser, Depends(require_permission("storage:download"))],
     tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    payload: DownloadUrlRequest | None = None,
 ) -> dict:
     """Resolve access and return a permanent (public) or presigned URL."""
+    disposition = payload.disposition if payload else "attachment"
     result = await _service(db).download_url(
-        _require_tenant_id(tenant_ctx), object_id, user
+        _require_tenant_id(tenant_ctx), object_id, user, disposition=disposition
     )
     return success_response(data=result, message="Download URL generated.")
 

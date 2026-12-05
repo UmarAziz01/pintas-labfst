@@ -328,6 +328,8 @@ class StorageClient:
         expires_in: int | None = None,
         filename: str | None = None,
         bucket: str | None = None,
+        disposition: str = "inline",
+        content_type: str | None = None,
     ) -> str:
         """Generate a temporary presigned GET URL using the public S3 endpoint."""
         target = bucket or self.bucket_name
@@ -335,8 +337,17 @@ class StorageClient:
             "Bucket": target,
             "Key": object_key,
         }
-        if filename:
-            params["ResponseContentDisposition"] = f'inline; filename="{filename}"'
+        disposition_value: str | None
+        if disposition == "attachment":
+            disposition_value = (
+                f'attachment; filename="{filename}"' if filename else "attachment"
+            )
+        else:
+            disposition_value = f'inline; filename="{filename}"' if filename else None
+        if disposition_value:
+            params["ResponseContentDisposition"] = disposition_value
+        if content_type:
+            params["ResponseContentType"] = content_type
         return self._public_client.generate_presigned_url(
             "get_object",
             Params=params,

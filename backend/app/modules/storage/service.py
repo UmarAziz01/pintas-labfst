@@ -142,6 +142,184 @@ class StorageService:
         count = await self.repo.count_folder_objects(tenant_id, folder.id)
         return self._serialize_folder(folder, count)
 
+    # Perbarui/tambahkan method berikut pada class StorageService di app/modules/storage/service.py
+
+    async def update_folder(
+        self,
+        tenant_id: uuid.UUID,
+        tenant_slug: str,
+        folder_id: uuid.UUID,
+        *,
+        name: str | None = None,
+        parent_id: uuid.UUID | None = None,
+        move_to_root: bool = False,
+        default_visibility: str | None = None,
+    ) -> dict[str, Any]:
+        folder = await self.repo.get_folder(tenant_id, folder_id)
+        if folder is None:
+            raise NotFoundError("Folder not found.")
+
+        is_moving = move_to_root or (parent_id is not None and parent_id != folder.parent_id)
+        if is_moving and folder.is_system:
+            raise BadRequestError("Folder sistem tidak dapat dipindahkan.")
+
+        target_parent_id = (
+            None if move_to_root else (parent_id if parent_id is not None else folder.parent_id)
+        )
+        target_parent: StorageFolder | None = None
+
+        if target_parent_id is not None:
+            if target_parent_id == folder.id:
+                raise BadRequestError("Folder tidak dapat dipindahkan ke dalam dirinya sendiri.")
+            target_parent = await self.repo.get_folder(tenant_id, target_parent_id)
+            if target_parent is None:
+                raise NotFoundError("Folder tujuan tidak ditemukan.")
+            # Cegah circular reference (pindah ke dalam sub-folder sendiri)
+            await self._assert_not_descendant(tenant_id, folder.id, target_parent.id)
+
+        new_name = name.strip() if name is not None else folder.name
+        new_slug = slugify_segment(new_name) if (name is not None or is_moving) else folder.slug
+
+        if new_slug != folder.slug or is_moving:
+            duplicate = await self.repo.get_folder_by_slug(tenant_id, target_parent_id, new_slug)
+            if duplicate is not None and duplicate.id != folder.id:
+                raise ConflictError(f"Folder '{new_name}' sudah ada di lokasi tujuan.")
+
+        old_prefix = folder.prefix
+        new_prefix = (
+            f"{target_parent.prefix}/{new_slug}"
+            if target_parent
+            else storage_client.tenant_prefix(tenant_slug, new_slug)
+        )
+
+        folder.name = new_name
+        folder.slug = new_slug
+        folder.parent_id = target_parent_id
+        folder.prefix = new_prefix
+        if target_parent is not None:
+            folder.is_web_asset = target_parent.is_web_asset
+        if default_visibility is not None:
+            folder.default_visibility = default_visibility
+
+        # Perbarui prefix seluruh sub-folder turunan secara rekursif
+        if old_prefix != new_prefix:
+            await self._rewrite_descendant_prefixes(tenant_id, folder.id, old_prefix, new_prefix)
+
+        await self.db.flush()
+        count = await self.repo.count_folder_objects(tenant_id, folder.id)
+        return self._serialize_folder(folder, count)
+
+    async def delete_folder(
+        self, tenant_id: uuid.UUID, folder_id: uuid.UUID, *, force: bool = False
+    ) -> dict[str, Any]:
+        folder = await self.repo.get_folder(tenant_id, folder_id)
+        if folder is None:
+            raise NotFoundError("Folder not found.")
+        if folder.is_system:
+            raise BadRequestError("Folder sistem tidak dapat dihapus.")
+
+        children = await self.repo.list_child_folders(tenant_id, folder.id)
+        obj_count = await self.repo.count_folder_objects(tenant_id, folder.id)
+
+        if not force and (children or obj_count > 0):
+            raise ConflictError(
+                "Folder masih berisi berkas atau sub-folder. "
+                "Kosongkan terlebih dahulu atau gunakan hapus paksa."
+            )
+
+        deleted_objects, freed_bytes = await self._delete_folder_recursive(tenant_id, folder)
+        if deleted_objects > 0:
+            await self.repo.increment_usage(
+                tenant_id, size_delta=-freed_bytes, object_delta=-deleted_objects
+            )
+        await self.db.flush()
+        return {"id": str(folder.id), "deleted": True, "deleted_objects": deleted_objects}
+
+    async def download_url(
+        self,
+        tenant_id: uuid.UUID,
+        object_id: uuid.UUID,
+        current_user: CurrentUser,
+        *,
+        disposition: str = "attachment",
+    ) -> dict[str, Any]:
+        """Resolve access, then return either a permanent or a presigned URL."""
+        obj = await self._get_object(tenant_id, object_id)
+        if obj.public_object_key:
+            return {
+                "id": str(obj.id),
+                "url": storage_client.public_url(obj.public_object_key),
+                "kind": "public",
+                "expires_in": None,
+            }
+
+        await self._assert_can_access(tenant_id, obj, current_user)
+        # Saat inline, header disposition dibiarkan kosong agar browser merender berkas apa adanya.
+        url = storage_client.generate_presigned_download_url(
+            obj.object_key,
+            bucket=obj.bucket,
+            filename=None if disposition == "inline" else obj.filename,
+            disposition=disposition,
+            content_type=obj.content_type,
+            expires_in=settings.PRESIGNED_URL_EXPIRE_SECONDS,
+        )
+        return {
+            "id": str(obj.id),
+            "url": url,
+            "kind": "presigned",
+            "expires_in": settings.PRESIGNED_URL_EXPIRE_SECONDS,
+        }
+
+    # --- Helpers baru untuk folder ---
+
+    async def _assert_not_descendant(
+        self, tenant_id: uuid.UUID, source_id: uuid.UUID, target_id: uuid.UUID
+    ) -> None:
+        current_id: uuid.UUID | None = target_id
+        visited: set[uuid.UUID] = set()
+        while current_id is not None:
+            if current_id == source_id:
+                raise BadRequestError(
+                    "Tidak dapat memindahkan folder ke dalam sub-foldernya sendiri."
+                )
+            if current_id in visited:
+                break
+            visited.add(current_id)
+            curr = await self.repo.get_folder(tenant_id, current_id)
+            current_id = curr.parent_id if curr else None
+
+    async def _rewrite_descendant_prefixes(
+        self, tenant_id: uuid.UUID, parent_id: uuid.UUID, old_prefix: str, new_prefix: str
+    ) -> None:
+        children = await self.repo.list_child_folders(tenant_id, parent_id)
+        for child in children:
+            if child.prefix.startswith(old_prefix):
+                child.prefix = new_prefix + child.prefix[len(old_prefix):]
+            await self._rewrite_descendant_prefixes(tenant_id, child.id, old_prefix, new_prefix)
+
+    async def _delete_folder_recursive(
+        self, tenant_id: uuid.UUID, folder: StorageFolder
+    ) -> tuple[int, int]:
+        total_objs = 0
+        total_bytes = 0
+        now = datetime.now(UTC)
+
+        for child in await self.repo.list_child_folders(tenant_id, folder.id):
+            c_objs, c_bytes = await self._delete_folder_recursive(tenant_id, child)
+            total_objs += c_objs
+            total_bytes += c_bytes
+
+        for obj in await self.repo.list_all_objects_in_folder(tenant_id, folder.id):
+            if obj.public_object_key:
+                storage_client.delete_object(obj.public_object_key, bucket=PUBLIC_BUCKET)
+            storage_client.delete_object(obj.object_key, bucket=obj.bucket)
+            obj.deleted_at = now
+            total_objs += 1
+            total_bytes += obj.size_bytes
+
+        folder.deleted_at = now
+        return total_objs, total_bytes
+
     # ------------------------------------------------------------- objects
 
     async def list_objects(
@@ -285,33 +463,6 @@ class StorageService:
         await self.db.flush()
         await self.repo.increment_usage(tenant_id, size_delta=-obj.size_bytes, object_delta=-1)
         return {"id": str(obj.id), "deleted": True}
-
-    async def download_url(
-        self, tenant_id: uuid.UUID, object_id: uuid.UUID, current_user: CurrentUser
-    ) -> dict[str, Any]:
-        """Resolve access, then return either a permanent or a presigned URL."""
-        obj = await self._get_object(tenant_id, object_id)
-        if obj.public_object_key:
-            return {
-                "id": str(obj.id),
-                "url": storage_client.public_url(obj.public_object_key),
-                "kind": "public",
-                "expires_in": None,
-            }
-
-        await self._assert_can_access(tenant_id, obj, current_user)
-        url = storage_client.generate_presigned_download_url(
-            obj.object_key,
-            bucket=obj.bucket,
-            filename=obj.filename,
-            expires_in=settings.PRESIGNED_URL_EXPIRE_SECONDS,
-        )
-        return {
-            "id": str(obj.id),
-            "url": url,
-            "kind": "presigned",
-            "expires_in": settings.PRESIGNED_URL_EXPIRE_SECONDS,
-        }
 
     # ------------------------------------------------------------- publish
 

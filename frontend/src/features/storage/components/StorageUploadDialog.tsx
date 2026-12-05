@@ -18,6 +18,11 @@ import {
 } from "@/features/storage/api/useStorage"
 import { useFeedbackStore } from "@/core/feedback/feedbackStore"
 import { ASSET_CATEGORY_LABEL, VISIBILITY_DESCRIPTION, VISIBILITY_LABEL } from "@/features/storage/utils/format"
+import {
+  ACCEPTED_FILE_TYPES,
+  isAllowedMime,
+  MAX_FILE_BYTES,
+} from "@/features/storage/utils/limits"
 
 const VISIBILITY_OPTIONS: StorageVisibility[] = ["private", "restricted"]
 const ASSET_CATEGORIES: StorageAssetCategory[] = [
@@ -75,6 +80,23 @@ export function StorageUploadDialog({
 
   const pickFile = (picked: File | undefined) => {
     if (!picked) return
+    const pushToast = useFeedbackStore.getState().pushToast
+    if (!isAllowedMime(picked.type)) {
+      pushToast({
+        severity: "error",
+        title: "Tipe Berkas Tidak Didukung",
+        message: `Tipe '${picked.type || "tidak dikenal"}' tidak diizinkan.`,
+      })
+      return
+    }
+    if (picked.size > MAX_FILE_BYTES) {
+      pushToast({
+        severity: "error",
+        title: "Berkas Terlalu Besar",
+        message: `Ukuran maksimum ${Math.round(MAX_FILE_BYTES / 1024 / 1024)} MB per berkas.`,
+      })
+      return
+    }
     setFile(picked)
     if (picked.type.startsWith("image/") && !isWebAsset) {
       setIsWebAsset(true)
@@ -167,10 +189,16 @@ export function StorageUploadDialog({
             <input
               ref={inputRef}
               type="file"
+              accept={ACCEPTED_FILE_TYPES}
               className="hidden"
               onChange={(e) => pickFile(e.target.files?.[0])}
             />
           </div>
+
+          <p className="text-xs text-muted-foreground">
+            Maksimal {Math.round(MAX_FILE_BYTES / 1024 / 1024)} MB per berkas. Gambar,
+            PDF, video, dan audio didukung.
+          </p>
 
           {!fixedFolderId && (
             <div className="space-y-1.5">

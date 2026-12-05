@@ -268,10 +268,85 @@ export function useDeleteStorageObject() {
 
 export function useStorageDownloadUrl() {
   return useMutation({
-    mutationFn: async (objectId: string) =>
+    mutationFn: async (
+      input: string | { objectId: string; disposition?: "inline" | "attachment" },
+    ) => {
+      const objectId = typeof input === "string" ? input : input.objectId
+      const disposition =
+        typeof input === "string" ? "attachment" : (input.disposition ?? "attachment")
+      return unwrap<StorageDownloadUrl>(
+        await apiClient.post(`/storage/objects/${objectId}/download-url`, {
+          disposition,
+        }),
+      )
+    },
+  })
+}
+
+export function useStoragePreviewUrl(objectId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.storage.previewUrl(objectId),
+    queryFn: async () =>
       unwrap<StorageDownloadUrl>(
-        await apiClient.post(`/storage/objects/${objectId}/download-url`),
+        await apiClient.post(`/storage/objects/${objectId}/download-url`, {
+          disposition: "inline",
+        }),
       ),
+    enabled: Boolean(objectId),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  })
+}
+
+export function useUpdateStorageFolder() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      folderId,
+      name,
+      parentId,
+      moveToRoot,
+      defaultVisibility,
+    }: {
+      folderId: string
+      name?: string
+      parentId?: string | null
+      moveToRoot?: boolean
+      defaultVisibility?: StorageVisibility
+    }) => {
+      const body: Record<string, unknown> = {}
+      if (name !== undefined) body.name = name
+      if (parentId !== undefined) body.parent_id = parentId
+      if (moveToRoot !== undefined) body.move_to_root = moveToRoot
+      if (defaultVisibility !== undefined) body.default_visibility = defaultVisibility
+      return unwrap<StorageFolder>(
+        await apiClient.patch(`/storage/folders/${folderId}`, body),
+      )
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.storage.all() })
+    },
+  })
+}
+
+export function useDeleteStorageFolder() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      folderId,
+      force = false,
+    }: {
+      folderId: string
+      force?: boolean
+    }) =>
+      unwrap<{ id: string; deleted: boolean; deleted_objects: number }>(
+        await apiClient.delete(`/storage/folders/${folderId}`, {
+          params: { force },
+        }),
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.storage.all() })
+    },
   })
 }
 
