@@ -57,13 +57,13 @@ class TenantSubscription(Base, UUIDMixin):
         JSONB,
         nullable=False,
         default=lambda: {"max_rooms": 5, "max_users": 500, "max_assets": 2000},
-        server_default=text('\'{"max_rooms":5,"max_users":500,"max_assets":2000}\'::jsonb'),
+        server_default=text("'{}'::jsonb"),
     )
     features: Mapped[dict[str, Any]] = mapped_column(
         JSONB,
         nullable=False,
         default=lambda: {"ai_guard": False, "certificates": True},
-        server_default=text('\'{"ai_guard":false,"certificates":true}\'::jsonb'),
+        server_default=text("'{}'::jsonb"),
     )
     status: Mapped[str] = mapped_column(
         String(20),

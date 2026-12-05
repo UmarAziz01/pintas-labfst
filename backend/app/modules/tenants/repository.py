@@ -36,12 +36,24 @@ class TenantRepository:
 
     async def exists_code_or_slug(self, code: str, slug: str) -> bool:
         stmt = select(Tenant.id).where(
+            Tenant.deleted_at.is_(None),
             or_(
                 func.lower(Tenant.slug) == slug.lower(),
                 func.lower(Tenant.code) == code.lower(),
-            )
+            ),
         )
         return (await self.db.execute(stmt)).scalar_one_or_none() is not None
+
+    async def get_by_code_or_slug(self, identifier: str) -> Tenant | None:
+        cleaned = identifier.strip().lower()
+        stmt = select(Tenant).where(
+            Tenant.deleted_at.is_(None),
+            or_(
+                func.lower(Tenant.slug) == cleaned,
+                func.lower(Tenant.code) == cleaned,
+            ),
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def list_all_active(self) -> list[Tenant]:
         stmt = select(Tenant).where(Tenant.deleted_at.is_(None)).order_by(Tenant.name)
@@ -76,6 +88,54 @@ class TenantRepository:
             OrgUnit.tenant_id == tenant_id,
             OrgUnit.deleted_at.is_(None),
         )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def get_org_unit_by_id(self, org_unit_id: uuid.UUID) -> OrgUnit | None:
+        stmt = select(OrgUnit).where(
+            OrgUnit.id == org_unit_id,
+            OrgUnit.deleted_at.is_(None),
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def get_org_unit_by_code(self, tenant_id: uuid.UUID, code: str) -> OrgUnit | None:
+        stmt = select(OrgUnit).where(
+            OrgUnit.tenant_id == tenant_id,
+            func.upper(OrgUnit.code) == code.strip().upper(),
+            OrgUnit.deleted_at.is_(None),
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def get_user_by_id(self, user_id: uuid.UUID) -> User | None:
+        stmt = select(User).where(User.id == user_id, User.deleted_at.is_(None))
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def get_user_by_email(self, email: str) -> User | None:
+        stmt = select(User).where(
+            func.lower(User.email) == email.strip().lower(),
+            User.deleted_at.is_(None),
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def get_user_by_username(self, username: str) -> User | None:
+        stmt = select(User).where(
+            func.lower(User.username) == username.strip().lower(),
+            User.deleted_at.is_(None),
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def get_tenant_member(
+        self,
+        tenant_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        include_deleted: bool = False,
+    ) -> TenantMember | None:
+        stmt = select(TenantMember).where(
+            TenantMember.tenant_id == tenant_id,
+            TenantMember.user_id == user_id,
+        )
+        if not include_deleted:
+            stmt = stmt.where(TenantMember.deleted_at.is_(None))
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def list_all_users(self) -> list[User]:

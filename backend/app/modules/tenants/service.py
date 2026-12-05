@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -13,7 +13,13 @@ from app.modules.org_units.models import OrgUnit
 from app.modules.tenants.models import Tenant, TenantIdentityProvider, TenantSubscription
 from app.modules.tenants.repository import TenantRepository
 from app.modules.tenants.schemas import (
+    BulkImportDepartmentItem,
     DepartmentCreateRequest,
+    DepartmentUpdateRequest,
+    ManagedUserCreateRequest,
+    ManagedUserUpdateRequest,
+    PlatformTenantUpdateRequest,
+    PlatformUserAccessRequest,
     SubscriptionUpdateRequest,
     TenantCreateRequest,
     TenantSSOUpsertRequest,
@@ -221,7 +227,7 @@ class TenantService:
             limits=plan_cfg["limits"],
             features=plan_cfg["features"],
             status="active",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
         )
         self.db.add(subscription)
 
@@ -345,7 +351,7 @@ class TenantService:
                 limits=payload.limits or defaults["limits"],
                 features=payload.features or defaults["features"],
                 status=payload.status,
-                started_at=datetime.now(timezone.utc),
+                started_at=datetime.now(UTC),
                 expires_at=payload.expires_at,
             )
             self.db.add(sub)
@@ -510,7 +516,157 @@ class TenantService:
             "name": ou.name,
             "color_hex": ou.color_hex,
             "path": ou.path,
+            "is_active": ou.is_active,
         }
+
+    async def update_platform_tenant(
+        self,
+        tenant_id: uuid.UUID,
+        payload: PlatformTenantUpdateRequest,
+    ) -> dict[str, Any]:
+        tenant = await self.repo.get_by_id(tenant_id)
+        if tenant is None:
+            raise TenantNotFound("Tenant not found.")
+
+        updates = payload.model_dump(exclude_unset=True)
+        if "code" in updates and updates["code"] and updates["code"].upper() != tenant.code:
+            existing = await self.repo.get_by_code_or_slug(updates["code"])
+            if existing and existing.id != tenant.id:
+                raise ConflictError("Tenant code already exists.")
+            tenant.code = updates["code"].upper()
+        if "slug" in updates and updates["slug"] and updates["slug"].lower() != tenant.slug:
+            existing = await self.repo.get_by_code_or_slug(updates["slug"])
+            if existing and existing.id != tenant.id:
+                raise ConflictError("Tenant slug already exists.")
+            tenant.slug = updates["slug"].lower()
+
+        for field in ("name", "institution_type", "email", "phone", "address", "is_active"):
+            if field in updates:
+                setattr(tenant, field, updates[field])
+
+        await self.db.commit()
+        await self.db.refresh(tenant)
+        return self.serialize_tenant(tenant)
+
+    async def soft_delete_tenant(self, tenant_id: uuid.UUID) -> dict[str, Any]:
+        tenant = await self.repo.get_by_id(tenant_id)
+        if tenant is None:
+            raise TenantNotFound("Tenant not found.")
+        tenant.deleted_at = datetime.now(UTC)
+        tenant.is_active = False
+        await self.db.commit()
+        return {"id": str(tenant.id), "deleted": True}
+
+    async def update_department(
+        self,
+        org_unit_id: uuid.UUID,
+        payload: DepartmentUpdateRequest,
+    ) -> dict[str, Any]:
+        ou = await self.repo.get_org_unit_by_id(org_unit_id)
+        if ou is None:
+            raise BadRequestError("Organization unit / lab not found.")
+        updates = payload.model_dump(exclude_unset=True)
+        if "code" in updates and updates["code"]:
+            ou.code = updates["code"].upper()
+        for field in ("type", "name", "color_hex", "is_active"):
+            if field in updates and updates[field] is not None:
+                setattr(ou, field, updates[field])
+        await self.db.commit()
+        await self.db.refresh(ou)
+        return {
+            "id": str(ou.id),
+            "tenant_id": str(ou.tenant_id),
+            "parent_id": str(ou.parent_id) if ou.parent_id else None,
+            "type": ou.type,
+            "code": ou.code,
+            "name": ou.name,
+            "color_hex": ou.color_hex,
+            "path": ou.path,
+            "is_active": ou.is_active,
+        }
+
+    async def soft_delete_department(self, org_unit_id: uuid.UUID) -> dict[str, Any]:
+        ou = await self.repo.get_org_unit_by_id(org_unit_id)
+        if ou is None:
+            raise BadRequestError("Organization unit / lab not found.")
+        now = datetime.now(UTC)
+        # Soft-delete this unit and any descendants sharing its materialized path
+        all_units = await self.repo.list_org_units(ou.tenant_id)
+        affected = 0
+        for unit in all_units:
+            if unit.id == ou.id or unit.path.startswith(ou.path):
+                unit.deleted_at = now
+                unit.is_active = False
+                affected += 1
+        await self.db.commit()
+        return {"id": str(ou.id), "deleted": True, "affected_units": affected}
+
+    async def import_tenants(
+        self,
+        items: list[TenantCreateRequest],
+        *,
+        actor_user_id: uuid.UUID,
+    ) -> dict[str, Any]:
+        created = 0
+        skipped = 0
+        errors: list[dict[str, Any]] = []
+        for idx, item in enumerate(items, start=1):
+            try:
+                if await self.repo.exists_code_or_slug(item.code, item.slug):
+                    skipped += 1
+                    continue
+                await self.onboard_tenant(item, actor_user_id=actor_user_id)
+                created += 1
+            except Exception as exc:
+                errors.append({"row": idx, "slug": item.slug, "error": str(exc)})
+        return {"created": created, "skipped": skipped, "errors": errors}
+
+    async def import_departments(
+        self,
+        items: list[BulkImportDepartmentItem],
+    ) -> dict[str, Any]:
+        created = 0
+        skipped = 0
+        errors: list[dict[str, Any]] = []
+        for idx, item in enumerate(items, start=1):
+            try:
+                tenant = None
+                if item.tenant_id:
+                    tenant = await self.repo.get_by_id(item.tenant_id)
+                elif item.tenant_slug:
+                    tenant = await self.repo.get_by_code_or_slug(item.tenant_slug)
+                elif item.tenant_code:
+                    tenant = await self.repo.get_by_code_or_slug(item.tenant_code)
+
+                if tenant is None:
+                    errors.append({"row": idx, "code": item.code, "error": "Tenant not found."})
+                    continue
+
+                existing = await self.repo.get_org_unit_by_code(tenant.id, item.code)
+                if existing is not None:
+                    skipped += 1
+                    continue
+
+                parent_id = None
+                if item.parent_code:
+                    parent = await self.repo.get_org_unit_by_code(tenant.id, item.parent_code)
+                    if parent is not None:
+                        parent_id = parent.id
+
+                await self.create_department(
+                    DepartmentCreateRequest(
+                        tenant_id=tenant.id,
+                        parent_id=parent_id,
+                        type=item.type,
+                        code=item.code,
+                        name=item.name,
+                        color_hex=item.color_hex or "#10B981",
+                    )
+                )
+                created += 1
+            except Exception as exc:
+                errors.append({"row": idx, "code": item.code, "error": str(exc)})
+        return {"created": created, "skipped": skipped, "errors": errors}
 
     async def get_platform_overview(self) -> dict[str, Any]:
         tenants = await self.repo.list_all_active()
@@ -590,9 +746,382 @@ class TenantService:
                     "email": u.email,
                     "username": u.username,
                     "full_name": u.full_name,
+                    "phone": u.phone,
                     "member_type": m.member_type,
-                    "status": m.status,
+                    "status": u.status,
                 }
                 for m, u in member_rows
             ],
         }
+
+    @staticmethod
+    def _serialize_managed_user(
+        user: User,
+        *,
+        member: TenantMember | None = None,
+    ) -> dict[str, Any]:
+        return {
+            "id": str(user.id),
+            "email": user.email,
+            "username": user.username,
+            "full_name": user.full_name,
+            "phone": user.phone,
+            "status": user.status,
+            "member_type": member.member_type if member else None,
+        }
+
+    async def list_platform_users(self) -> list[dict[str, Any]]:
+        users = await self.repo.list_all_users()
+        tenants = await self.repo.list_all_active()
+        tenant_map = {t.id: t for t in tenants}
+
+        tm_rows = (
+            await self.db.execute(
+                select(TenantMember).where(TenantMember.deleted_at.is_(None))
+            )
+        ).scalars().all()
+        ur_rows = (
+            await self.db.execute(
+                select(UserRole, Role.code, OrgUnit)
+                .join(Role, Role.id == UserRole.role_id)
+                .outerjoin(OrgUnit, OrgUnit.id == UserRole.org_unit_id)
+                .where(UserRole.revoked_at.is_(None))
+            )
+        ).all()
+
+        roles_map: dict[tuple[uuid.UUID, uuid.UUID], list[dict[str, Any]]] = {}
+        for ur, rcode, ou in ur_rows:
+            roles_map.setdefault((ur.user_id, ur.tenant_id), []).append(
+                {
+                    "role_code": rcode,
+                    "org_unit_id": str(ou.id) if ou else None,
+                    "org_unit_code": ou.code if ou else None,
+                    "org_unit_name": ou.name if ou else None,
+                }
+            )
+
+        memberships_by_user: dict[uuid.UUID, list[dict[str, Any]]] = {}
+        for tm in tm_rows:
+            t = tenant_map.get(tm.tenant_id)
+            if t is None:
+                continue
+            memberships_by_user.setdefault(tm.user_id, []).append(
+                {
+                    "tenant_id": str(t.id),
+                    "tenant_code": t.code,
+                    "tenant_slug": t.slug,
+                    "tenant_name": t.name,
+                    "member_type": tm.member_type,
+                    "roles": roles_map.get((tm.user_id, tm.tenant_id), []),
+                }
+            )
+
+        result: list[dict[str, Any]] = []
+        for u in users:
+            item = self._serialize_managed_user(u)
+            item["memberships"] = memberships_by_user.get(u.id, [])
+            result.append(item)
+        return result
+
+    async def assign_platform_user_access(
+        self,
+        user_id: uuid.UUID,
+        payload: PlatformUserAccessRequest,
+    ) -> dict[str, Any]:
+        user = await self.repo.get_user_by_id(user_id)
+        if user is None:
+            raise BadRequestError("User not found.")
+        tenant = await self.repo.get_by_id(payload.tenant_id)
+        if tenant is None:
+            raise TenantNotFound("Tenant not found.")
+
+        if payload.org_unit_id is not None:
+            ou = await self.repo.get_org_unit(tenant.id, payload.org_unit_id)
+            if ou is None:
+                raise BadRequestError("Organization unit not found in selected tenant.")
+
+        member = await self.repo.get_tenant_member(
+            tenant.id, user.id, include_deleted=True
+        )
+        if member is None:
+            member = TenantMember(
+                tenant_id=tenant.id,
+                user_id=user.id,
+                member_type=payload.member_type,
+                status="active",
+            )
+            self.db.add(member)
+        else:
+            member.deleted_at = None
+            member.member_type = payload.member_type
+            member.status = "active"
+
+        role = (
+            await self.db.execute(
+                select(Role).where(
+                    Role.tenant_id == tenant.id,
+                    Role.code == payload.role_code.upper(),
+                    Role.deleted_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if role is None:
+            raise BadRequestError(f"Role '{payload.role_code}' not found in tenant.")
+
+        existing_ur = (
+            await self.db.execute(
+                select(UserRole).where(
+                    UserRole.tenant_id == tenant.id,
+                    UserRole.user_id == user.id,
+                    UserRole.role_id == role.id,
+                    UserRole.org_unit_id == payload.org_unit_id,
+                    UserRole.revoked_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+
+        if existing_ur is None:
+            self.db.add(
+                UserRole(
+                    tenant_id=tenant.id,
+                    user_id=user.id,
+                    role_id=role.id,
+                    org_unit_id=payload.org_unit_id,
+                    include_descendants=payload.include_descendants,
+                    source="manual",
+                )
+            )
+
+        await self.db.commit()
+        return {"user_id": str(user.id), "tenant_id": str(tenant.id), "role_code": role.code}
+
+    async def revoke_platform_user_access(
+        self,
+        user_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+    ) -> dict[str, Any]:
+        now = datetime.now(UTC)
+        ur_rows = (
+            await self.db.execute(
+                select(UserRole).where(
+                    UserRole.user_id == user_id,
+                    UserRole.tenant_id == tenant_id,
+                    UserRole.revoked_at.is_(None),
+                )
+            )
+        ).scalars().all()
+        for ur in ur_rows:
+            ur.revoked_at = now
+
+        member = await self.repo.get_tenant_member(tenant_id, user_id)
+        if member is not None:
+            member.deleted_at = now
+            member.status = "suspended"
+
+        await self.db.commit()
+        return {"user_id": str(user_id), "tenant_id": str(tenant_id), "revoked": True}
+
+    async def list_tenant_members(self, tenant: Tenant) -> list[dict[str, Any]]:
+        rows = await self.repo.list_tenant_members(tenant.id)
+        user_ids = [u.id for _, u in rows]
+        roles_by_user: dict[uuid.UUID, list[str]] = {}
+        unit_by_user: dict[uuid.UUID, OrgUnit] = {}
+        if user_ids:
+            ur_stmt = (
+                select(UserRole.user_id, Role.code, OrgUnit)
+                .join(Role, Role.id == UserRole.role_id)
+                .outerjoin(OrgUnit, OrgUnit.id == UserRole.org_unit_id)
+                .where(
+                    UserRole.tenant_id == tenant.id,
+                    UserRole.user_id.in_(user_ids),
+                    UserRole.revoked_at.is_(None),
+                )
+            )
+            for uid, rcode, ou in (await self.db.execute(ur_stmt)).all():
+                roles_by_user.setdefault(uid, [])
+                if rcode not in roles_by_user[uid]:
+                    roles_by_user[uid].append(rcode)
+                if ou is not None and uid not in unit_by_user:
+                    unit_by_user[uid] = ou
+
+        result: list[dict[str, Any]] = []
+        for m, u in rows:
+            item = self._serialize_managed_user(u, member=m)
+            ou = unit_by_user.get(u.id)
+            item["role_codes"] = roles_by_user.get(u.id, [])
+            item["org_unit_id"] = str(ou.id) if ou else None
+            item["org_unit_code"] = ou.code if ou else None
+            item["org_unit_name"] = ou.name if ou else None
+            item["org_unit_type"] = ou.type if ou else None
+            result.append(item)
+        return result
+
+    async def create_managed_user(
+        self,
+        payload: ManagedUserCreateRequest,
+        *,
+        tenant: Tenant | None = None,
+    ) -> dict[str, Any]:
+        target_tenant = tenant
+        if target_tenant is None and payload.tenant_id is not None:
+            target_tenant = await self.repo.get_by_id(payload.tenant_id)
+            if target_tenant is None:
+                raise TenantNotFound("Tenant not found.")
+
+        existing = await self.repo.get_user_by_email(payload.email)
+        if existing is not None:
+            if target_tenant is None:
+                raise ConflictError("Email is already registered.")
+            user = existing
+        else:
+            if payload.username:
+                dup_uname = await self.repo.get_user_by_username(payload.username)
+                if dup_uname is not None:
+                    raise ConflictError("Username is already taken.")
+            now = datetime.now(UTC)
+            user = User(
+                email=payload.email.lower(),
+                username=payload.username.lower() if payload.username else None,
+                full_name=payload.full_name.strip(),
+                phone=payload.phone,
+                password_hash=hash_password(payload.password),
+                password_updated_at=now,
+                email_verified_at=now,
+                status="active",
+            )
+            self.db.add(user)
+            await self.db.flush()
+
+        member: TenantMember | None = None
+        if target_tenant is not None:
+            member = await self.repo.get_tenant_member(
+                target_tenant.id, user.id, include_deleted=True
+            )
+            if member is None:
+                member = TenantMember(
+                    tenant_id=target_tenant.id,
+                    user_id=user.id,
+                    member_type=payload.member_type,
+                    status="active",
+                )
+                self.db.add(member)
+                await self.db.flush()
+            else:
+                member.deleted_at = None
+                member.member_type = payload.member_type
+                member.status = "active"
+                await self.db.flush()
+
+            if payload.role_code:
+                role = (
+                    await self.db.execute(
+                        select(Role).where(
+                            Role.tenant_id == target_tenant.id,
+                            Role.code == payload.role_code.upper(),
+                            Role.deleted_at.is_(None),
+                        )
+                    )
+                ).scalar_one_or_none()
+                if role is not None:
+                    self.db.add(
+                        UserRole(
+                            tenant_id=target_tenant.id,
+                            user_id=user.id,
+                            role_id=role.id,
+                            org_unit_id=payload.org_unit_id,
+                            include_descendants=True,
+                            source="manual",
+                        )
+                    )
+
+        await self.db.commit()
+        await self.db.refresh(user)
+        return self._serialize_managed_user(user, member=member)
+
+    async def update_managed_user(
+        self,
+        user_id: uuid.UUID,
+        payload: ManagedUserUpdateRequest,
+        *,
+        tenant: Tenant | None = None,
+    ) -> dict[str, Any]:
+        user = await self.repo.get_user_by_id(user_id)
+        if user is None:
+            raise BadRequestError("User not found.")
+
+        member: TenantMember | None = None
+        if tenant is not None:
+            member = await self.repo.get_tenant_member(tenant.id, user.id)
+            if member is None:
+                raise PermissionDenied("User is not a member of the active tenant.")
+
+        updates = payload.model_dump(exclude_unset=True)
+        if "email" in updates and updates["email"]:
+            new_email = updates["email"].lower()
+            if new_email != user.email.lower():
+                dup = await self.repo.get_user_by_email(new_email)
+                if dup and dup.id != user.id:
+                    raise ConflictError("Email is already used by another account.")
+                user.email = new_email
+
+        if "username" in updates and updates["username"] is not None:
+            new_uname = updates["username"].lower()
+            if new_uname != (user.username or "").lower():
+                dup_u = await self.repo.get_user_by_username(new_uname)
+                if dup_u and dup_u.id != user.id:
+                    raise ConflictError("Username is already taken.")
+                user.username = new_uname
+
+        for field in ("full_name", "phone", "status"):
+            if field in updates and updates[field] is not None:
+                setattr(user, field, updates[field])
+
+        if member is not None and "member_type" in updates and updates["member_type"] is not None:
+            member.member_type = updates["member_type"]
+
+        await self.db.commit()
+        await self.db.refresh(user)
+        return self._serialize_managed_user(user, member=member)
+
+    async def reset_managed_user_password(
+        self,
+        user_id: uuid.UUID,
+        new_password: str,
+        *,
+        tenant: Tenant | None = None,
+    ) -> dict[str, Any]:
+        user = await self.repo.get_user_by_id(user_id)
+        if user is None:
+            raise BadRequestError("User not found.")
+        if tenant is not None:
+            member = await self.repo.get_tenant_member(tenant.id, user.id)
+            if member is None:
+                raise PermissionDenied("User is not a member of the active tenant.")
+        user.password_hash = hash_password(new_password)
+        user.password_updated_at = datetime.now(UTC)
+        await self.db.commit()
+        return {"id": str(user.id), "password_reset": True}
+
+    async def soft_delete_managed_user(
+        self,
+        user_id: uuid.UUID,
+        *,
+        tenant: Tenant | None = None,
+    ) -> dict[str, Any]:
+        user = await self.repo.get_user_by_id(user_id)
+        if user is None:
+            raise BadRequestError("User not found.")
+        now = datetime.now(UTC)
+        if tenant is not None:
+            member = await self.repo.get_tenant_member(tenant.id, user.id)
+            if member is None:
+                raise PermissionDenied("User is not a member of the active tenant.")
+            member.deleted_at = now
+            member.status = "suspended"
+            await self.db.commit()
+            return {"id": str(user.id), "deleted": True, "scope": "tenant_member"}
+
+        user.deleted_at = now
+        user.status = "suspended"
+        await self.db.commit()
+        return {"id": str(user.id), "deleted": True, "scope": "global_user"}

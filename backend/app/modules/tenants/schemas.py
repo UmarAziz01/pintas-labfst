@@ -58,6 +58,95 @@ class DepartmentCreateRequest(BaseModel):
     color_hex: str | None = Field(default="#3B82F6", pattern=r"^#[0-9A-Fa-f]{6}$")
 
 
+class PlatformTenantUpdateRequest(BaseModel):
+    """Payload for Platform Admin to update a tenant inline."""
+
+    code: str | None = Field(default=None, min_length=2, max_length=30, pattern=r"^[A-Za-z0-9_-]+$")
+    slug: str | None = Field(default=None, min_length=2, max_length=100, pattern=r"^[a-z0-9-]+$")
+    name: str | None = Field(default=None, min_length=2, max_length=150)
+    institution_type: Literal["university", "school", "company", "government"] | None = None
+    email: EmailStr | None = None
+    phone: str | None = Field(default=None, max_length=30)
+    address: str | None = None
+    is_active: bool | None = None
+
+
+class DepartmentUpdateRequest(BaseModel):
+    """Payload to update an org unit / department / laboratory inline."""
+
+    type: Literal["faculty", "study_program", "laboratory", "department", "other"] | None = None
+    code: str | None = Field(default=None, min_length=2, max_length=30)
+    name: str | None = Field(default=None, min_length=2, max_length=150)
+    color_hex: str | None = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
+    is_active: bool | None = None
+
+
+class BulkImportTenantsRequest(BaseModel):
+    """Bulk import payload for tenants."""
+
+    items: list[TenantCreateRequest] = Field(min_length=1, max_length=500)
+
+
+class BulkImportDepartmentItem(BaseModel):
+    """Single row for bulk importing an org unit / laboratory."""
+
+    tenant_id: uuid.UUID | None = None
+    tenant_slug: str | None = None
+    tenant_code: str | None = None
+    parent_code: str | None = None
+    type: Literal["faculty", "study_program", "laboratory", "department", "other"] = "laboratory"
+    code: str = Field(min_length=2, max_length=30)
+    name: str = Field(min_length=2, max_length=150)
+    color_hex: str | None = Field(default="#10B981", pattern=r"^#[0-9A-Fa-f]{6}$")
+
+
+class BulkImportDepartmentsRequest(BaseModel):
+    """Bulk import payload for org units / laboratories."""
+
+    items: list[BulkImportDepartmentItem] = Field(min_length=1, max_length=1000)
+
+
+class ManagedUserCreateRequest(BaseModel):
+    """Payload to create a user account (Platform or Tenant/Dept admin)."""
+
+    email: EmailStr
+    username: str | None = Field(default=None, min_length=3, max_length=100, pattern=r"^[a-zA-Z0-9._-]+$")
+    full_name: str = Field(min_length=2, max_length=150)
+    phone: str | None = Field(default=None, max_length=30)
+    password: str = Field(min_length=8, max_length=128)
+    member_type: Literal["internal", "external"] = "internal"
+    tenant_id: uuid.UUID | None = None
+    role_code: str | None = None
+    org_unit_id: uuid.UUID | None = None
+
+
+class ManagedUserUpdateRequest(BaseModel):
+    """Payload to update user profile/credentials (email, username, full_name, phone, status)."""
+
+    email: EmailStr | None = None
+    username: str | None = Field(default=None, min_length=3, max_length=100, pattern=r"^[a-zA-Z0-9._-]+$")
+    full_name: str | None = Field(default=None, min_length=2, max_length=150)
+    phone: str | None = Field(default=None, max_length=30)
+    status: Literal["active", "suspended", "inactive"] | None = None
+    member_type: Literal["internal", "external"] | None = None
+
+
+class ManagedUserResetPasswordRequest(BaseModel):
+    """Payload for admin-triggered password reset."""
+
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class PlatformUserAccessRequest(BaseModel):
+    """Payload for Platform Admin to grant user access to a tenant, org unit, and role."""
+
+    tenant_id: uuid.UUID
+    org_unit_id: uuid.UUID | None = None
+    role_code: str = Field(min_length=2, max_length=50)
+    member_type: Literal["internal", "external"] = "internal"
+    include_descendants: bool = True
+
+
 class TenantSSOUpsertRequest(BaseModel):
     """Payload to configure or update OIDC/SSO provider for a tenant."""
 
