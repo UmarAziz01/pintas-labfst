@@ -10,3 +10,4 @@ uv.lock
 node_modules/
 .vite/
 .husky/
+dist/

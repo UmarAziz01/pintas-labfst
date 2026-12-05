@@ -48,6 +48,17 @@ export const queryKeys = {
   portal: {
     apps: (tenantSlug = getActiveTenantSlug()) => ["portal", tenantSlug, "apps"] as const,
   },
+  storage: {
+    all: () => ["storage"] as const,
+    folders: () => ["storage", getActiveTenantSlug(), "folders"] as const,
+    objects: (filters?: unknown) =>
+      ["storage", getActiveTenantSlug(), "objects", filters ?? {}] as const,
+    assets: (filters?: unknown) =>
+      ["storage", getActiveTenantSlug(), "assets", filters ?? {}] as const,
+    shares: (objectId: string | null) => ["storage", "shares", objectId] as const,
+    shareTargets: () => ["storage", getActiveTenantSlug(), "shareTargets"] as const,
+    usage: () => ["storage", getActiveTenantSlug(), "usage"] as const,
+  },
   settings: {
     general: (tenantSlug = getActiveTenantSlug()) => ["settings", tenantSlug, "general"] as const,
     sso: (tenantSlug = getActiveTenantSlug()) => ["settings", tenantSlug, "sso"] as const,

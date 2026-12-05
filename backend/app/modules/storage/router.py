@@ -107,6 +107,7 @@ async def list_objects(
     folder_id: Annotated[uuid.UUID | None, Query()] = None,
     visibility: Annotated[str | None, Query()] = None,
     category: Annotated[str | None, Query()] = None,
+    asset_category: Annotated[str | None, Query()] = None,
     is_web_asset: Annotated[bool | None, Query()] = None,
     published_only: Annotated[bool, Query()] = False,
     unpublished_only: Annotated[bool, Query()] = False,
@@ -121,6 +122,7 @@ async def list_objects(
         visibility=visibility,
         is_web_asset=is_web_asset,
         category=category,
+        asset_category=asset_category,
         search=search,
         page=pagination.page,
         per_page=pagination.per_page,
@@ -311,7 +313,7 @@ async def list_web_assets(
     rows, total = await _service(db).list_objects(
         _require_tenant_id(tenant_ctx),
         is_web_asset=True,
-        category=asset_category,
+        asset_category=asset_category,
         search=search,
         page=pagination.page,
         per_page=pagination.per_page,
@@ -320,6 +322,17 @@ async def list_web_assets(
         page=pagination.page, per_page=pagination.per_page, total=total
     )
     return success_response(data=rows, message="Web assets retrieved.", meta=meta.model_dump())
+
+
+@router.get("/share-targets")
+async def list_share_targets(
+    _: Annotated[CurrentUser, Depends(require_permission("storage:share"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """List the users and roles that an access grant can target."""
+    targets = await _service(db).list_share_targets(_require_tenant_id(tenant_ctx))
+    return success_response(data=targets, message="Share targets retrieved.")
 
 
 @router.get("/usage")

@@ -36,6 +36,8 @@ export interface AuthTenant {
   code: string
   slug: string
   name: string
+  /** Link permanen logo tenant (aset web yang sudah dipublish). */
+  logo_url?: string | null
 }
 
 export interface WorkspaceDepartment {

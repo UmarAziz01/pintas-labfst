@@ -256,7 +256,8 @@ export default function Sidebar() {
                   className="h-7 w-7 shrink-0"
                 />
                 <span className="font-bold text-sm tracking-tight truncate">
-                  {tenant?.name ?? "Pintas Lab"}
+                  Pintas
+                  {/* {tenant?.name ?? "Pintas Lab"} */}
                 </span>
               </Link>
               <button
@@ -303,7 +304,15 @@ export default function Sidebar() {
               }
             >
               <div className="flex items-center gap-2 min-w-0">
-                <Building2 className="h-4 w-4 shrink-0 text-primary" />
+                {tenant?.logo_url ? (
+                  <img
+                    src={tenant.logo_url}
+                    alt={tenant.name}
+                    className="h-4 w-4 shrink-0 rounded-sm object-contain"
+                  />
+                ) : (
+                  <Building2 className="h-4 w-4 shrink-0 text-primary" />
+                )}
                 {!isCollapsed && (
                   <div className="flex flex-col text-left min-w-0 leading-tight">
                     <span className="text-xs font-semibold truncate">
@@ -349,7 +358,7 @@ export default function Sidebar() {
                     <DropdownMenuItem
                       onClick={() => {
                         setActiveWorkspace(
-                          { id: t.id, code: t.code, slug: t.slug, name: t.name },
+                          { id: t.id, code: t.code, slug: t.slug, name: t.name, logo_url: t.logo_url },
                           null,
                         )
                         queryClient.invalidateQueries()
@@ -366,7 +375,7 @@ export default function Sidebar() {
                         key={dept.id}
                         onClick={() => {
                           setActiveWorkspace(
-                            { id: t.id, code: t.code, slug: t.slug, name: t.name },
+                            { id: t.id, code: t.code, slug: t.slug, name: t.name, logo_url: t.logo_url },
                             dept,
                           )
                           queryClient.invalidateQueries()

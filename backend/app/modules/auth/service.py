@@ -132,6 +132,7 @@ class AuthService:
                     code=tenant.code,
                     slug=tenant.slug,
                     name=tenant.name,
+                    logo_url=tenant.logo_url,
                 )
                 if tenant
                 else None
@@ -586,6 +587,7 @@ class AuthService:
                     code=t.code,
                     slug=t.slug,
                     name=t.name,
+                    logo_url=t.logo_url,
                     member_type=mtype,
                     role_codes=role_codes,
                     permissions=perms,

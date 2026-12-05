@@ -31,9 +31,8 @@ import {
   type ReactNode,
 } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { api } from "@/api/client"
-import { BACKEND_CONFIG } from "@/api/config"
-import { qkDashboard } from "@/api/hooks"
+import { uploadClient } from "@/core/api/uploadClient"
+import { queryKeys } from "@/core/api/queryKeys"
 import { AxiosError } from "axios"
 
 // ── Tipe job upload ────────────────────────────────────────────────────
@@ -151,14 +150,16 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     const fd = new FormData()
     fd.append("file", file)
 
-    // Pakai axios `api` instance langsung agar interceptor auth tetap
+    // Pakai `uploadClient` (multipart) langsung agar interceptor auth tetap
     // jalan (cookies otomatis). Jangan lewat React Query — kita butuh
     // akses `onUploadProgress` dan kontrol lifecycle yang lebih longgar.
-    api
-      .post(BACKEND_CONFIG.paths.dokumen.upload, fd, {
-        headers: { "Content-Type": "multipart/form-data" },
+    uploadClient
+      .post("/storage/objects", fd, {
         // Backend RAM-First + OCR bisa makan waktu > 30 detik.
         timeout: 5 * 60_000,
+        // Toast global sudah menampilkan status upload, jadi interceptor
+        // axios tidak perlu push toast kedua.
+        headers: { "X-Silent-Feedback": "true" },
         onUploadProgress: (e) => {
           if (!e.total) return
           const pct = Math.min(99, Math.round((e.loaded / e.total) * 100))
@@ -233,21 +234,19 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   }, [state.jobs])
 
   // Pantau job yang baru selesai → invalidate query supaya list
-  // dokumen di halaman lain otomatis refresh (tanpa full reload).
+  // storage di halaman lain otomatis refresh (tanpa full reload).
   // Pakai `settledIds`Ref untuk mencegah invalidate berulang untuk
   // job yang sama.
   const settledRef = useRef<Set<string>>(new Set())
   useEffect(() => {
-    let shouldInvalidateList = false
-    let shouldInvalidateDashboard = false
+    let shouldInvalidate = false
     for (const j of state.jobs) {
       const settled = j.status === "done" || j.status === "failed"
       if (!settled) continue
       if (settledRef.current.has(j.id)) continue
       settledRef.current.add(j.id)
       if (j.status === "done") {
-        shouldInvalidateList = true
-        shouldInvalidateDashboard = true
+        shouldInvalidate = true
       }
     }
     // Bersihkan ref dari job yang sudah di-dismiss.
@@ -255,12 +254,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     for (const id of Array.from(settledRef.current) as string[]) {
       if (!liveIds.has(id)) settledRef.current.delete(id)
     }
-    if (shouldInvalidateList) {
-      qc.invalidateQueries({ queryKey: ["dokumen", "list"] })
-    }
-    if (shouldInvalidateDashboard) {
-      qc.invalidateQueries({ queryKey: qkDashboard.categories })
-      qc.invalidateQueries({ queryKey: qkDashboard.storage })
+    if (shouldInvalidate) {
+      qc.invalidateQueries({ queryKey: queryKeys.storage.all() })
     }
   }, [state.jobs, qc])
 

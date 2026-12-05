@@ -78,7 +78,9 @@ Buat seluruh model SQLAlchemy terlebih dahulu agar *autogenerate* Alembic dapat 
   - [x] `permissions`, `roles`, `role_permissions`, `user_roles`, `user_permission_overrides` — sudah ada (migrasi `4c8ba6d95df1`).
   - [ ] `role_assignment_rules`, `role_requests` — belum ada.
 - [ ] `backend/app/modules/approvals/models.py` — Tabel `approval_flows`, `approval_flow_steps`, `approval_requests`, `approval_tasks`, serta `approval_action_tokens` (untuk *one-click email approval* Dosen PJ).
-- [ ] `backend/app/modules/media/models.py` — Tabel `media`.
+- [x] `backend/app/modules/storage/models.py` — Tabel `storage_folders`, `storage_objects`, `storage_shares`, `storage_tenant_usage`.
+  - [x] Modul `media` yang pernah dirancang **tidak** diimplementasikan; digantikan modul `storage`.
+  - [x] Publish = *copy*: master privat tetap ada di bucket privat, publish menyalin byte ke bucket publik (`public_bucket`/`public_object_key`), unpublish menghapus salinannya tanpa kehilangan master.
 - [ ] `backend/app/modules/practicums/models.py` — Tabel `practicum_courses` & `practicum_modules` (master mata kuliah, file modul PDF tunggal, & `default_items` JSONB).
 - [ ] `backend/app/modules/letters/models.py` — Tabel `tenant_letterheads`, `document_number_formats`, `document_sequences`, `letter_types`, `letter_type_versions`, `letters`, `letter_attachments`, serta `research_outputs` (logbook/artikel/sertifikat syarat bebas lab) & `sample_submissions` (Form F-06).
 - [ ] `backend/app/modules/rooms/models.py` — Tabel `rooms`, `room_blocks`.
@@ -127,7 +129,8 @@ Kerjakan modul secara berurutan mengikuti rantai ketergantungan (*dependency cha
 
 ### 3.2 Mesin Persetujuan, Praktikum, Persuratan & Peminjaman (Core Fase 1)
 - [ ] `backend/app/modules/approvals/` (`models.py`, `schemas.py`, `repository.py`, `service.py`, `router.py`) — Mesin workflow generik (`approval_flows` $\rightarrow$ `approval_requests` $\rightarrow$ `approval_tasks`) serta penerbitan & validasi idempoten `approval_action_tokens` untuk klik Setujui/Tolak langsung dari email Dosen PJ.
-- [ ] `backend/app/modules/media/` & `backend/app/modules/notifications/` — Upload berkas ke MinIO dan helper *enqueue* notifikasi ke `notification_outbox` (termasuk formatter tautan pesan WhatsApp `wa.me` untuk penagihan tanggungan).
+- [x] `backend/app/modules/storage/` (`models.py`, `schemas.py`, `repository.py`, `policy.py`, `service.py`, `router.py`, `seed.py`) — Object Storage MinIO: visibilitas `private`/`restricted`/`public`, share per objek (user/role/link bertoken), publish/unpublish, aset web, & meter kuota.
+- [ ] `backend/app/modules/notifications/` — Helper *enqueue* notifikasi ke `notification_outbox` (termasuk formatter tautan pesan WhatsApp `wa.me` untuk penagihan tanggungan).
 - [ ] `backend/app/modules/practicums/` (`models.py`, `schemas.py`, `repository.py`, `service.py`, `router.py`) — CRUD mata kuliah & acara praktikum beserta lampiran modul PDF tunggal dan daftar alat standar (`default_items`).
 - [ ] `backend/app/modules/letters/` (`number_generator.py`, `pdf_renderer.py`, `schemas.py`, `repository.py`, `service.py`, `router.py`) — Parser nomor surat atomik (`SELECT ... FOR UPDATE`), versioning template, penerimaan sampel Form F-06 (`sample_submissions`), pengajuan luaran penelitian (`research_outputs`), validasi otomatis prasyarat **Surat Bebas Lab** (cek luaran terverifikasi & `liability_status == 'cleared'`), render PDF + QR, dan pencabutan surat.
 - [ ] `backend/app/modules/rooms/` & `backend/app/modules/inventory/` — CRUD ruang lab, jadwal blokir (`room_blocks`), katalog aset, unit ber-QR, dan kartu stok.
@@ -135,6 +138,7 @@ Kerjakan modul secara berurutan mengikuti rantai ketergantungan (*dependency cha
 - [ ] `backend/app/modules/portal/` — Endpoint launcher aplikasi eksternal terfilter per role.
 - [x] `backend/app/api/v1/router.py`, `public_router.py`, & `backend/app/main.py` — Fondasi router, `/health`, `/auth/*`, stub endpoint publik (`/public/calendar`, `/public/approvals/one-click`, `/public/letters/verify/{qr_token}`, `/public/bookings/checkin/{qr_token}`), CORS, dan *exception handler* global sudah dibuat.
   - [x] Router `iam` sudah ter-mount (`/api/v1/iam`).
+  - [x] Router `storage` sudah ter-mount (`/api/v1/storage`) + endpoint publik `/api/v1/public/storage/shares/{token}`.
   - [ ] Modul domain lain (`approvals`, `letters`, `rooms`, `inventory`, `bookings`, `practicums`, `portal`) masih dikomentari di `router.py` — akan dipasang setelah modulnya selesai.
 - [ ] `backend/app/workers/` (`outbox_worker.py`, `booking_scheduler.py`, `cleanup_worker.py`) — Worker latar belakang pengirim Email/WA/Telegram, **auto-reminder H-3 berakhirnya izin penelitian**, penanda `no_show`/`expired`, dan pembersih sesi.
 
@@ -198,6 +202,14 @@ Bangun halaman fitur mengikuti urutan alur pengguna dari login hingga transaksi 
 - [ ] `features/letters/` — `LettersListPage.tsx`, `LetterCreatePage.tsx`, `LetterAdminConfigPage.tsx` sudah ada di `features/letters/pages/LetterPages.tsx` tetapi **masih stub**. `LetterDetailPage.tsx`, `ResearchOutputModal.tsx`, `SampleReceiptForm.tsx` belum ada. Butuh modul `letters` di backend.
 - [ ] `features/rooms/` & `features/inventory/` — `RoomsCatalogPage.tsx` dan `InventoryCatalogPage.tsx` sudah ada di `features/operations/pages/OperationPages.tsx` tetapi **masih stub**. `RoomDetailSchedulePage.tsx` & `InventoryUnitsStockPage.tsx` belum ada.
 - [ ] `features/bookings/` — `BookingsListPage.tsx` sudah ada di `features/operations/pages/OperationPages.tsx` tetapi **masih stub**. `BookingCreatePage.tsx`, `BookingDetailPage.tsx`, `BookingWizardForm.tsx`, `HandoverReturnModal.tsx`, `ResourceRevisionModal.tsx` belum ada.
+- [x] `features/storage/` — Object Storage (menu **"Penyimpanan & Aset"**):
+  - [x] `api/useStorage.ts` — hook TanStack Query: folder, objek, aset web, share target, share, usage.
+  - [x] `pages/StorageBrowserPage.tsx` (`/storage`) — pohon folder + tabel objek + pencarian/filter visibilitas + meter kuota; aksi baris: unduh, salin link publik, bagikan, publish/unpublish, ubah nama, hapus.
+  - [x] `pages/StorageAssetsPage.tsx` (`/storage/assets`) — pustaka aset web (grid, filter kategori, publish per aset, salin link publik).
+  - [x] `components/StorageFolderTree.tsx`, `StorageUploadDialog.tsx`, `StorageShareDialog.tsx`, `StorageAssetPicker.tsx`.
+  - [x] `pages/StorageShareLinkPage.tsx` (`/s/:token`) — meneruskan tautan berbagi backend ke endpoint publik.
+  - [x] Integrasi: `navigation.ts` (grup sidebar + ⌘K), `router.tsx`, `UploadProvider` (drag-drop global → `POST /storage/objects`), `TenantProfilePage` (pilih logo dari Aset Web), `Sidebar` (render logo tenant).
+  - ⚠️ Verifikasi UI belum dilakukan manual di browser (lingkungan ini tidak punya browser headless) — alur API sudah diverifikasi via `curl`.
 - [ ] `features/portal/` & `features/settings/` —
   - [x] `TenantSsoConfigPage.tsx` (load/save OIDC per tenant) sudah berfungsi.
   - [ ] `PortalLauncherPage.tsx` (masih stub di `features/admin/pages/AdminPages.tsx`), `AuditLogsPage.tsx` (masih stub), `TenantGeneralSettingsPage.tsx` (duplikat stub; router memakai `pages/GeneralSettingsPage.tsx` yang berisi pengaturan *tampilan*, bukan pengaturan tenant), `SubscriptionUsagePage.tsx` — belum tersedia.
@@ -299,3 +311,7 @@ Tabel `tenant_subscriptions` terisi hanya 2 dari 4 tenant (`sinflab`, `labsifst`
 ### 10. 🟢 Object Storage (MinIO) — sudah disiapkan
 
 Dua bucket dengan dua mode akses berbeda sudah dibuat dan diverifikasi. Rincian lengkap di [storage-layout.md](storage-layout.md).
+
+Modul `storage` (`/api/v1/storage`) kini sudah mengimplementasikan sisi basis data & API-nya: `storage_folders`, `storage_objects`, `storage_shares`, `storage_tenant_usage`, visibilitas `private`/`restricted`/`public`, publish = copy ke bucket publik, serta share per objek (user/role/link bertoken). Menu **"Penyimpanan & Aset"** (`/storage` dan `/storage/assets`) sudah ada di frontend.
+
+Sisa yang belum dikerjakan: modul-modul lain yang mestinya menunjuk berkas (surat, lampiran, modul praktikum, logbook, foto inventaris) masih memakai kolom `*_media_id` yang belum di-*wire* ke `storage_objects`; kuota paket sudah diperiksa saat unggah (`max_storage_bytes` di `PLAN_DEFAULTS`); dan rekonsiliasi objek yatim di MinIO belum ada skripnya.

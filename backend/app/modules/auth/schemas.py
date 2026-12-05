@@ -66,6 +66,7 @@ class AuthTenantInfo(BaseModel):
     code: str
     slug: str
     name: str
+    logo_url: str | None = None
 
 
 class UserPreferences(BaseModel):
@@ -149,6 +150,7 @@ class WorkspaceTenantInfo(BaseModel):
     code: str
     slug: str
     name: str
+    logo_url: str | None = None
     member_type: str = "member"
     role_codes: list[str] = Field(default_factory=list)
     permissions: list[str] = Field(default_factory=list)

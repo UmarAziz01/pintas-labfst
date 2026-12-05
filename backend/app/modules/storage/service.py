@@ -154,6 +154,7 @@ class StorageService:
         visibility: str | None = None,
         is_web_asset: bool | None = None,
         category: str | None = None,
+        asset_category: str | None = None,
         search: str | None = None,
         page: int = 1,
         per_page: int = 20,
@@ -166,6 +167,7 @@ class StorageService:
             visibility=visibility,
             is_web_asset=is_web_asset,
             category=category,
+            asset_category=asset_category,
             search=search,
             limit=per_page,
             offset=(page - 1) * per_page,
@@ -480,6 +482,17 @@ class StorageService:
         obj.last_downloaded_at = now
         await self.db.flush()
         return obj
+
+    async def list_share_targets(self, tenant_id: uuid.UUID) -> dict[str, Any]:
+        """Return the users and roles a share grant can target.
+
+        The storage module owns this directory so that granting access only
+        needs `storage:share`, not the broader `member:read`.
+        """
+        return {
+            "users": await self.repo.list_shareable_users(tenant_id),
+            "roles": await self.repo.list_tenant_roles(tenant_id),
+        }
 
     # --------------------------------------------------------------- usage
 

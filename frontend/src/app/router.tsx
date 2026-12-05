@@ -95,6 +95,15 @@ const SubscriptionPage = lazy(
 const TenantProfilePage = lazy(
   () => import("@/features/settings/pages/TenantProfilePage"),
 )
+const StorageBrowserPage = lazy(
+  () => import("@/features/storage/pages/StorageBrowserPage"),
+)
+const StorageAssetsPage = lazy(
+  () => import("@/features/storage/pages/StorageAssetsPage"),
+)
+const StorageShareLinkPage = lazy(
+  () => import("@/features/storage/pages/StorageShareLinkPage"),
+)
 
 function RouteFallback() {
   return (
@@ -119,6 +128,7 @@ export function AppRouter() {
           <Route path="/public/approvals/one-click" element={<OneClickApprovalPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/s/:token" element={<StorageShareLinkPage />} />
 
           {/* Guest-only Auth routes (desain lama AuthLayoutRoute) */}
           <Route element={<GuestOnlyRoute />}>
@@ -142,6 +152,8 @@ export function AppRouter() {
               <Route path="/rooms" element={<RoomsCatalogPage />} />
               <Route path="/practicums" element={<PracticumCatalogPage />} />
               <Route path="/inventory" element={<InventoryCatalogPage />} />
+              <Route path="/storage" element={<StorageBrowserPage />} />
+              <Route path="/storage/assets" element={<StorageAssetsPage />} />
               <Route path="/org-units" element={<OrgUnitsPage />} />
               <Route path="/users" element={<UsersAccountsPage />} />
               <Route path="/iam/roles" element={<RolesPermissionsPage />} />

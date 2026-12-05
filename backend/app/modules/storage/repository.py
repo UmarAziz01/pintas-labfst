@@ -7,6 +7,7 @@ policy is a second line of defence rather than the only one.
 
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +19,7 @@ from app.modules.storage.models import (
     StorageShare,
     StorageTenantUsage,
 )
-from app.modules.users.models import User
+from app.modules.users.models import TenantMember, User
 
 
 class StorageRepository:
@@ -80,6 +81,7 @@ class StorageRepository:
         visibility: str | None = None,
         is_web_asset: bool | None = None,
         category: str | None = None,
+        asset_category: str | None = None,
         search: str | None = None,
         limit: int = 50,
         offset: int = 0,
@@ -100,6 +102,8 @@ class StorageRepository:
             filters.append(StorageObject.is_web_asset.is_(is_web_asset))
         if category:
             filters.append(StorageObject.category == category)
+        if asset_category:
+            filters.append(StorageObject.asset_category == asset_category)
         if search:
             pattern = f"%{search.lower()}%"
             filters.append(
@@ -184,6 +188,53 @@ class StorageRepository:
         return list((await self.db.execute(stmt)).all())
 
     # --------------------------------------------------------------- usage
+
+    async def list_shareable_users(self, tenant_id: uuid.UUID) -> list[dict[str, Any]]:
+        """List tenant members that a share grant can target."""
+        stmt = (
+            select(User.id, User.full_name, User.email, User.status, Role.code)
+            .join(TenantMember, TenantMember.user_id == User.id)
+            .outerjoin(
+                UserRole,
+                (UserRole.user_id == User.id)
+                & (UserRole.tenant_id == tenant_id)
+                & (UserRole.revoked_at.is_(None)),
+            )
+            .outerjoin(Role, Role.id == UserRole.role_id)
+            .where(
+                TenantMember.tenant_id == tenant_id,
+                TenantMember.deleted_at.is_(None),
+                User.deleted_at.is_(None),
+            )
+            .order_by(User.full_name)
+        )
+        grouped: dict[uuid.UUID, dict[str, Any]] = {}
+        for user_id, full_name, email, status, role_code in (await self.db.execute(stmt)).all():
+            entry = grouped.setdefault(
+                user_id,
+                {
+                    "id": str(user_id),
+                    "full_name": full_name,
+                    "email": email,
+                    "status": status,
+                    "role_codes": [],
+                },
+            )
+            if role_code and role_code not in entry["role_codes"]:
+                entry["role_codes"].append(role_code)
+        return list(grouped.values())
+
+    async def list_tenant_roles(self, tenant_id: uuid.UUID) -> list[dict[str, Any]]:
+        """List the tenant's roles that a share grant can target."""
+        stmt = (
+            select(Role.id, Role.code, Role.name)
+            .where(Role.tenant_id == tenant_id, Role.deleted_at.is_(None))
+            .order_by(Role.code)
+        )
+        return [
+            {"id": str(role_id), "code": code, "name": name}
+            for role_id, code, name in (await self.db.execute(stmt)).all()
+        ]
 
     async def get_usage(self, tenant_id: uuid.UUID) -> StorageTenantUsage | None:
         stmt = select(StorageTenantUsage).where(StorageTenantUsage.tenant_id == tenant_id)

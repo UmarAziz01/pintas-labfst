@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Building2, Save } from "lucide-react"
+import { Building2, ImageIcon, Save, X } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/PageHeader"
 import { normalizeApiError } from "@/core/api/errorHandler"
 import { apiClient } from "@/core/api/client"
 import { usePintasAuthStore } from "@/core/auth/authStore"
+import { StorageAssetPicker } from "@/features/storage/components/StorageAssetPicker"
 import { useDocumentTitle } from "@/hooks/useDocumentTitle"
 
 interface TenantProfile {
@@ -86,8 +87,10 @@ function TenantProfileForm({ profile }: { profile: TenantProfile }) {
     phone: profile.phone ?? "",
     address: profile.address ?? "",
     custom_domain: profile.custom_domain ?? "",
+    logo_url: profile.logo_url ?? "",
   })
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null)
+  const [assetPickerOpen, setAssetPickerOpen] = useState(false)
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -98,6 +101,7 @@ function TenantProfileForm({ profile }: { profile: TenantProfile }) {
         phone: form.phone.trim() || null,
         address: form.address.trim() || null,
         custom_domain: form.custom_domain.trim() || null,
+        logo_url: form.logo_url.trim() || null,
       }
       const resp = await apiClient.patch<{ data: TenantProfile }>("/tenant/settings", payload)
       return resp.data.data
@@ -208,6 +212,52 @@ function TenantProfileForm({ profile }: { profile: TenantProfile }) {
             />
           </div>
 
+          <div className="space-y-1.5">
+            <Label>Logo Tenant</Label>
+            <div className="flex items-center gap-3">
+              {form.logo_url ? (
+                <img
+                  src={form.logo_url}
+                  alt="Logo tenant"
+                  className="h-12 w-12 shrink-0 rounded-md border border-border object-contain"
+                />
+              ) : (
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-dashed border-border text-muted-foreground">
+                  <ImageIcon className="h-5 w-5" />
+                </div>
+              )}
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setAssetPickerOpen(true)}
+                >
+                  Pilih dari Aset Web
+                </Button>
+                {form.logo_url && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setForm((f) => ({ ...f, logo_url: "" }))}
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                )}
+              </div>
+            </div>
+            <Input
+              value={form.logo_url}
+              onChange={(e) => setForm((f) => ({ ...f, logo_url: e.target.value }))}
+              placeholder="https://… (link publik aset web)"
+            />
+            <p className="text-xs text-muted-foreground">
+              Pakai link permanen aset yang sudah dipublish agar logo bisa dimuat
+              tanpa login.
+            </p>
+          </div>
+
           {feedback && (
             <div
               className={`rounded-md border px-3 py-2 text-xs ${
@@ -226,6 +276,16 @@ function TenantProfileForm({ profile }: { profile: TenantProfile }) {
           </Button>
         </form>
       </CardContent>
+
+      <StorageAssetPicker
+        open={assetPickerOpen}
+        onOpenChange={setAssetPickerOpen}
+        onSelect={(asset) => {
+          if (asset.url) {
+            setForm((f) => ({ ...f, logo_url: asset.url as string }))
+          }
+        }}
+      />
     </Card>
   )
 }

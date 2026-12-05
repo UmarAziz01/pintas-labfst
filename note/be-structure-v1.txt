@@ -116,12 +116,14 @@ backend/
 │   │   │   ├── service.py                        # Logika CRUD launcher & filter visibilitas per role
 │   │   │   └── router.py                         # Endpoint /portal/applications
 │   │   │
-│   │   ├── media/                                # Manajemen Berkas & Object Storage (MinIO)
-│   │   │   ├── models.py                         # Tabel: media
-│   │   │   ├── schemas.py                        # DTO metadata file & presigned download URL
-│   │   │   ├── repository.py                     # Query metadata file terisolasi tenant
-│   │   │   ├── service.py                        # Validasi MIME/ukuran, hitung SHA-256, upload ke MinIO, & generate URL sementara
-│   │   │   └── router.py                         # Endpoint /media/upload & /media/{id}/url
+│   │   ├── storage/                              # Object Storage (MinIO) — visibility private/restricted/public & berbagi per-objek
+│   │   │   ├── models.py                         # Tabel: storage_folders, storage_objects, storage_shares, storage_tenant_usage
+│   │   │   ├── schemas.py                        # DTO objek, folder, berbagi, aset web, & usage
+│   │   │   ├── repository.py                     # Query metadata berkas, folder, share, &usage terisolasi tenant
+│   │   │   ├── policy.py                         # Resolusi hak akses per objek (uploader, storage:manage, penerima share)
+│   │   │   ├── service.py                        # Upload, publish/unpublish (copy ke bucket publik), presigned URL, & pembuatan share
+│   │   │   ├── router.py                         # Endpoint /storage/folders, /storage/objects, /storage/assets, /storage/shares, /storage/usage
+│   │   │   └── seed.py                           # Seed folder sistem per tenant (branding, letters, web-assets, dll)
 │   │   │
 │   │   ├── notifications/                        # Notifikasi In-App & Transactional Outbox
 │   │   │   ├── models.py                         # Tabel: notifications, notification_outbox

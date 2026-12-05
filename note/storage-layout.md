@@ -168,3 +168,101 @@ Method yang tersedia di `StorageClient`:
 | `GET` listing bucket publik tanpa autentikasi | `403` ✅ (tidak bisa dienumerasi) |
 | Bucket `pintas-storage-labfst` & `pintas-media-public` | Sudah dibuat ✅ |
 | Folder statis + 4 tenant (`sinflab`, `labsifst`, `uinsa`, `fst-uinsa`) | Sudah dibuat ✅ |
+
+---
+
+## 7. Modul Object Storage (`app/modules/storage`)
+
+Modul `storage` (prefix HTTP `/storage`) mengimplementasikan seluruh kebutuhan di atas
+di atas dua bucket tersebut. Data meta disimpan di PostgreSQL, byte-nya tetap di MinIO.
+
+### 7.1 Tabel
+
+| Tabel | Isi |
+|---|---|
+| `storage_folders` | Pohon folder tenant (root + sub-folder). `prefix` = prefix MinIO. `is_web_asset` menandai folder aset web. |
+| `storage_objects` | Metadata berkas: `object_key` (master privat), `public_object_key` (salinan publik), `visibility`, `is_web_asset`, `asset_category`, `sha256`, `size_bytes`. |
+| `storage_shares` | ACL per objek: `share_type` (`user`/`role`/`link`), `user_id`/`role_id`/`token`, `can_download`, `expires_at`, `max_downloads`, `download_count`, `revoked_at`. |
+| `storage_tenant_usage` | Akumulator byte & jumlah objek per tenant (dipakai untuk kuota). |
+
+### 7.2 Visibilitas
+
+| `visibility` | Letak byte | Cara akses | Siapa boleh |
+|---|---|---|---|
+| `private` | Bucket privat | Presigned URL setelah pemeriksaan hak akses | Pengunggah, pemegang `storage:manage`, penerima share |
+| `restricted` | Bucket privat (lokasi sama) | Presigned URL setelah pemeriksaan hak akses | Hanya penerima share yang masih hidup |
+| `public` | **Salinan** di bucket publik | Link permanen (`public_url`) | Siapa saja, tanpa login |
+
+**Publish = copy.** Master privat selalu ada di bucket privat. `publish` menyalin byte
+ke bucket publik (`web-assets/tenants/<slug>/<kategori>/…` untuk aset web,
+`docs/tenants/<slug>/<kategori>/…` untuk berkas biasa) lalu mencatat
+`public_bucket`/`public_object_key`. `unpublish` menghapus salinan publik dan
+mengembalikan visibilitas ke `restricted`/`private` — master privat tidak pernah hilang.
+
+### 7.3 Endpoint
+
+Semua endpoint `/storage/*` memerlukan login + tenant context + permission.
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/storage/folders` | `storage:browse` |
+| POST | `/storage/folders` | `storage:manage` |
+| PATCH | `/storage/folders/{id}` | `storage:manage` |
+| GET | `/storage/objects` | `storage:browse` |
+| GET | `/storage/objects/{id}` | `storage:browse` |
+| POST | `/storage/objects` | `storage:upload` (multipart) |
+| PATCH | `/storage/objects/{id}` | `storage:manage` |
+| DELETE | `/storage/objects/{id}` | `storage:delete` |
+| POST | `/storage/objects/{id}/download-url` | `storage:download` |
+| POST | `/storage/objects/{id}/publish` | `storage:publish` |
+| POST | `/storage/objects/{id}/unpublish` | `storage:publish` |
+| GET | `/storage/objects/{id}/shares` | `storage:share` |
+| POST | `/storage/objects/{id}/shares` | `storage:share` |
+| DELETE | `/storage/shares/{id}` | `storage:share` |
+| GET | `/storage/assets` | `storage:browse` (aset web) |
+| GET | `/storage/share-targets` | `storage:share` (direktori user & role tenant) |
+| GET | `/storage/usage` | `storage:browse` (kuota) |
+
+Endpoint publik (tanpa login):
+
+| Method | Path | Keterangan |
+|---|---|---|
+| GET | `/api/v1/public/storage/shares/{token}` | Validasi share bertipe `link` → `302` ke presigned GET berumur pendek (`STORAGE_SHARE_LINK_EXPIRE_SECONDS`, default 300 detik). Token tak dikenal → `404`. |
+
+Tautan berbagi yang dibuat backend berbentuk `{FRONTEND_BASE_URL}/s/{token}` dan
+dilayani route frontend `/s/:token` yang meneruskan ke endpoint publik di atas.
+
+### 7.4 Permission
+
+Katalog: `storage:browse`, `storage:upload`, `storage:download`, `storage:manage`,
+`storage:share`, `storage:publish`, `storage:delete`.
+
+> ⚠️ Kode permission storage **sengaja tidak** berakhiran `:read`/`:create`.
+> `TenantService.seed_default_roles` menyuntikkan `conditions={"own_only": True}`
+> pada kode berakhiran `:read`/`:create` untuk role MAHASISWA/DOSEN, dan
+> `require_permission` tidak pernah mengisi `resource_attributes` — grant seperti itu
+> jadi mati. `storage:browse`/`storage:download`/dst. aman dipakai.
+
+### 7.5 Menu frontend
+
+Grup sidebar **"Penyimpanan & Aset"** (`frontend/src/core/auth/navigation.ts`):
+
+| Menu | Rute | Permission |
+|---|---|---|
+| Object Storage | `/storage` | `storage:browse` |
+| Aset Web | `/storage/assets` | `storage:browse` |
+
+Backend: `backend/app/modules/storage/` (models, schemas, repository, policy, service,
+router, seed). Frontend: `frontend/src/features/storage/` (api hooks, components,
+pages).
+
+Integrasi:
+
+* `UploadProvider` (drag-drop global) kini mengunggah ke `POST /storage/objects`.
+* `TenantProfilePage` punya field **Logo Tenant** dengan pemilih dari Aset Web
+  (`StorageAssetPicker`); `logo_url` tenant kini ikut dikembalikan oleh
+  `GET /auth/workspaces` dan `GET /auth/login` sehingga Sidebar bisa merender logo.
+* `frontend/src/core/api/uploadClient.ts` — instance axios khusus multipart.
+  Jangan pakai `apiClient` untuk upload: `apiClient` memaksa
+  `Content-Type: application/json`, dan axios 1.x akan mengubah `FormData` menjadi
+  JSON sehingga file tidak pernah terkirim.

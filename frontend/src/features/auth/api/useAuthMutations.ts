@@ -193,7 +193,7 @@ export function useJoinTenant() {
       if (data.tenants.length > 0) {
         const last = data.tenants[data.tenants.length - 1]
         setActiveWorkspace(
-          { id: last.id, code: last.code, slug: last.slug, name: last.name },
+          { id: last.id, code: last.code, slug: last.slug, name: last.name, logo_url: last.logo_url },
           last.departments[0] ?? null,
         )
       }
