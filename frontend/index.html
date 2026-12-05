@@ -29,14 +29,14 @@
             amber: "#f59e0b",
             rose: "#e11d48",
           };
-          var DEFAULT_ACCENT = "#66667A";
+          var DEFAULT_ACCENT = "#2563eb";
           var DARK_BG = "#09090b";
           var LIGHT_BG = "#ffffff";
 
-          // === 1. Dark / Light Mode ===
+          // === 1. Dark / Light Mode (default: light) ===
           var stored = localStorage.getItem(THEME_KEY);
           var systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-          var isDark = stored === "dark" || (!stored && systemDark) || (stored === "system" && systemDark);
+          var isDark = stored === "dark" || (stored === "system" && systemDark);
 
           var root = document.documentElement;
           if (isDark) {

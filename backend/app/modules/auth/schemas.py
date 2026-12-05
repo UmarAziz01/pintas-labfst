@@ -68,9 +68,9 @@ class UserPreferences(BaseModel):
     """Per-user UI & localization preferences persisted across sessions."""
 
     language: Literal["id", "en"] = "id"
-    theme: Literal["system", "light", "dark"] = "system"
-    theme_preset: str = Field(default="zinc", max_length=50)
-    theme_color: str = Field(default="#66667A", pattern=r"^#[0-9a-fA-F]{6}$")
+    theme: Literal["system", "light", "dark"] = "light"
+    theme_preset: str = Field(default="blue", max_length=50)
+    theme_color: str = Field(default="#2563eb", pattern=r"^#[0-9a-fA-F]{6}$")
     sidebar_collapsed: bool = False
 
 

@@ -32,8 +32,8 @@ export const PRESETS: ColorPreset[] = [
 
 const PRESET_KEY = "onegate-theme-preset"
 const CUSTOM_KEY = "onegate-custom-primary"
-const DEFAULT_PRESET = "zinc"
-const DEFAULT_HEX = "#66667A"
+const DEFAULT_PRESET = "blue"
+const DEFAULT_HEX = "#2563eb"
 
 function readStored(): { preset: string; customHex: string } {
   if (typeof window === "undefined") {

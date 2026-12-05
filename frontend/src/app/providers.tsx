@@ -64,7 +64,7 @@ function PreferencesSyncEffect() {
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider defaultTheme="system" storageKey="onegate-ui-theme">
+      <ThemeProvider defaultTheme="light" storageKey="onegate-ui-theme">
         <LanguageProvider>
           <NotificationProvider>
             <UploadProvider>

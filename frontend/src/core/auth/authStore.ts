@@ -11,9 +11,9 @@ export interface UserPreferences {
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   language: "id",
-  theme: "system",
-  theme_preset: "zinc",
-  theme_color: "#66667A",
+  theme: "light",
+  theme_preset: "blue",
+  theme_color: "#2563eb",
   sidebar_collapsed: false,
 }
 
