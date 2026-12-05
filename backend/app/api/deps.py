@@ -1,3 +1,4 @@
+import time
 import uuid
 from collections.abc import AsyncGenerator, Callable, Coroutine
 from dataclasses import dataclass, field
@@ -9,6 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exceptions import PermissionDenied, TenantNotFound, UnauthorizedError
 from app.common.pagination import PaginationParams
+from app.core.auth_cookies import read_auth_cookie
+from app.core.config import settings
 from app.core.database import get_db_session
 from app.core.policy_engine import PermissionGrant, PolicyContext, PolicyEngine
 from app.core.security import decode_token
@@ -35,6 +38,34 @@ class CurrentUser:
     grants: list[PermissionGrant] = field(default_factory=list)
 
 
+_TENANT_SLUG_CACHE_TTL_SECONDS = 60.0
+_tenant_slug_cache: dict[str, tuple[float, uuid.UUID | None]] = {}
+
+
+async def _lookup_tenant_id_by_slug(slug: str) -> uuid.UUID | None:
+    """Resolve a tenant slug to its id so slug-only requests get a full context."""
+    from sqlalchemy import func, select
+
+    from app.core.database import async_session_maker
+    from app.modules.tenants.models import Tenant
+
+    key = slug.strip().lower()
+    now = time.monotonic()
+    cached = _tenant_slug_cache.get(key)
+    if cached and now - cached[0] < _TENANT_SLUG_CACHE_TTL_SECONDS:
+        return cached[1]
+
+    stmt = select(Tenant.id).where(
+        func.lower(Tenant.slug) == key,
+        Tenant.deleted_at.is_(None),
+    )
+    async with async_session_maker() as session:
+        tenant_id = (await session.execute(stmt)).scalar_one_or_none()
+
+    _tenant_slug_cache[key] = (now, tenant_id)
+    return tenant_id
+
+
 async def resolve_optional_tenant(request: Request) -> TenantContext:
     """Resolve optional tenant hints set by RequestContextMiddleware."""
     raw_tid = getattr(request.state, "tenant_id_hint", None)
@@ -45,6 +76,8 @@ async def resolve_optional_tenant(request: Request) -> TenantContext:
             parsed_tid = uuid.UUID(raw_tid)
         except ValueError as exc:
             raise TenantNotFound("Invalid X-Tenant-ID UUID format.") from exc
+    elif slug:
+        parsed_tid = await _lookup_tenant_id_by_slug(slug)
     return TenantContext(tenant_id=parsed_tid, tenant_slug=slug)
 
 
@@ -68,13 +101,17 @@ async def get_db(
 
 
 async def get_current_user(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
 ) -> CurrentUser:
-    """Validate Bearer JWT access token and return the CurrentUser principal."""
-    if credentials is None or not credentials.credentials:
+    """Validate the access token from the Bearer header or the auth cookie."""
+    token = credentials.credentials if credentials else None
+    if not token:
+        token = read_auth_cookie(request, settings.AUTH_COOKIE_NAME_ACCESS)
+    if not token:
         raise UnauthorizedError("Missing Bearer authentication token.")
 
-    payload = decode_token(credentials.credentials, expected_type="access")
+    payload = decode_token(token, expected_type="access")
     subject = payload.get("sub")
     if not subject:
         raise UnauthorizedError("Token subject is missing.")

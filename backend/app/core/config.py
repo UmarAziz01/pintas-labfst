@@ -58,6 +58,17 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     ENCRYPTION_FERNET_KEY: str = "change_me_32_byte_url_safe_base64_fernet_key="
 
+    # ---- Auth Cookies (HttpOnly, issued by backend) ----
+    # Access/refresh token disimpan sebagai HttpOnly cookie sehingga tidak
+    # bisa dibaca JavaScript (mitigasi XSS) dan tidak pernah masuk localStorage.
+    AUTH_COOKIE_NAME_ACCESS: str = "pintas_at"
+    AUTH_COOKIE_NAME_REFRESH: str = "pintas_rt"
+    AUTH_COOKIE_PATH: str = "/"
+    AUTH_COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
+    AUTH_COOKIE_SECURE: bool = False
+    AUTH_COOKIE_DOMAIN: str = ""
+    AUTH_COOKIE_REFRESH_MAX_AGE: int = 7 * 24 * 60 * 60
+
     # ---- Default Platform OIDC / SSO ----
     OIDC_PROVIDER_NAME: str = "keycloak"
     OIDC_ISSUER_URL: str = "https://sso.sinflab.my.id/realms/SINF-UINSA"

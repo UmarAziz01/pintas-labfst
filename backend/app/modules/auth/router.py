@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -11,7 +11,14 @@ from app.api.deps import (
     get_db,
     resolve_optional_tenant,
 )
+from app.common.exceptions import UnauthorizedError
 from app.common.responses import success_response
+from app.core.auth_cookies import (
+    clear_auth_cookies,
+    read_auth_cookie,
+    set_auth_cookies,
+)
+from app.core.config import settings
 from app.modules.auth.schemas import (
     JoinTenantRequest,
     LoginRequest,
@@ -31,10 +38,21 @@ def _client_meta(request: Request) -> tuple[str | None, str | None]:
     return ip, ua
 
 
+def _issue_cookies(response: Response, tokens) -> None:
+    """Store the token pair in HttpOnly cookies so the client never handles it."""
+    set_auth_cookies(
+        response,
+        tokens.access_token,
+        tokens.refresh_token,
+        tokens.expires_in,
+    )
+
+
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 async def register(
     payload: RegisterRequest,
     request: Request,
+    response: Response,
     db: Annotated[AsyncSession, Depends(get_db)],
     tenant: Annotated[TenantContext, Depends(resolve_optional_tenant)],
 ) -> dict:
@@ -48,6 +66,7 @@ async def register(
         ip_address=ip,
         user_agent=ua,
     )
+    _issue_cookies(response, tokens)
     return success_response(
         data=tokens.model_dump(mode="json"),
         message="Registration successful.",
@@ -58,6 +77,7 @@ async def register(
 async def login(
     payload: LoginRequest,
     request: Request,
+    response: Response,
     db: Annotated[AsyncSession, Depends(get_db)],
     tenant: Annotated[TenantContext, Depends(resolve_optional_tenant)],
 ) -> dict:
@@ -71,6 +91,7 @@ async def login(
         ip_address=ip,
         user_agent=ua,
     )
+    _issue_cookies(response, tokens)
     return success_response(
         data=tokens.model_dump(mode="json"),
         message="Login successful.",
@@ -81,12 +102,24 @@ async def login(
 async def refresh_token(
     payload: RefreshRequest,
     request: Request,
+    response: Response,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> dict:
     """Rotate refresh token and issue a new access/refresh token pair."""
     ip, ua = _client_meta(request)
+    refresh_token = payload.refresh_token or read_auth_cookie(
+        request, settings.AUTH_COOKIE_NAME_REFRESH
+    )
+    if not refresh_token:
+        raise UnauthorizedError("Missing refresh token.")
+
     service = AuthService(db)
-    tokens = await service.refresh(payload, ip_address=ip, user_agent=ua)
+    tokens = await service.refresh(
+        RefreshRequest(refresh_token=refresh_token),
+        ip_address=ip,
+        user_agent=ua,
+    )
+    _issue_cookies(response, tokens)
     return success_response(
         data=tokens.model_dump(mode="json"),
         message="Token refreshed.",
@@ -96,12 +129,21 @@ async def refresh_token(
 @router.post("/logout")
 async def logout(
     payload: LogoutRequest,
+    request: Request,
+    response: Response,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> dict:
     """Revoke current refresh session or all active sessions for the user."""
+    refresh_token = payload.refresh_token or read_auth_cookie(
+        request, settings.AUTH_COOKIE_NAME_REFRESH
+    )
     service = AuthService(db)
-    await service.logout(uuid.UUID(current_user.user_id), payload)
+    await service.logout(
+        uuid.UUID(current_user.user_id),
+        LogoutRequest(refresh_token=refresh_token, all_sessions=payload.all_sessions),
+    )
+    clear_auth_cookies(response)
     return success_response(data=None, message="Logged out successfully.")
 
 
@@ -126,6 +168,7 @@ async def sso_login(
 @router.get("/sso/callback")
 async def sso_callback(
     request: Request,
+    response: Response,
     db: Annotated[AsyncSession, Depends(get_db)],
     code: str = Query(...),
     state: str = Query(...),
@@ -139,6 +182,7 @@ async def sso_callback(
         ip_address=ip,
         user_agent=ua,
     )
+    _issue_cookies(response, tokens)
     return success_response(
         data=tokens.model_dump(mode="json"),
         message="SSO login successful.",

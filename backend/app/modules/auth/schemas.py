@@ -43,9 +43,13 @@ class LoginRequest(BaseModel):
 
 
 class RefreshRequest(BaseModel):
-    """Payload for rotating a refresh token."""
+    """Payload for rotating a refresh token.
 
-    refresh_token: str = Field(min_length=10)
+    The token may be omitted when the client relies on the HttpOnly refresh
+    cookie issued by the backend at login.
+    """
+
+    refresh_token: str | None = Field(default=None, min_length=10)
 
 
 class LogoutRequest(BaseModel):
