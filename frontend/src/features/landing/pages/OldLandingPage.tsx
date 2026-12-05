@@ -4,7 +4,6 @@ import {
   ArrowRight,
   Building2,
   Calendar,
-  ChevronDown,
   ClipboardCheck,
   FlaskConical,
   LogIn,
@@ -16,6 +15,7 @@ import {
   Sparkles,
   UserPlus,
 } from "lucide-react"
+import { HeaderMenuDropdown } from "@/features/landing/components/HeaderMenuDropdown"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { usePintasAuthStore } from "@/core/auth/authStore"
@@ -68,22 +68,108 @@ export default function OldLandingPage() {
 
           {/* 6 Menu Utama sesuai home-pintas-old.mhtml */}
           <nav className="hidden lg:flex items-center gap-5 text-xs font-medium">
-            <a href="#tentang" className="hover:text-primary transition-colors">
+            <a href="#tentang" className="py-2 hover:text-primary transition-colors">
               Tentang Kami
             </a>
-            <a href="#fasilitas" className="hover:text-primary transition-colors inline-flex items-center gap-1">
-              Fasilitas <ChevronDown className="h-3 w-3 opacity-60" />
-            </a>
-            <a href="#layanan" className="hover:text-primary transition-colors inline-flex items-center gap-1">
-              Layanan <ChevronDown className="h-3 w-3 opacity-60" />
-            </a>
-            <a href="#sop" className="hover:text-primary transition-colors inline-flex items-center gap-1">
-              SOP <ChevronDown className="h-3 w-3 opacity-60" />
-            </a>
-            <a href="#informasi" className="hover:text-primary transition-colors inline-flex items-center gap-1">
-              Informasi <ChevronDown className="h-3 w-3 opacity-60" />
-            </a>
-            <a href="#kontak" className="hover:text-primary transition-colors">
+
+            <HeaderMenuDropdown label="Fasilitas">
+              <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                8 Laboratorium FST
+              </div>
+              {LAB_FACILITIES.map((lab) => (
+                <a
+                  key={lab.code}
+                  href="#fasilitas"
+                  className="block rounded-lg px-2.5 py-1.5 text-xs hover:bg-accent transition-colors"
+                >
+                  {lab.name}
+                </a>
+              ))}
+            </HeaderMenuDropdown>
+
+            <HeaderMenuDropdown label="Layanan">
+              <div className="grid grid-cols-2 gap-2 w-[480px] p-1">
+                <div>
+                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-primary">
+                    Layanan Internal (6)
+                  </div>
+                  {INTERNAL_SERVICES.map((s) => (
+                    <a
+                      key={s.title}
+                      href="#layanan"
+                      onClick={() => setServiceTab("internal")}
+                      className="block rounded-lg px-2 py-1.5 text-xs hover:bg-accent transition-colors"
+                    >
+                      {s.title}
+                    </a>
+                  ))}
+                </div>
+                <div>
+                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-primary">
+                    Layanan Eksternal (4)
+                  </div>
+                  {EXTERNAL_SERVICES.map((s) => (
+                    <a
+                      key={s.title}
+                      href="#layanan"
+                      onClick={() => setServiceTab("external")}
+                      className="block rounded-lg px-2 py-1.5 text-xs hover:bg-accent transition-colors"
+                    >
+                      {s.title}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            </HeaderMenuDropdown>
+
+            <HeaderMenuDropdown label="SOP">
+              <div className="grid grid-cols-2 gap-2 w-[480px] p-1">
+                <div>
+                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-primary">
+                    SOP Layanan Internal (6)
+                  </div>
+                  {INTERNAL_SERVICES.map((s) => (
+                    <a
+                      key={s.title}
+                      href="#sop"
+                      onClick={() => setSopTab("internal")}
+                      className="block rounded-lg px-2 py-1.5 text-xs hover:bg-accent transition-colors"
+                    >
+                      {s.title}
+                    </a>
+                  ))}
+                </div>
+                <div>
+                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-primary">
+                    SOP Layanan Eksternal (4)
+                  </div>
+                  {EXTERNAL_SERVICES.map((s) => (
+                    <a
+                      key={s.title}
+                      href="#sop"
+                      onClick={() => setSopTab("external")}
+                      className="block rounded-lg px-2 py-1.5 text-xs hover:bg-accent transition-colors"
+                    >
+                      {s.title}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            </HeaderMenuDropdown>
+
+            <HeaderMenuDropdown label="Informasi">
+              {INFO_ITEMS.map((info) => (
+                <a
+                  key={info.category}
+                  href="#informasi"
+                  className="block rounded-lg px-2.5 py-1.5 text-xs hover:bg-accent transition-colors"
+                >
+                  {info.category}
+                </a>
+              ))}
+            </HeaderMenuDropdown>
+
+            <a href="#kontak" className="py-2 hover:text-primary transition-colors">
               Kontak Kami
             </a>
           </nav>
@@ -372,7 +458,11 @@ export default function OldLandingPage() {
       <footer className="border-t bg-white dark:bg-zinc-950 py-6 text-center text-xs text-muted-foreground">
         &copy; 2026 Pintas FST — Portal Klasik (`/old`).{" "}
         <Link to="/" className="text-primary hover:underline font-medium">
-          Lihat Landing Page Baru (/)
+          Beranda Layanan (/)
+        </Link>{" "}
+        •{" "}
+        <Link to="/tentang-platform" className="text-primary hover:underline font-medium">
+          Tentang Platform (/tentang-platform)
         </Link>
       </footer>
     </div>

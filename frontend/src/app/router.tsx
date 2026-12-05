@@ -8,7 +8,8 @@ import NotFoundPage from "@/pages/NotFoundPage"
 import ForgotPasswordPage from "@/pages/ForgotPasswordPage"
 import ResetPasswordPage from "@/pages/ResetPasswordPage"
 
-const NewLandingPage = lazy(() => import("@/features/landing/pages/NewLandingPage"))
+const HomePage = lazy(() => import("@/features/landing/pages/HomePage"))
+const PromoLandingPage = lazy(() => import("@/features/landing/pages/NewLandingPage"))
 const OldLandingPage = lazy(() => import("@/features/landing/pages/OldLandingPage"))
 const LoginPage = lazy(() => import("@/features/auth/pages/LoginPage"))
 const RegisterPage = lazy(() => import("@/features/auth/pages/RegisterPage"))
@@ -107,7 +108,8 @@ export function AppRouter() {
     <BrowserRouter>
       <Suspense fallback={<RouteFallback />}>
         <Routes>
-          <Route path="/" element={<NewLandingPage />} />
+          <Route path="/" element={<HomePage />} />
+          <Route path="/tentang-platform" element={<PromoLandingPage />} />
           <Route path="/old" element={<OldLandingPage />} />
 
           {/* Public routes (tanpa login) */}

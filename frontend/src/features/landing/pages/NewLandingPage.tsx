@@ -54,17 +54,17 @@ export default function NewLandingPage() {
           </Link>
 
           <nav className="hidden lg:flex items-center gap-6 text-xs font-medium text-muted-foreground">
-            <a href="#fasilitas" className="hover:text-foreground transition-colors">
-              Fasilitas (8)
+            <Link to="/" className="hover:text-foreground transition-colors">
+              Beranda Layanan
+            </Link>
+            <a href="#kapabilitas" className="hover:text-foreground transition-colors">
+              Kapabilitas One Gate
             </a>
             <a href="#layanan" className="hover:text-foreground transition-colors">
               Layanan
             </a>
-            <a href="#kapabilitas" className="hover:text-foreground transition-colors">
-              Kapabilitas One Gate
-            </a>
-            <a href="#sop" className="hover:text-foreground transition-colors">
-              SOP & Informasi
+            <a href="#fasilitas" className="hover:text-foreground transition-colors">
+              Fasilitas (8)
             </a>
             <Link to="/public/calendar" className="hover:text-foreground transition-colors">
               Kalender Publik
