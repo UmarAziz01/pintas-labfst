@@ -1,0 +1,1 @@
+import{r as e,s as t,u as n}from"./dist-BzEvB3mK.js";var r=n(t(),1);function i(t){let n=e(e=>e.tenant?.name);(0,r.useEffect)(()=>{let e=n?`${n} — Pintas`:`Pintas — One Gate SIM Lab`;document.title=t?`${t} | ${e}`:e},[t,n])}export{i as t};

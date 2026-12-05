@@ -29,14 +29,14 @@
             amber: "#f59e0b",
             rose: "#e11d48",
           };
-          var DEFAULT_ACCENT = "#66667A";
+          var DEFAULT_ACCENT = "#2563eb";
           var DARK_BG = "#09090b";
           var LIGHT_BG = "#ffffff";
 
-          // === 1. Dark / Light Mode ===
+          // === 1. Dark / Light Mode (default: light) ===
           var stored = localStorage.getItem(THEME_KEY);
           var systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-          var isDark = stored === "dark" || (!stored && systemDark) || (stored === "system" && systemDark);
+          var isDark = stored === "dark" || (stored === "system" && systemDark);
 
           var root = document.documentElement;
           if (isDark) {
@@ -75,14 +75,14 @@
       ter-load/ter-apply saat first paint.
     -->
     <style>html.dark,html.dark body{--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark;background-color:#09090b!important}html:not(.dark),html:not(.dark) body{--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light;background-color:#fff}</style>
-    <script type="module" crossorigin src="/assets/index-CEPDiQhS.js"></script>
-    <link rel="modulepreload" crossorigin href="/assets/dist-BzhV9KMm.js">
-    <link rel="modulepreload" crossorigin href="/assets/useMutation-B8CZ8tjB.js">
-    <link rel="modulepreload" crossorigin href="/assets/client-T2CYYn0Y.js">
-    <link rel="modulepreload" crossorigin href="/assets/useRenderElement-BnEx5xzZ.js">
+    <script type="module" crossorigin src="/assets/index-B0Lcyovo.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/dist-BzEvB3mK.js">
+    <link rel="modulepreload" crossorigin href="/assets/useMutation-D3h0SW_J.js">
+    <link rel="modulepreload" crossorigin href="/assets/client-D9DGpXII.js">
+    <link rel="modulepreload" crossorigin href="/assets/useRenderElement-CSleW_iS.js">
     <link rel="modulepreload" crossorigin href="/assets/dist-QJDFOEJg.js">
-    <link rel="modulepreload" crossorigin href="/assets/button-BHoZrjMg.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-Ni8EJ0vq.css">
+    <link rel="modulepreload" crossorigin href="/assets/button-Bg_ozAxw.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-BvOltdzF.css">
   </head>
   <body class="bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-50 antialiased">
     <div id="root"></div>
