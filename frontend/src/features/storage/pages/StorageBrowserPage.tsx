@@ -398,51 +398,51 @@ export default function StorageBrowserPage() {
                         }
                       />
                       <DropdownMenuContent align="end">
-                        <DropdownMenuItem onSelect={() => setPreviewTarget(obj)}>
+                        <DropdownMenuItem onClick={() => setPreviewTarget(obj)}>
                           <Eye className="h-4 w-4" />
                           Pratinjau
                         </DropdownMenuItem>
                         {canDownload && (
-                          <DropdownMenuItem onSelect={() => handleDownload(obj)}>
+                          <DropdownMenuItem onClick={() => handleDownload(obj)}>
                             <Download className="h-4 w-4" />
                             Unduh
                           </DropdownMenuItem>
                         )}
                         {canDownload && (
-                          <DropdownMenuItem onSelect={() => handleOpenNewTab(obj)}>
+                          <DropdownMenuItem onClick={() => handleOpenNewTab(obj)}>
                             <ExternalLink className="h-4 w-4" />
                             Buka di Tab Baru
                           </DropdownMenuItem>
                         )}
                         {obj.public_url && (
                           <DropdownMenuItem
-                            onSelect={() => copyText(obj.public_url!, "Link publik")}
+                            onClick={() => copyText(obj.public_url!, "Link publik")}
                           >
                             <Copy className="h-4 w-4" />
                             Salin link publik
                           </DropdownMenuItem>
                         )}
                         {canShare && (
-                          <DropdownMenuItem onSelect={() => setShareTarget(obj)}>
+                          <DropdownMenuItem onClick={() => setShareTarget(obj)}>
                             <Share2 className="h-4 w-4" />
                             Bagikan…
                           </DropdownMenuItem>
                         )}
                         {canPublish &&
                           (obj.public_object_key ? (
-                            <DropdownMenuItem onSelect={() => handleUnpublish(obj)}>
+                            <DropdownMenuItem onClick={() => handleUnpublish(obj)}>
                               <Undo2 className="h-4 w-4" />
                               Tarik dari publik
                             </DropdownMenuItem>
                           ) : (
-                            <DropdownMenuItem onSelect={() => handlePublish(obj)}>
+                            <DropdownMenuItem onClick={() => handlePublish(obj)}>
                               <Globe className="h-4 w-4" />
                               Publish (link publik)
                             </DropdownMenuItem>
                           ))}
                         {canManage && (
                           <DropdownMenuItem
-                            onSelect={() => {
+                            onClick={() => {
                               setRenameTarget(obj)
                               setRenameValue(obj.filename)
                             }}
@@ -454,7 +454,7 @@ export default function StorageBrowserPage() {
                         {canDelete && (
                           <DropdownMenuItem
                             className="text-destructive"
-                            onSelect={() => setDeleteTarget(obj)}
+                            onClick={() => setDeleteTarget(obj)}
                           >
                             <Trash2 className="h-4 w-4" />
                             Hapus

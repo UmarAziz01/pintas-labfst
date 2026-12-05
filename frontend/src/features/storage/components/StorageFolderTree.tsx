@@ -175,13 +175,13 @@ export function StorageFolderTree({
               />
               <DropdownMenuContent align="end">
                 {onCreateChild && (
-                  <DropdownMenuItem onSelect={() => onCreateChild(node)}>
+                  <DropdownMenuItem onClick={() => onCreateChild(node)}>
                     <FolderPlus className="h-4 w-4" />
                     Sub-folder
                   </DropdownMenuItem>
                 )}
                 {!node.is_system && onRename && (
-                  <DropdownMenuItem onSelect={() => onRename(node)}>
+                  <DropdownMenuItem onClick={() => onRename(node)}>
                     <Pencil className="h-4 w-4" />
                     Ubah nama
                   </DropdownMenuItem>
@@ -189,7 +189,7 @@ export function StorageFolderTree({
                 {!node.is_system && onDelete && (
                   <DropdownMenuItem
                     className="text-destructive"
-                    onSelect={() => onDelete(node)}
+                    onClick={() => onDelete(node)}
                   >
                     <Trash2 className="h-4 w-4" />
                     Hapus folder

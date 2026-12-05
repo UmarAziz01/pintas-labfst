@@ -102,7 +102,6 @@ export function LanguageToggle({ isCollapsed = false }: { isCollapsed?: boolean 
               e.preventDefault()
               handleSelect("id")
             }}
-            onSelect={() => handleSelect("id")}
             className="flex items-center justify-between cursor-pointer text-xs select-none"
           >
             <div className="flex items-center gap-2">
@@ -119,7 +118,6 @@ export function LanguageToggle({ isCollapsed = false }: { isCollapsed?: boolean 
               e.preventDefault()
               handleSelect("en")
             }}
-            onSelect={() => handleSelect("en")}
             className="flex items-center justify-between cursor-pointer text-xs select-none"
           >
             <div className="flex items-center gap-2">
