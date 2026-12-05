@@ -29,11 +29,11 @@ import {
 
 export default function OldLandingPage() {
   useDocumentTitle("Pintas Lab FST (Versi Klasik)")
-  const { accessToken } = usePintasAuthStore()
+  const { isAuthenticated } = usePintasAuthStore()
   const [serviceTab, setServiceTab] = useState<"internal" | "external">("internal")
   const [sopTab, setSopTab] = useState<"internal" | "external">("internal")
 
-  const applyServiceTarget = accessToken ? "/bookings" : "/login"
+  const applyServiceTarget = isAuthenticated ? "/bookings" : "/login"
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-zinc-950 text-foreground">
@@ -176,7 +176,7 @@ export default function OldLandingPage() {
 
           {/* Login, Register, Ajukan Layanan */}
           <div className="flex items-center gap-2">
-            {accessToken ? (
+            {isAuthenticated ? (
               <Button variant="outline" size="sm" className="h-8 text-xs" render={<Link to="/beranda" />}>
                 Buka Beranda
               </Button>

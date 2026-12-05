@@ -44,7 +44,7 @@ interface OverrideItem {
 export default function RolesPermissionsPage() {
   useDocumentTitle("Role & Matriks Hak Akses")
   const queryClient = useQueryClient()
-  const { accessToken, tenant } = usePintasAuthStore()
+  const { isAuthenticated, tenant } = usePintasAuthStore()
   const [tab, setTab] = useState<"matrix" | "overrides">("matrix")
   const [selectedRoleId, setSelectedRoleId] = useState<string>("")
   const [checkedPerms, setCheckedPerms] = useState<Set<string>>(new Set())
@@ -58,19 +58,19 @@ export default function RolesPermissionsPage() {
   const permsQ = useQuery({
     queryKey: ["iam", "permissions"],
     queryFn: async () => (await apiClient.get<{ data: PermissionItem[] }>("/iam/permissions")).data.data,
-    enabled: Boolean(accessToken && tenant?.slug),
+    enabled: Boolean(isAuthenticated && tenant?.slug),
   })
 
   const rolesQ = useQuery({
     queryKey: ["iam", "roles", tenant?.slug],
     queryFn: async () => (await apiClient.get<{ data: RoleItem[] }>("/iam/roles")).data.data,
-    enabled: Boolean(accessToken && tenant?.slug),
+    enabled: Boolean(isAuthenticated && tenant?.slug),
   })
 
   const overridesQ = useQuery({
     queryKey: ["iam", "overrides", tenant?.slug],
     queryFn: async () => (await apiClient.get<{ data: OverrideItem[] }>("/iam/overrides")).data.data,
-    enabled: Boolean(accessToken && tenant?.slug),
+    enabled: Boolean(isAuthenticated && tenant?.slug),
   })
 
   const usersQ = useManagedUsers()

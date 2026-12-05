@@ -16,6 +16,9 @@ export const API_BASE_URL =
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   timeout: 30_000,
+  // Auth token disimpan sebagai HttpOnly cookie backend, jadi browser yang
+  // mengirimnya otomatis. Wajib agar cookie ikut pada request lintas origin.
+  withCredentials: true,
   headers: {
     "Content-Type": "application/json",
   },
@@ -46,27 +49,19 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 let refreshPromise: Promise<string | null> | null = null
 
 async function tryRefreshAccessToken(): Promise<string | null> {
-  const { refreshToken, setSession, clearSession } = usePintasAuthStore.getState()
-  if (!refreshToken) {
-    clearSession()
-    return null
-  }
+  const { refreshToken, setTokens, clearSession } = usePintasAuthStore.getState()
+  const body = refreshToken ? { refresh_token: refreshToken } : {}
   try {
-    const resp = await axios.post(`${API_BASE_URL}/auth/refresh`, {
-      refresh_token: refreshToken,
+    const resp = await axios.post(`${API_BASE_URL}/auth/refresh`, body, {
+      withCredentials: true,
     })
     const data = resp.data?.data
-    if (data?.access_token && data?.refresh_token && data?.user) {
-      setSession({
-        user: data.user,
-        tenant: data.tenant ?? null,
-        accessToken: data.access_token,
-        refreshToken: data.refresh_token,
-      })
+    if (data?.access_token && data?.refresh_token) {
+      setTokens(data.access_token, data.refresh_token)
       return data.access_token as string
     }
-    clearSession()
-    return null
+    // Token tidak dikembalikan (mode cookie-only):-andalkan cookie baru.
+    return ""
   } catch {
     clearSession()
     return null
@@ -107,8 +102,12 @@ apiClient.interceptors.response.use(
         })
       }
       const newToken = await refreshPromise
-      if (newToken) {
-        original.headers.Authorization = `Bearer ${newToken}`
+      if (newToken !== null) {
+        // Token kosong = refresh sukses lewat cookie HttpOnly; retry cukup
+        // dengan cookie baru tanpa header tambahan.
+        if (newToken) {
+          original.headers.Authorization = `Bearer ${newToken}`
+        }
         return apiClient(original)
       }
     }

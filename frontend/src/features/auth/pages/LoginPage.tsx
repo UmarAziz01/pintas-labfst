@@ -42,7 +42,7 @@ export default function LoginPage() {
   } = useForm<z.infer<typeof loginSchema>>({
     resolver: zodResolver(loginSchema),
     defaultValues: {
-      identifier: "",
+      identifier: searchParams.get("identifier") ?? "",
       password: "",
     },
   })

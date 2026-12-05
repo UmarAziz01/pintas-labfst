@@ -1,12 +1,25 @@
 import type { ReactNode } from "react"
 import { Navigate, Outlet, useLocation } from "react-router-dom"
+import { Spinner } from "@/components/Spinner"
 import { usePintasAuthStore } from "@/core/auth/authStore"
 
+function SessionLoading() {
+  return (
+    <div className="flex min-h-[60vh] items-center justify-center">
+      <Spinner size="md" />
+    </div>
+  )
+}
+
 export function ProtectedRoute() {
-  const { accessToken, user } = usePintasAuthStore()
+  const { isAuthenticated, sessionStatus, user } = usePintasAuthStore()
   const location = useLocation()
 
-  if (!accessToken || !user) {
+  if (sessionStatus === "loading") {
+    return <SessionLoading />
+  }
+
+  if (!isAuthenticated || !user) {
     return <Navigate to="/login" state={{ from: location }} replace />
   }
 
@@ -14,12 +27,16 @@ export function ProtectedRoute() {
 }
 
 export function GuestOnlyRoute() {
-  const { accessToken, user } = usePintasAuthStore()
+  const { isAuthenticated, sessionStatus, user } = usePintasAuthStore()
   const location = useLocation()
   const params = new URLSearchParams(location.search)
   const isAddingAccount = params.get("addAccount") === "1"
 
-  if (accessToken && user && !isAddingAccount) {
+  if (sessionStatus === "loading") {
+    return <SessionLoading />
+  }
+
+  if (isAuthenticated && user && !isAddingAccount) {
     return <Navigate to="/beranda" replace />
   }
   return <Outlet />

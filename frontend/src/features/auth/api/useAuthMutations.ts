@@ -79,14 +79,14 @@ export interface TenantOverviewPayload {
 }
 
 export function useMe(options?: { enabled?: boolean }) {
-  const { accessToken } = usePintasAuthStore()
+  const { isAuthenticated } = usePintasAuthStore()
   return useQuery({
     queryKey: queryKeys.auth.me(),
     queryFn: async () => {
       const resp = await apiClient.get<{ data: AuthUser }>("/auth/me")
       return resp.data.data
     },
-    enabled: (options?.enabled ?? true) && Boolean(accessToken),
+    enabled: (options?.enabled ?? true) && isAuthenticated,
     retry: false,
   })
 }
@@ -184,14 +184,14 @@ export function useOidcCallback() {
 }
 
 export function useWorkspaces() {
-  const { accessToken, user } = usePintasAuthStore()
+  const { isAuthenticated, user } = usePintasAuthStore()
   return useQuery({
     queryKey: ["auth", "workspaces", user?.id ?? "anon"],
     queryFn: async () => {
       const resp = await apiClient.get<{ data: WorkspacesPayload }>("/auth/workspaces")
       return resp.data.data
     },
-    enabled: Boolean(accessToken && user),
+    enabled: Boolean(isAuthenticated && user),
   })
 }
 
@@ -220,25 +220,25 @@ export function useJoinTenant() {
 }
 
 export function usePlatformOverview(enabled = true) {
-  const { accessToken, user } = usePintasAuthStore()
+  const { isAuthenticated, user } = usePintasAuthStore()
   return useQuery({
     queryKey: ["platform", "overview", user?.id ?? "anon"],
     queryFn: async () => {
       const resp = await apiClient.get<{ data: PlatformOverviewPayload }>("/platform/overview")
       return resp.data.data
     },
-    enabled: Boolean(accessToken && user?.is_platform_admin && enabled),
+    enabled: Boolean(isAuthenticated && user?.is_platform_admin && enabled),
   })
 }
 
 export function useTenantOverview(tenantSlug?: string | null) {
-  const { accessToken } = usePintasAuthStore()
+  const { isAuthenticated } = usePintasAuthStore()
   return useQuery({
     queryKey: ["tenant", "overview", tenantSlug ?? "none"],
     queryFn: async () => {
       const resp = await apiClient.get<{ data: TenantOverviewPayload }>("/tenant/overview")
       return resp.data.data
     },
-    enabled: Boolean(accessToken && tenantSlug),
+    enabled: Boolean(isAuthenticated && tenantSlug),
   })
 }

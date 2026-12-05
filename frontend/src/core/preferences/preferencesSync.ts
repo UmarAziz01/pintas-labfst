@@ -143,7 +143,7 @@ export function persistUserPreferences(partial: Partial<UserPreferences>): void 
       ch.postMessage(msg)
     }
 
-    if (latestStore.accessToken) {
+    if (latestStore.isAuthenticated) {
       apiClient.patch("/auth/preferences", patchToSend).catch(() => {
         /* Keep local preference active even if network fails temporarily */
       })

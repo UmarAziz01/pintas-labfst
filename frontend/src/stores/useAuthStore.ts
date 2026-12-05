@@ -1,9 +1,8 @@
 /**
  * useAuthStore — auth state FE, BERSIH dari token.
  *
- * Backend SINF tidak menyetel HttpOnly cookie. Setelah login, FE menyalin
- * access_token & refresh_token ke FE-managed cookie (lihat client.ts dan
- * api.service.ts). Store ini mengelola:
+ * Backend menyetel cookie HttpOnly untuk access/refresh token, jadi FE
+ * tidak pernah menyentuh token sama sekali. Store ini mengelola:
  *
  *  - `user`           : AuthUser akun yang sedang aktif (untuk UI).
  *  - `savedAccounts`  : daftar akun yang pernah login di browser ini
@@ -11,10 +10,6 @@
  *                       ke localStorage agar persisten.
  *  - `active_account_id` (cookie): penanda akun aktif untuk sinkronisasi
  *                       lintas tab. FE-managed, NON-HttpOnly.
- *
- * Token sendiri (arsip_at, arsip_rt) juga di FE-managed cookie
- * (NON-HttpOnly). Untuk produksi, idealnya backend menyetel HttpOnly
- * cookie — sampai itu tersedia, trade-off-nya: XSS bisa membaca token.
  *
  * ## Multi-account switching
  *
@@ -27,7 +22,7 @@
 import { useCallback, useEffect, useState } from "react"
 import type { AuthUser } from "@/api/endpoints/api.service"
 import { authBroadcaster } from "@/stores/authBroadcaster"
-import { AUTH_COOKIE, clearCookie } from "@/lib/cookies"
+import { AUTH_COOKIE } from "@/lib/cookies"
 
 const USER_KEY = "arsip_current_user"
 const SAVED_KEY = "arsip_saved_accounts"
@@ -120,14 +115,11 @@ export function useAuthStore() {
   /**
    * Dipakai saat logout — HANYA hapus akun aktif dari state, JANGAN hapus
    * savedAccounts (supaya user bisa switch balik tanpa registrasi).
-   * Juga bersihkan token cookies (FE-managed) supaya interceptor tidak
-   * mencoba refresh yang sudah tidak ada.
+   * Cookie token HttpOnly diurus backend lewat endpoint /auth/logout.
    */
   const clear = useCallback((shouldBroadcast = true) => {
     setUser(null)
     clearActiveAccountCookie()
-    clearCookie(AUTH_COOKIE.accessToken)
-    clearCookie(AUTH_COOKIE.refreshToken)
     if (shouldBroadcast) {
       authBroadcaster.publish({ type: "logout", ts: Date.now() })
     }

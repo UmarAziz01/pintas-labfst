@@ -33,10 +33,10 @@ import {
 
 export default function NewLandingPage() {
   useDocumentTitle("Pintas — One Gate Lab Management SaaS")
-  const { accessToken } = usePintasAuthStore()
+  const { isAuthenticated } = usePintasAuthStore()
   const [serviceTab, setServiceTab] = useState<"internal" | "external">("internal")
 
-  const applyServiceTarget = accessToken ? "/bookings" : "/login"
+  const applyServiceTarget = isAuthenticated ? "/bookings" : "/login"
 
   return (
     <div className="min-h-screen bg-white dark:bg-zinc-950 text-foreground">
@@ -76,7 +76,7 @@ export default function NewLandingPage() {
 
           {/* Login, Register, Ajukan Layanan */}
           <div className="flex items-center gap-2 shrink-0">
-            {accessToken ? (
+            {isAuthenticated ? (
               <Button variant="outline" size="sm" className="h-9 text-xs" render={<Link to="/beranda" />}>
                 Buka Beranda
               </Button>

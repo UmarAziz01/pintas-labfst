@@ -14,8 +14,7 @@
 
 import axios, { type AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from "axios"
 import { API_BASE_URL } from "./config"
-import { AUTH_COOKIE, clearCookie, readCookie, writeCookie } from "@/lib/cookies"
-import { apiService, type TokenResponse } from "./endpoints/api.service"
+import { apiService } from "./endpoints/api.service"
 
 type SessionExpiredHandler = () => void
 
@@ -40,46 +39,28 @@ function triggerSessionExpired() {
 
 let refreshingPromise: Promise<string | null> | null = null
 
-function persistTokens(tokens: TokenResponse): void {
-  writeCookie(AUTH_COOKIE.accessToken, tokens.access_token, {
-    maxAgeSec: tokens.expires_in,
-  })
-  writeCookie(AUTH_COOKIE.refreshToken, tokens.refresh_token, {
-    maxAgeSec: 7 * 24 * 60 * 60,
-  })
-}
-
 async function doRefresh(): Promise<string | null> {
-  const refreshToken = readCookie(AUTH_COOKIE.refreshToken)
-  if (!refreshToken) return null
   try {
-    const res = await apiService.refresh(refreshToken)
+    // Tanpa body: backend memakai HttpOnly refresh cookie miliknya sendiri.
+    const res = await apiService.refresh(null)
     if (res?.access_token) {
-      persistTokens(res)
       return res.access_token
     }
-    return null
+    return ""
   } catch {
     return null
   }
 }
 
-/** Instance utama: pakai Bearer, auto-refresh pada 401. */
+/** Instance utama: pakai cookie HttpOnly, auto-refresh pada 401. */
 export const api: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
+  withCredentials: true,
   headers: {
     "Content-Type": "application/json",
     Accept: "application/json",
   },
   timeout: 15_000,
-})
-
-api.interceptors.request.use((cfg: InternalAxiosRequestConfig) => {
-  const token = readCookie(AUTH_COOKIE.accessToken)
-  if (token) {
-    cfg.headers.set("Authorization", `Bearer ${token}`)
-  }
-  return cfg
 })
 
 api.interceptors.response.use(
@@ -89,19 +70,13 @@ api.interceptors.response.use(
       | (InternalAxiosRequestConfig & { _retry?: boolean })
       | undefined
 
-    // 401 + belum retry + ada refresh token + bukan logout eksplisit
+    // 401 + belum retry + ada sesi cookie + bukan logout eksplisit
     if (
       error.response?.status === 401 &&
       original &&
       !original._retry &&
       !explicitLogout
     ) {
-      const hasRefresh = !!readCookie(AUTH_COOKIE.refreshToken)
-      if (!hasRefresh) {
-        triggerSessionExpired()
-        return Promise.reject(error)
-      }
-
       original._retry = true
       // Serialisasi: banyak request 401 bersamaan cuma melakukan 1 refresh.
       if (!refreshingPromise) {
@@ -110,18 +85,16 @@ api.interceptors.response.use(
         })
       }
       const newToken = await refreshingPromise
-      if (newToken && original.headers) {
-        original.headers.set("Authorization", `Bearer ${newToken}`)
+      if (newToken !== null) {
+        if (newToken) {
+          original.headers.set("Authorization", `Bearer ${newToken}`)
+        }
         return api.request(original)
       }
       // Refresh gagal → sesi expired.
-      clearCookie(AUTH_COOKIE.accessToken)
-      clearCookie(AUTH_COOKIE.refreshToken)
       triggerSessionExpired()
     } else if (error.response?.status === 401 && explicitLogout) {
       // Logout eksplisit — diam, jangan trigger handler.
-      clearCookie(AUTH_COOKIE.accessToken)
-      clearCookie(AUTH_COOKIE.refreshToken)
     }
 
     return Promise.reject(error)

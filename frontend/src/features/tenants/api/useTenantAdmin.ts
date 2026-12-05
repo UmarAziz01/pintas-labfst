@@ -106,7 +106,7 @@ export interface ManagedUserRow {
 }
 
 export function useManagedUsers() {
-  const { accessToken, user, tenant } = usePintasAuthStore()
+  const { isAuthenticated, user, tenant } = usePintasAuthStore()
   const isPlatform = Boolean(user?.is_platform_admin)
   return useQuery({
     queryKey: ["managed-users", isPlatform ? "platform" : tenant?.slug ?? "none"],
@@ -115,7 +115,7 @@ export function useManagedUsers() {
       const resp = await apiClient.get<{ data: ManagedUserRow[] }>(url)
       return resp.data.data
     },
-    enabled: Boolean(accessToken && (isPlatform || tenant?.slug)),
+    enabled: Boolean(isAuthenticated && (isPlatform || tenant?.slug)),
   })
 }
 
@@ -456,7 +456,7 @@ export async function parseImportFile(file: File): Promise<Array<Record<string, 
 }
 
 export function useTenantSsoConfig(tenantId?: string | null) {
-  const { accessToken, user, tenant } = usePintasAuthStore()
+  const { isAuthenticated, user, tenant } = usePintasAuthStore()
   const isPlatform = Boolean(user?.is_platform_admin)
   const effectiveId = tenantId || tenant?.id
   return useQuery({
@@ -466,7 +466,7 @@ export function useTenantSsoConfig(tenantId?: string | null) {
       const resp = await apiClient.get<{ data: TenantSSOConfig }>(url)
       return resp.data.data
     },
-    enabled: Boolean(accessToken && (isPlatform ? effectiveId : tenant?.slug)),
+    enabled: Boolean(isAuthenticated && (isPlatform ? effectiveId : tenant?.slug)),
   })
 }
 

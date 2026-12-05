@@ -38,7 +38,6 @@ import axios, { AxiosError } from "axios"
 import { api } from "../client"
 import { authApi } from "../authClient"
 import { BACKEND_CONFIG } from "../config"
-import { AUTH_COOKIE, writeCookie } from "@/lib/cookies"
 
 // ======================================================================
 // TYPES — selaras dengan backend/app/modules/dokumen/schemas.py
@@ -269,14 +268,9 @@ export interface ModelStatusOut {
 // HELPERS
 // ======================================================================
 
-function persistTokens(tokens: TokenResponse): void {
-  writeCookie(AUTH_COOKIE.accessToken, tokens.access_token, {
-    maxAgeSec: tokens.expires_in,
-  })
-  writeCookie(AUTH_COOKIE.refreshToken, tokens.refresh_token, {
-    maxAgeSec: 7 * 24 * 60 * 60,
-  })
-}
+// Token TIDAK lagi disimpan FE (localStorage maupun cookie JS-readable).
+// Backend menyetel cookie HttpOnly `pintas_at` / `pintas_rt`; browser yang
+// mengirimnya otomatis pada setiap request.
 
 // ======================================================================
 // SERVICE
@@ -292,7 +286,6 @@ export const apiService = {
       BACKEND_CONFIG.paths.auth.login,
       payload,
     )
-    persistTokens(tokens)
     const user = await this.getMe()
     return { user, tokens }
   },
@@ -306,18 +299,16 @@ export const apiService = {
   },
 
   async logout(): Promise<void> {
-    // Backend tidak menyediakan /api/auth/logout eksplisit — FE cukup
-    // menghapus cookie token (lihat useAuthStore.clear()).
+    // Backend meng-expire cookie HttpOnly token saat /auth/logout dipanggil.
     return
   },
 
-  async refresh(refreshToken: string): Promise<TokenResponse | null> {
+  async refresh(refreshToken?: string | null): Promise<TokenResponse | null> {
     try {
       const { data } = await authApi.post<TokenResponse>(
         BACKEND_CONFIG.paths.auth.refresh,
-        { refresh_token: refreshToken },
+        refreshToken ? { refresh_token: refreshToken } : {},
       )
-      persistTokens(data)
       return data
     } catch (err) {
       if (err instanceof AxiosError && err.response?.status === 401) {

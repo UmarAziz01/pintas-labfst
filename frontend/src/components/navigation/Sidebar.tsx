@@ -554,10 +554,19 @@ export default function Sidebar() {
                       <DropdownMenuItem
                         key={acc.user.id}
                         onClick={() => {
-                          if (acc.user.id !== user?.id) {
-                            switchAccount(acc.user.id)
-                            queryClient.invalidateQueries()
+                          if (acc.user.id === user?.id) return
+                          const target = savedAccounts.find((a) => a.user.id === acc.user.id)
+                          // Token hanya ada di memori untuk akun yang login pada
+                          // sesi browser ini. Akun dari sesi sebelumnya perlu
+                          // login ulang karena token tidak disimpan di storage.
+                          if (!target?.accessToken) {
+                            navigate(
+                              `/login?addAccount=1&identifier=${encodeURIComponent(acc.user.email)}`,
+                            )
+                            return
                           }
+                          switchAccount(acc.user.id)
+                          queryClient.invalidateQueries()
                         }}
                         className="cursor-pointer text-xs justify-between"
                       >

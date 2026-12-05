@@ -1,18 +1,11 @@
 /**
  * @lib/cookies
  *
- * Helper untuk FE-managed cookies. Backend SINF tidak menyetel HttpOnly
- * cookie — ia mengembalikan access/refresh token di body response. FE lalu
- * menyalin token ke FE-managed cookie dengan helper di sini.
+ * Helper untuk FE-managed cookies (preferensi UI, penanda akun aktif).
  *
- * KEAMANAN: cookie ini NON-HttpOnly, sehingga bisa dibaca JS. Trade-off
- * yang diambil: konsistensi dengan desain FE yang sudah ada (yang
- * mengandalkan document.cookie untuk sync lintas tab) tanpa harus
- * mengubah backend. Untuk produksi, backend perlu menyetel HttpOnly
- * cookie sendiri.
- *
- * Format value di-encode dengan encodeURIComponent agar karakter khusus
- * (mis. JWT yang berisi '.', '_', '-') tidak pecah.
+ * Token access/refresh TIDAK lagi ada di sini: backend menyetel cookie
+ * HttpOnly sendiri (`pintas_at` / `pintas_rt`), sehingga tidak dapat dibaca
+ * JavaScript dan tidak pernah tersimpan di localStorage.
  */
 
 const DEFAULTS = {
@@ -68,7 +61,5 @@ export function clearCookie(name: string, path: string = "/"): void {
 }
 
 export const AUTH_COOKIE = {
-  accessToken: "onegate_at",
-  refreshToken: "onegate_rt",
   activeAccount: "active_account_id",
 } as const

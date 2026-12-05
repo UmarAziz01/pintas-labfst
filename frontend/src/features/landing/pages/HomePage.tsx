@@ -29,11 +29,11 @@ import {
 
 export default function HomePage() {
   useDocumentTitle("Beranda Layanan — Pintas Lab FST")
-  const { accessToken } = usePintasAuthStore()
+  const { isAuthenticated } = usePintasAuthStore()
   const [audience, setAudience] = useState<"all" | "internal" | "external">("all")
   const [query, setQuery] = useState("")
 
-  const applyServiceTarget = accessToken ? "/bookings" : "/login"
+  const applyServiceTarget = isAuthenticated ? "/bookings" : "/login"
 
   const services = useMemo(() => {
     const internal = INTERNAL_SERVICES.map((s) => ({ ...s, category: "Internal" as const }))
@@ -157,7 +157,7 @@ export default function HomePage() {
 
           {/* Login, Register, Ajukan Layanan */}
           <div className="flex items-center gap-2 shrink-0">
-            {accessToken ? (
+            {isAuthenticated ? (
               <Button variant="outline" size="sm" className="h-9 text-xs" render={<Link to="/beranda" />}>
                 Buka Dashboard
               </Button>

@@ -12,6 +12,9 @@ import { BACKEND_CONFIG } from "./config"
 
 export const authApi: AxiosInstance = axios.create({
   baseURL: `${BACKEND_CONFIG.MAIN_API.origin}${BACKEND_CONFIG.MAIN_API.prefix}`,
+  // Backend menyetel HttpOnly cookie token saat login, jadi cookie harus
+  // ikut dikirim pada request lintas origin.
+  withCredentials: true,
   headers: {
     "Content-Type": "application/json",
     Accept: "application/json",

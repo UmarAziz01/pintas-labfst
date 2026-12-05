@@ -24,10 +24,42 @@ const queryClient = new QueryClient({
   },
 })
 
+function SessionBootstrapEffect() {
+  const sessionStatus = usePintasAuthStore((s) => s.sessionStatus)
+  const restoreSession = usePintasAuthStore((s) => s.restoreSession)
+  const clearSession = usePintasAuthStore((s) => s.clearSession)
+
+  useEffect(() => {
+    if (sessionStatus !== "loading") return
+    let cancelled = false
+    // Token tersimpan di HttpOnly cookie backend, jadi sesi dipulihkan lewat
+    // /auth/me — bukan dari localStorage.
+    apiClient
+      .get<{ data: AuthUser }>("/auth/me")
+      .then((res) => {
+        if (cancelled) return
+        const user = res.data?.data
+        if (user) {
+          restoreSession({ user })
+        } else {
+          clearSession()
+        }
+      })
+      .catch(() => {
+        if (!cancelled) clearSession()
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [sessionStatus, restoreSession, clearSession])
+
+  return null
+}
+
 function PreferencesSyncEffect() {
   const userId = usePintasAuthStore((s) => s.user?.id)
   const preferences = usePintasAuthStore((s) => s.user?.preferences)
-  const accessToken = usePintasAuthStore((s) => s.accessToken)
+  const isAuthenticated = usePintasAuthStore((s) => s.isAuthenticated)
   const setUser = usePintasAuthStore((s) => s.setUser)
 
   useEffect(() => {
@@ -41,7 +73,7 @@ function PreferencesSyncEffect() {
   }, [userId, preferences])
 
   useEffect(() => {
-    if (!accessToken || !userId) return
+    if (!isAuthenticated || !userId) return
     let cancelled = false
     apiClient
       .get<{ data: AuthUser }>("/auth/me")
@@ -56,7 +88,7 @@ function PreferencesSyncEffect() {
     return () => {
       cancelled = true
     }
-  }, [accessToken, userId, setUser])
+  }, [isAuthenticated, userId, setUser])
 
   return null
 }
@@ -68,6 +100,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
         <LanguageProvider>
           <NotificationProvider>
             <UploadProvider>
+              <SessionBootstrapEffect />
               <PreferencesSyncEffect />
               <FeedbackOverlay />
               <GlobalDropZone />

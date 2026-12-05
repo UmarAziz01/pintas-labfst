@@ -52,10 +52,13 @@ export interface WorkspaceDepartment {
 export interface SavedAccount {
   user: AuthUser
   tenant: AuthTenant | null
-  accessToken: string
-  refreshToken: string
   effectivePermissions: string[]
+  /** In-memory only: never persisted to localStorage. */
+  accessToken?: string | null
+  refreshToken?: string | null
 }
+
+export type SessionStatus = "loading" | "authenticated" | "anonymous"
 
 interface AuthState {
   user: AuthUser | null
@@ -63,6 +66,8 @@ interface AuthState {
   activeDepartment: WorkspaceDepartment | null
   accessToken: string | null
   refreshToken: string | null
+  isAuthenticated: boolean
+  sessionStatus: SessionStatus
   effectivePermissions: string[]
   savedAccounts: SavedAccount[]
   setSession: (payload: {
@@ -70,6 +75,11 @@ interface AuthState {
     tenant?: AuthTenant | null
     accessToken: string
     refreshToken: string
+    permissions?: string[]
+  }) => void
+  restoreSession: (payload: {
+    user: AuthUser
+    tenant?: AuthTenant | null
     permissions?: string[]
   }) => void
   setTokens: (accessToken: string, refreshToken: string) => void
@@ -83,22 +93,23 @@ interface AuthState {
 
 const STORAGE_KEY = "pintas_auth_session"
 
+/**
+ * Persisted shape. Tokens are deliberately absent: the backend keeps them in
+ * HttpOnly cookies, so a token can never be read by (or leaked from) the
+ * browser's persistent storage.
+ */
 interface PersistedSession {
   user: AuthUser | null
   tenant: AuthTenant | null
   activeDepartment: WorkspaceDepartment | null
-  accessToken: string | null
-  refreshToken: string | null
   effectivePermissions: string[]
-  savedAccounts: SavedAccount[]
+  savedAccounts: Array<Omit<SavedAccount, "accessToken" | "refreshToken">>
 }
 
 const EMPTY_SESSION: PersistedSession = {
   user: null,
   tenant: null,
   activeDepartment: null,
-  accessToken: null,
-  refreshToken: null,
   effectivePermissions: [],
   savedAccounts: [],
 }
@@ -113,8 +124,6 @@ function loadSession(): PersistedSession {
       user: parsed.user ?? null,
       tenant: parsed.tenant ?? null,
       activeDepartment: parsed.activeDepartment ?? null,
-      accessToken: parsed.accessToken ?? null,
-      refreshToken: parsed.refreshToken ?? null,
       effectivePermissions: parsed.effectivePermissions ?? [],
       savedAccounts: Array.isArray(parsed.savedAccounts) ? parsed.savedAccounts : [],
     }
@@ -125,11 +134,19 @@ function loadSession(): PersistedSession {
 
 function saveSession(data: PersistedSession): void {
   if (typeof window === "undefined") return
-  if (!data.accessToken && !data.user && data.savedAccounts.length === 0) {
+  if (!data.user && data.savedAccounts.length === 0) {
     localStorage.removeItem(STORAGE_KEY)
     return
   }
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+}
+
+function stripTokens(accounts: SavedAccount[]): PersistedSession["savedAccounts"] {
+  return accounts.map((a) => ({
+    user: a.user,
+    tenant: a.tenant,
+    effectivePermissions: a.effectivePermissions,
+  }))
 }
 
 const initial = loadSession()
@@ -138,10 +155,12 @@ export const usePintasAuthStore = create<AuthState>((set, get) => ({
   user: initial.user,
   tenant: initial.tenant,
   activeDepartment: initial.activeDepartment,
-  accessToken: initial.accessToken,
-  refreshToken: initial.refreshToken,
+  accessToken: null,
+  refreshToken: null,
+  isAuthenticated: false,
+  sessionStatus: "loading",
   effectivePermissions: initial.effectivePermissions,
-  savedAccounts: initial.savedAccounts,
+  savedAccounts: initial.savedAccounts.map((a) => ({ ...a, accessToken: null, refreshToken: null })),
 
   setSession: ({ user, tenant = null, accessToken, refreshToken, permissions }) => {
     const state = get()
@@ -161,14 +180,55 @@ export const usePintasAuthStore = create<AuthState>((set, get) => ({
       user,
       tenant,
       activeDepartment: tenant?.id === state.tenant?.id ? state.activeDepartment : null,
-      accessToken,
-      refreshToken,
       effectivePermissions: nextPermissions,
-      savedAccounts: nextSaved,
+      savedAccounts: stripTokens(nextSaved),
     }
     setActiveTenantSlug(tenant?.slug ?? null)
     saveSession(next)
-    set(next)
+    set({
+      user,
+      tenant,
+      accessToken,
+      refreshToken,
+      isAuthenticated: true,
+      sessionStatus: "authenticated",
+      effectivePermissions: nextPermissions,
+      savedAccounts: nextSaved,
+    })
+  },
+
+  restoreSession: ({ user, tenant, permissions }) => {
+    const state = get()
+    const nextPermissions = permissions ?? state.effectivePermissions
+    // Tenant tidak mentioned berarti "pertahankan tenant yang tersimpan".
+    const nextTenant = tenant === undefined ? state.tenant : tenant
+    const nextSaved = [
+      {
+        user,
+        tenant: nextTenant,
+        effectivePermissions: nextPermissions,
+        accessToken: state.accessToken,
+        refreshToken: state.refreshToken,
+      },
+      ...state.savedAccounts.filter((a) => a.user.id !== user.id),
+    ]
+    const next: PersistedSession = {
+      user,
+      tenant: nextTenant,
+      activeDepartment: nextTenant?.id === state.tenant?.id ? state.activeDepartment : null,
+      effectivePermissions: nextPermissions,
+      savedAccounts: stripTokens(nextSaved),
+    }
+    setActiveTenantSlug(nextTenant?.slug ?? null)
+    saveSession(next)
+    set({
+      user,
+      tenant: nextTenant,
+      isAuthenticated: true,
+      sessionStatus: "authenticated",
+      effectivePermissions: nextPermissions,
+      savedAccounts: nextSaved,
+    })
   },
 
   setTokens: (accessToken, refreshToken) => {
@@ -178,16 +238,6 @@ export const usePintasAuthStore = create<AuthState>((set, get) => ({
           a.user.id === state.user?.id ? { ...a, accessToken, refreshToken } : a,
         )
       : state.savedAccounts
-    const next: PersistedSession = {
-      user: state.user,
-      tenant: state.tenant,
-      activeDepartment: state.activeDepartment,
-      accessToken,
-      refreshToken,
-      effectivePermissions: state.effectivePermissions,
-      savedAccounts: nextSaved,
-    }
-    saveSession(next)
     set({ accessToken, refreshToken, savedAccounts: nextSaved })
   },
 
@@ -200,10 +250,8 @@ export const usePintasAuthStore = create<AuthState>((set, get) => ({
       user,
       tenant: state.tenant,
       activeDepartment: state.activeDepartment,
-      accessToken: state.accessToken,
-      refreshToken: state.refreshToken,
       effectivePermissions: state.effectivePermissions,
-      savedAccounts: nextSaved,
+      savedAccounts: stripTokens(nextSaved),
     }
     saveSession(next)
     set({ user, savedAccounts: nextSaved })
@@ -225,10 +273,8 @@ export const usePintasAuthStore = create<AuthState>((set, get) => ({
       user: updatedUser,
       tenant: state.tenant,
       activeDepartment: state.activeDepartment,
-      accessToken: state.accessToken,
-      refreshToken: state.refreshToken,
       effectivePermissions: state.effectivePermissions,
-      savedAccounts: nextSaved,
+      savedAccounts: stripTokens(nextSaved),
     }
     saveSession(next)
     set({ user: updatedUser, savedAccounts: nextSaved })
@@ -246,10 +292,8 @@ export const usePintasAuthStore = create<AuthState>((set, get) => ({
       user: state.user,
       tenant,
       activeDepartment: department,
-      accessToken: state.accessToken,
-      refreshToken: state.refreshToken,
       effectivePermissions: state.effectivePermissions,
-      savedAccounts: nextSaved,
+      savedAccounts: stripTokens(nextSaved),
     }
     saveSession(next)
     set({ tenant, activeDepartment: department, savedAccounts: nextSaved })
@@ -264,16 +308,21 @@ export const usePintasAuthStore = create<AuthState>((set, get) => ({
       user: target.user,
       tenant: target.tenant,
       activeDepartment: null,
-      accessToken: target.accessToken,
-      refreshToken: target.refreshToken,
       effectivePermissions: target.effectivePermissions,
-      savedAccounts: [
-        target,
-        ...state.savedAccounts.filter((a) => a.user.id !== userId),
-      ],
+      savedAccounts: stripTokens([target, ...state.savedAccounts.filter((a) => a.user.id !== userId)]),
     }
     saveSession(next)
-    set(next)
+    set({
+      user: target.user,
+      tenant: target.tenant,
+      activeDepartment: null,
+      accessToken: target.accessToken ?? null,
+      refreshToken: target.refreshToken ?? null,
+      isAuthenticated: true,
+      sessionStatus: "authenticated",
+      effectivePermissions: target.effectivePermissions,
+      savedAccounts: [target, ...state.savedAccounts.filter((a) => a.user.id !== userId)],
+    })
   },
 
   removeSavedAccount: (userId) => {
@@ -287,23 +336,29 @@ export const usePintasAuthStore = create<AuthState>((set, get) => ({
             user: fallback.user,
             tenant: fallback.tenant,
             activeDepartment: null,
-            accessToken: fallback.accessToken,
-            refreshToken: fallback.refreshToken,
             effectivePermissions: fallback.effectivePermissions,
-            savedAccounts: remaining,
+            savedAccounts: stripTokens(remaining),
           }
         : { ...EMPTY_SESSION, savedAccounts: [] }
       saveSession(next)
-      set(next)
+      set({
+        user: fallback?.user ?? null,
+        tenant: fallback?.tenant ?? null,
+        activeDepartment: null,
+        accessToken: fallback?.accessToken ?? null,
+        refreshToken: fallback?.refreshToken ?? null,
+        isAuthenticated: Boolean(fallback),
+        sessionStatus: fallback ? "authenticated" : "anonymous",
+        effectivePermissions: fallback?.effectivePermissions ?? [],
+        savedAccounts: remaining,
+      })
     } else {
       const next: PersistedSession = {
         user: state.user,
         tenant: state.tenant,
         activeDepartment: state.activeDepartment,
-        accessToken: state.accessToken,
-        refreshToken: state.refreshToken,
         effectivePermissions: state.effectivePermissions,
-        savedAccounts: remaining,
+        savedAccounts: stripTokens(remaining),
       }
       saveSession(next)
       set({ savedAccounts: remaining })
@@ -318,10 +373,20 @@ export const usePintasAuthStore = create<AuthState>((set, get) => ({
       : []
     const next: PersistedSession = {
       ...EMPTY_SESSION,
-      savedAccounts: remaining,
+      savedAccounts: stripTokens(remaining),
     }
     setActiveTenantSlug(null)
     saveSession(next)
-    set(next)
+    set({
+      user: null,
+      tenant: null,
+      activeDepartment: null,
+      accessToken: null,
+      refreshToken: null,
+      isAuthenticated: false,
+      sessionStatus: "anonymous",
+      effectivePermissions: [],
+      savedAccounts: remaining,
+    })
   },
 }))
