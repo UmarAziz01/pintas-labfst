@@ -7,14 +7,34 @@ import { PageHeader } from "@/components/PageHeader"
 import { StatusBadge } from "@/components/shared/StatusBadge"
 import { DataTable, type DataTableColumn } from "@/components/shared/DataTable"
 import { usePlatformOverview } from "@/features/auth/api/useAuthMutations"
-import { useCreateDepartment, useCreateTenant } from "@/features/tenants/api/useTenantAdmin"
+import {
+  downloadPlatformExport,
+  downloadTextFile,
+  parseImportFile,
+  useCreateDepartment,
+  useCreateTenant,
+  useImportDepartments,
+  useImportTenants,
+  useSoftDeleteDepartment,
+  useSoftDeleteTenant,
+  useUpdateDepartment,
+  useUpdateTenant,
+  type TenantCreateInput,
+} from "@/features/tenants/api/useTenantAdmin"
 import { useDocumentTitle } from "@/hooks/useDocumentTitle"
 
 export default function PlatformTenantsPage() {
   useDocumentTitle("Kelola Tenant & Seluruh Lab")
   const overviewQ = usePlatformOverview(true)
   const createTenant = useCreateTenant()
+  const updateTenant = useUpdateTenant()
+  const deleteTenant = useSoftDeleteTenant()
+  const importTenants = useImportTenants()
+
   const createDept = useCreateDepartment()
+  const updateDept = useUpdateDepartment()
+  const deleteDept = useSoftDeleteDepartment()
+  const importDepts = useImportDepartments()
 
   const [selectedTenantFilter, setSelectedTenantFilter] = useState<string>("all")
 
@@ -81,8 +101,14 @@ export default function PlatformTenantsPage() {
       {
         key: "is_active",
         label: "Status",
-        editable: false,
-        getValue: (t) => (t.is_active ? "active" : "suspended"),
+        editable: true,
+        inputType: "select",
+        defaultValue: "true",
+        options: [
+          { value: "true", label: "Active" },
+          { value: "false", label: "Suspended" },
+        ],
+        getValue: (t) => (t.is_active ? "true" : "false"),
         render: (t) => <StatusBadge status={t.is_active ? "active" : "suspended"} />,
       },
     ],
@@ -155,18 +181,18 @@ export default function PlatformTenantsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Manajemen Tenant & Seluruh Lab"
-        subtitle="Level Platform Admin: kelola tenant dan laboratorium langsung melalui tabel (tanpa modal), atur kolom, dan konfigurasi SSO."
+        subtitle="CRUD langsung di tabel (Create, Edit, Soft Delete), pengaturan kolom, serta Import/Export massal CSV & JSON."
         icon={Globe}
       />
 
-      {/* Daftar Tenant (Inline DataTable) */}
+      {/* Daftar Tenant (Inline CRUD + Soft Delete + Import/Export) */}
       <Card>
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
             <Building2 className="h-4 w-4 text-primary" /> Daftar Tenant ({tenants.length})
           </CardTitle>
           <CardDescription>
-            Gunakan tombol &ldquo;Buat Tenant&rdquo; untuk menambah baris langsung di tabel atau &ldquo;Kolom&rdquo; untuk mengatur tampilan & urutan kolom.
+            Tambah, ubah, atau soft-delete tenant langsung pada tabel; gunakan Import/Export untuk data massal.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -190,6 +216,39 @@ export default function PlatformTenantsPage() {
                   | "government",
                 email: values.email?.trim() || undefined,
               })
+            }}
+            onInlineUpdate={async (row, values) => {
+              await updateTenant.mutateAsync({
+                id: row.id,
+                code: values.code?.trim(),
+                slug: values.slug?.trim(),
+                name: values.name?.trim(),
+                institution_type: values.institution_type as TenantCreateInput["institution_type"],
+                email: values.email?.trim() || undefined,
+                is_active: values.is_active === "true",
+              })
+            }}
+            onInlineDelete={async (row) => {
+              await deleteTenant.mutateAsync(row.id)
+            }}
+            onExportCsv={() => void downloadPlatformExport("/platform/tenants/export?format=csv", "tenants-export.csv")}
+            onExportJson={() => void downloadPlatformExport("/platform/tenants/export?format=json", "tenants-export.json")}
+            onDownloadTemplate={() =>
+              downloadTextFile(
+                "code,slug,name,institution_type,email\nCONTOH,contoh-lab,Laboratorium Contoh,university,admin@contoh.ac.id\n",
+                "template-import-tenant.csv",
+              )
+            }
+            onImportFile={async (file) => {
+              const rows = await parseImportFile(file)
+              const items: TenantCreateInput[] = rows.map((r) => ({
+                code: r.code ?? "",
+                slug: r.slug ?? "",
+                name: r.name ?? "",
+                institution_type: (r.institution_type || "university") as TenantCreateInput["institution_type"],
+                email: r.email || undefined,
+              }))
+              await importTenants.mutateAsync(items)
             }}
             rowActions={(t) => (
               <div className="inline-flex items-center gap-1.5">
@@ -215,14 +274,14 @@ export default function PlatformTenantsPage() {
         </CardContent>
       </Card>
 
-      {/* Seluruh Lab & Departemen (Inline DataTable) */}
+      {/* Seluruh Lab & Departemen (Inline CRUD + Soft Delete + Import/Export) */}
       <Card>
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
             <FlaskConical className="h-4 w-4 text-primary" /> Seluruh Lab & Departemen ({filteredDepartments.length})
           </CardTitle>
           <CardDescription>
-            Unit organisasi, program studi, dan laboratorium lintas tenant.
+            Unit organisasi, program studi, dan laboratorium lintas tenant. Soft delete otomatis menonaktifkan unit turunan.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -261,6 +320,40 @@ export default function PlatformTenantsPage() {
                 name: (values.name ?? "").trim(),
                 color_hex: values.color_hex || "#10B981",
               })
+            }}
+            onInlineUpdate={async (row, values) => {
+              await updateDept.mutateAsync({
+                id: row.id,
+                type: values.type as "faculty" | "study_program" | "laboratory" | "department",
+                code: values.code?.trim(),
+                name: values.name?.trim(),
+                color_hex: values.color_hex,
+              })
+            }}
+            onInlineDelete={async (row) => {
+              await deleteDept.mutateAsync(row.id)
+            }}
+            onExportCsv={() =>
+              void downloadPlatformExport(
+                `/platform/departments/export?format=csv${selectedTenantFilter !== "all" ? `&tenant_id=${selectedTenantFilter}` : ""}`,
+                "departments-export.csv",
+              )
+            }
+            onExportJson={() =>
+              void downloadPlatformExport(
+                `/platform/departments/export?format=json${selectedTenantFilter !== "all" ? `&tenant_id=${selectedTenantFilter}` : ""}`,
+                "departments-export.json",
+              )
+            }
+            onDownloadTemplate={() =>
+              downloadTextFile(
+                "tenant_slug,type,code,name,color_hex\nsinflab,laboratory,LAB-AI,Lab Kecerdasan Buatan,#10B981\n",
+                "template-import-lab.csv",
+              )
+            }
+            onImportFile={async (file) => {
+              const rows = await parseImportFile(file)
+              await importDepts.mutateAsync(rows)
             }}
           />
         </CardContent>
