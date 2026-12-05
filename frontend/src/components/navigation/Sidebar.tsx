@@ -23,6 +23,7 @@ import {
   UserPlus,
   Globe,
   KeyRound,
+  Users,
 } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -78,8 +79,9 @@ function initialsFromName(name: string): string {
 const PLATFORM_NAV_ITEMS = [
   { type: "link" as const, label: "Beranda", path: "/beranda", icon: LayoutDashboard },
   { type: "link" as const, label: "Kelola Tenant & Lab", path: "/platform/tenants", icon: Globe },
-  { type: "link" as const, label: "Pengaturan SSO", path: "/settings/sso", icon: KeyRound },
   { type: "link" as const, label: "Organisasi & Dept", path: "/org-units", icon: Building2 },
+  { type: "link" as const, label: "Akun & Pengguna", path: "/users", icon: Users },
+  { type: "link" as const, label: "Pengaturan SSO", path: "/settings/sso", icon: KeyRound },
   { type: "link" as const, label: "Role & Hak Akses", path: "/iam/roles", icon: ShieldCheck },
   { type: "link" as const, label: "Audit Logs", path: "/settings/audit-logs", icon: Activity },
   { type: "link" as const, label: "Profil", path: "/profil", icon: UserCircle },
@@ -103,6 +105,7 @@ const EXTERNAL_MEMBER_ITEMS = [
   { type: "link" as const, label: "Peminjaman", path: "/bookings", icon: CalendarClock },
   { type: "link" as const, label: "Ruang Lab", path: "/rooms", icon: DoorOpen },
   { type: "link" as const, label: "Portal Kampus", path: "/portal", icon: AppWindow },
+  { type: "link" as const, label: "Akun & Keanggotaan", path: "/users", icon: Users },
   { type: "link" as const, label: "Profil", path: "/profil", icon: UserCircle },
 ]
 
@@ -112,7 +115,8 @@ const GUEST_NAV_ITEMS = [
 ]
 
 const ADMIN_NAV_ITEMS = [
-  { type: "link" as const, label: "Organisasi & Periode", path: "/org-units", icon: Building2 },
+  { type: "link" as const, label: "Organisasi & Dept", path: "/org-units", icon: Building2 },
+  { type: "link" as const, label: "Akun & Pengguna", path: "/users", icon: Users },
   { type: "link" as const, label: "Role & Hak Akses", path: "/iam/roles", icon: ShieldCheck },
   { type: "link" as const, label: "Pengaturan Tenant", path: "/settings/general", icon: Settings },
   { type: "link" as const, label: "Pengaturan SSO", path: "/settings/sso", icon: KeyRound },
@@ -195,6 +199,7 @@ export default function Sidebar() {
               { type: "link" as const, label: "Peminjaman", path: "/bookings", icon: CalendarClock },
               { type: "link" as const, label: "Ruang Lab", path: "/rooms", icon: DoorOpen },
               { type: "link" as const, label: "Portal Kampus", path: "/portal", icon: AppWindow },
+              { type: "link" as const, label: "Akun & Keanggotaan", path: "/users", icon: Users },
               { type: "link" as const, label: "Profil", path: "/profil", icon: UserCircle },
             ]
 
@@ -206,11 +211,15 @@ export default function Sidebar() {
     ? ADMIN_NAV_ITEMS.filter((n) => n.label.toLowerCase().includes(searchQuery.toLowerCase()))
     : ADMIN_NAV_ITEMS
 
+  const activePermissions = activeMembership?.permissions ?? []
   const showAdminMenu = Boolean(
     user &&
       tenant &&
       !isExternalMember &&
-      (isPlatformAdmin || isTenantAdmin),
+      (isPlatformAdmin ||
+        isTenantAdmin ||
+        activePermissions.includes("member:manage") ||
+        activePermissions.includes("org_unit:manage")),
   )
 
   useEffect(() => {

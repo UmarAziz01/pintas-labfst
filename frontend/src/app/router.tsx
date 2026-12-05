@@ -70,14 +70,9 @@ const InventoryCatalogPage = lazy(() =>
   })),
 )
 
-const OrgStructurePage = lazy(() =>
-  import("@/features/admin/pages/AdminPages").then((m) => ({ default: m.OrgStructurePage })),
-)
-const RolesPermissionsPage = lazy(() =>
-  import("@/features/admin/pages/AdminPages").then((m) => ({
-    default: m.RolesPermissionsPage,
-  })),
-)
+const OrgUnitsPage = lazy(() => import("@/features/admin/pages/OrgUnitsPage"))
+const UsersAccountsPage = lazy(() => import("@/features/admin/pages/UsersAccountsPage"))
+const RolesPermissionsPage = lazy(() => import("@/features/admin/pages/RolesPermissionsPage"))
 const PortalLauncherPage = lazy(() =>
   import("@/features/admin/pages/AdminPages").then((m) => ({ default: m.PortalLauncherPage })),
 )
@@ -141,7 +136,8 @@ export function AppRouter() {
               <Route path="/rooms" element={<RoomsCatalogPage />} />
               <Route path="/practicums" element={<PracticumCatalogPage />} />
               <Route path="/inventory" element={<InventoryCatalogPage />} />
-              <Route path="/org-units" element={<OrgStructurePage />} />
+              <Route path="/org-units" element={<OrgUnitsPage />} />
+              <Route path="/users" element={<UsersAccountsPage />} />
               <Route path="/iam/roles" element={<RolesPermissionsPage />} />
               <Route path="/portal" element={<PortalLauncherPage />} />
               <Route path="/settings/general" element={<GeneralSettingsPage />} />
@@ -151,6 +147,7 @@ export function AppRouter() {
 
               <Route element={<PlatformAdminRoute />}>
                 <Route path="/platform/tenants" element={<PlatformTenantsPage />} />
+                <Route path="/platform/users" element={<UsersAccountsPage />} />
               </Route>
             </Route>
           </Route>

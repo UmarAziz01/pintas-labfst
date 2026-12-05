@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   Sun,
   UserCircle,
+  Users,
   Boxes,
   AppWindow,
 } from "lucide-react"
@@ -53,8 +54,9 @@ export function CommandPalette() {
   const { user, tenant } = usePintasAuthStore()
   const { setTheme } = useTheme()
   const { language, setLanguage } = useLanguage()
-  const canManageTenant = usePermission("tenant:manage")
+    const canManageTenant = usePermission("tenant:manage")
   const canManageOrg = usePermission("org_unit:manage")
+  const canManageMembers = usePermission("member:manage")
   const canManageRoles = usePermission("role:manage")
   const canApprove = usePermission("approval_task:act")
   const canReadAudit = usePermission("audit:read")
@@ -117,14 +119,24 @@ export function CommandPalette() {
     ]
 
     if (user?.is_platform_admin) {
-      list.push({
-        id: "nav-platform-tenants",
-        label: isEn ? "Manage Tenants & All Labs" : "Kelola Tenant & Seluruh Lab",
-        category: navGroup,
-        keywords: "platform tenant lab department org",
-        icon: Globe,
-        action: () => navigate("/platform/tenants"),
-      })
+      list.push(
+        {
+          id: "nav-platform-tenants",
+          label: isEn ? "Manage Tenants & All Labs" : "Kelola Tenant & Seluruh Lab",
+          category: navGroup,
+          keywords: "platform tenant lab department org",
+          icon: Globe,
+          action: () => navigate("/platform/tenants"),
+        },
+        {
+          id: "nav-platform-users",
+          label: isEn ? "Manage Users & Accounts" : "Akun & Pengguna",
+          category: navGroup,
+          keywords: "user akun password email username",
+          icon: Users,
+          action: () => navigate("/users"),
+        },
+      )
     }
 
     if (tenant) {
@@ -184,11 +196,21 @@ export function CommandPalette() {
       if (canManageOrg) {
         list.push({
           id: "nav-org-units",
-          label: isEn ? "Organization Structure" : "Struktur Organisasi",
+          label: isEn ? "Organization Structure" : "Organisasi & Departemen",
           category: navGroup,
           keywords: "org unit fakultas prodi lab",
           icon: Building2,
           action: () => navigate("/org-units"),
+        })
+      }
+      if (canManageMembers && !user?.is_platform_admin) {
+        list.push({
+          id: "nav-tenant-users",
+          label: isEn ? "Manage Accounts & Members" : "Akun & Pengguna",
+          category: navGroup,
+          keywords: "user member akun password email username",
+          icon: Users,
+          action: () => navigate("/users"),
         })
       }
       if (canManageRoles) {
