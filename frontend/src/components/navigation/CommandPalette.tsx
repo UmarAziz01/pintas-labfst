@@ -16,6 +16,7 @@ import {
   buildNavGroups,
 } from "@/core/auth/navigation"
 import { useEffectivePermissions } from "@/core/auth/useEffectivePermissions"
+import { usePintasAuthStore } from "@/core/auth/authStore"
 import { useTheme } from "@/components/providers/theme-provider"
 import { useLanguage } from "@/components/providers/language-provider"
 
@@ -45,6 +46,7 @@ export function CommandPalette() {
   const { language, setLanguage } = useLanguage()
   /** Permission efektif user — sumber yang sama dengan Sidebar. */
   const permissions = useEffectivePermissions()
+  const { user } = usePintasAuthStore()
 
   const isEn = language === "en"
 
@@ -82,7 +84,9 @@ export function CommandPalette() {
       })
     }
 
-    for (const group of buildNavGroups(NAV_GROUPS, permissions)) {
+    for (const group of buildNavGroups(NAV_GROUPS, permissions, {
+      isPlatformAdmin: Boolean(user?.is_platform_admin),
+    })) {
       for (const item of group.items) {
         list.push({
           id: `nav-${item.path}`,
@@ -139,7 +143,7 @@ export function CommandPalette() {
     )
 
     return list
-  }, [isEn, permissions, navigate, setTheme, setLanguage])
+  }, [isEn, permissions, user?.is_platform_admin, navigate, setTheme, setLanguage])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()

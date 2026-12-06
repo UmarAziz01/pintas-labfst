@@ -140,8 +140,11 @@ export default function Sidebar() {
    * item yang lolos dibuang, sehingga tidak ada header kosong.
    */
   const visibleGroups = useMemo(
-    () => buildNavGroups(NAV_GROUPS, effectivePermissions),
-    [effectivePermissions],
+    () =>
+      buildNavGroups(NAV_GROUPS, effectivePermissions, {
+        isPlatformAdmin: Boolean(user?.is_platform_admin),
+      }),
+    [effectivePermissions, user?.is_platform_admin],
   )
 
   const visiblePersonalItems = useMemo(
@@ -256,6 +259,28 @@ export default function Sidebar() {
     localStorage.setItem(SIDEBAR_OPEN_GROUPS_KEY, JSON.stringify(openGroups))
   }, [openGroups])
 
+  useEffect(() => {
+  const handleKeyDown = (e: KeyboardEvent) => {
+    // Mendukung Ctrl + / (Windows/Linux) dan Cmd + / (macOS)
+    if ((e.ctrlKey || e.metaKey) && e.key === "/") {
+      // Cegah trigger saat user sedang mengetik di form/editor
+      const target = e.target as HTMLElement;
+      const isTyping =
+        target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.isContentEditable;
+
+      if (isTyping) return;
+
+      e.preventDefault(); // Mencegah perilaku default browser (seperti Quick Find di Firefox)
+      setIsCollapsed((prev) => !prev);
+    }
+  };
+
+  window.addEventListener("keydown", handleKeyDown);
+  return () => window.removeEventListener("keydown", handleKeyDown);
+}, []);
+
   const toggleGroup = (groupId: string, open: boolean) => {
     setOpenGroups((prev) =>
       open ? [...new Set([...prev, groupId])] : prev.filter((g) => g !== groupId),
@@ -331,10 +356,19 @@ export default function Sidebar() {
                   height={28}
                   className="h-7 w-7 shrink-0"
                 />
-                <span className="font-bold text-sm tracking-tight truncate">
-                  Pintas
-                  {/* {tenant?.name ?? "Pintas Lab"} */}
-                </span>
+                <div className="flex flex-col min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-bold text-sm tracking-tight leading-none truncate">
+                      Pintas
+                    </span>
+                    <span className="px-1.5 py-0.5 text-[10px] font-medium leading-none rounded-full bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400 shrink-0">
+                      v0.1.1 (beta)
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-muted-foreground leading-tight truncate mt-0.5">
+                    One Gate SIM Lab
+                  </span>
+                </div>
               </Link>
               <button
                 type="button"
@@ -351,14 +385,14 @@ export default function Sidebar() {
                 type="button"
                 className="group relative h-9 w-9 flex items-center justify-center rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
                 onClick={() => setIsCollapsed(false)}
-                title="Buka sidebar"
+                title={isCollapsed ? "Buka sidebar (Ctrl + /)" : "Tutup sidebar (Ctrl + /)"}
               >
                 <img
                   src="/favicon.svg"
                   alt="Pintas"
                   width={24}
                   height={24}
-                  className="h-6 w-6 shrink-0"
+                  className="h-6 w-6 shrink-0 transition-opacity duration-150 group-hover:opacity-0"
                 />
                 <PanelLeftOpen className="h-4 w-4 absolute text-primary opacity-0 transition-opacity duration-150 group-hover:opacity-100" />
               </button>

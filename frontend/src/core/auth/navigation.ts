@@ -60,6 +60,13 @@ export interface NavGroup {
   label: string
   icon: ComponentType<{ className?: string }>
   items: NavItem[]
+  /**
+   * Grup khusus platform admin. Permission tetap dipakai sebagai pagar
+   * tambahan, tapi status platform admin yang memutuskan — menu platform
+   * tidak boleh muncul untuk user biasa yang hanya punya izin مثل
+   * `member:manage`.
+   */
+  platformOnly?: boolean
 }
 
 /**
@@ -81,6 +88,7 @@ export const NAV_GROUPS: NavGroup[] = [
     id: "platform",
     label: "Platform",
     icon: Globe,
+    platformOnly: true,
     items: [
       {
         label: "Kelola Tenant & Lab",
@@ -93,7 +101,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "Akun & Pengguna Global",
         path: "/platform/users",
         icon: Users,
-        permission: ["platform:tenants_manage", "member:manage"],
+        permission: ["platform:tenants_manage"],
         hint: "Kelola seluruh akun lintas tenant",
       },
     ],
@@ -310,12 +318,18 @@ export function filterItemsByPermission(
 /**
  * Bangun daftar group yang sudah difilter: group tanpa item yang lolos
  * dibuang seluruhnya (tidak menampilkan group kosong).
+ *
+ * Grup berflag `platformOnly` hanya tampil untuk platform admin — permission
+ * biasa (mis. `member:manage`) tidak cukup untuk membuka menu platform.
  */
 export function buildNavGroups(
   groups: NavGroup[],
   permissions: string[] | undefined,
+  options: { isPlatformAdmin?: boolean } = {},
 ): NavGroup[] {
+  const isPlatformAdmin = options.isPlatformAdmin ?? false
   return groups
+    .filter((group) => !group.platformOnly || isPlatformAdmin)
     .map((group) => ({ ...group, items: filterItemsByPermission(group.items, permissions) }))
     .filter((group) => group.items.length > 0)
 }
