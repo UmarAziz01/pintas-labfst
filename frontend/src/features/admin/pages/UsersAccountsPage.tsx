@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react"
 import { Link } from "react-router-dom"
-import { Building2, Check, FlaskConical, IdCard, KeyRound, Shield, UserCheck, Users, X } from "lucide-react"
+import { Building2, Check, FlaskConical, IdCard, KeyRound, Shield, Users, X } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { PageHeader } from "@/components/PageHeader"
+import { Spinner } from "@/components/Spinner"
 import { StatusBadge } from "@/components/shared/StatusBadge"
 import { DataTable, type DataTableColumn } from "@/components/shared/DataTable"
 import { usePintasAuthStore } from "@/core/auth/authStore"
@@ -41,13 +42,22 @@ export default function UsersAccountsPage() {
   const activeMembership = (workspacesQ.data?.tenants ?? []).find((t) => t.id === tenant?.id)
   const roleCodes = activeMembership?.role_codes ?? []
 
+  const effectivePermissions = useEffectivePermissions()
+  // Penentuan halaman mengikuti HAK AKSES, bukan kode role: siapa pun yang
+  // memegang izin "kelola anggota" wajib melihat dan mengelola seluruh akun.
+  const canManageMembers = hasPermission(effectivePermissions, ["member:manage"])
+  const canReadMembers = hasPermission(effectivePermissions, ["member:read"])
+
   const tier: HierarchyTier = useMemo(() => {
     if (user?.is_platform_admin) return "platform"
     if (roleCodes.includes("TENANT_ADMIN")) return "tenant"
     if (roleCodes.includes("DEKAN_KAPRODI")) return "org"
     if (roleCodes.some((r) => ["KALAB", "ASLAB"].includes(r))) return "department"
+    // Izin kelola anggota tetap membuka halaman akun penuh walau kode role-nya
+    // tidak dikenal — mis. dari user override.
+    if (canManageMembers) return "department"
     return "member"
-  }, [user?.is_platform_admin, roleCodes])
+  }, [user?.is_platform_admin, roleCodes, canManageMembers])
 
   const usersQ = useManagedUsers()
   const platformOverviewQ = usePlatformOverview(tier === "platform")
@@ -58,10 +68,8 @@ export default function UsersAccountsPage() {
   const deleteUser = useSoftDeleteManagedUser()
 
   // Data pengenal (NIP/NIM/KTP) hanya relevan di dalam satu tenant.
-  const canManageIdentities = tier !== "member" && tier !== "platform"
-  const profilesQ = useMemberProfiles(canManageIdentities)
-  const effectivePermissions = useEffectivePermissions()
-  const canManageMemberIdentities = hasPermission(effectivePermissions, ["member:manage"])
+  const canManageIdentities = tier !== "platform" && canManageMembers
+  const profilesQ = useMemberProfiles(canReadMembers)
 
   const [memberTypeFilter, setMemberTypeFilter] = useState<"all" | "internal" | "external">("all")
   const [unitFilter, setUnitFilter] = useState<string>("all")
@@ -153,60 +161,33 @@ export default function UsersAccountsPage() {
 
   type UserTableRow = ManagedUserRow & Record<string, unknown>
 
-  // 4. MEMBER VIEW (Internal Dosen/Mahasiswa & External Guest)
-  if (tier === "member") {
-    const isExternal = activeMembership?.member_type === "external"
+  if (effectivePermissions === undefined) {
+    return (
+      <div className="flex justify-center py-16">
+        <Spinner size="md" />
+      </div>
+    )
+  }
+
+  if (!canReadMembers) {
     return (
       <div className="space-y-6">
         <PageHeader
-          title="Akun & Keanggotaan Saya"
-          subtitle="Ringkasan akun pribadi, tipe keanggotaan (Internal/Eksternal), dan unit terhubung."
-          icon={UserCheck}
+          title="Akun & Keanggotaan"
+          subtitle="Daftar akun anggota tenant."
+          icon={Users}
         />
-
-        <div className="grid md:grid-cols-2 gap-4">
-    <Card>
-            <CardHeader>
-              <CardTitle className="text-base">{user?.full_name ?? "Pengguna"}</CardTitle>
-              <CardDescription>{user?.email}</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2.5 text-xs">
-              <div className="flex justify-between py-1 border-b">
-                <span className="text-muted-foreground">Username</span>
-                <span className="font-mono font-medium">{user?.username ?? "-"}</span>
-              </div>
-              <div className="flex justify-between py-1 border-b">
-                <span className="text-muted-foreground">Tipe Anggota</span>
-                <StatusBadge status={isExternal ? "external" : "internal"} />
-              </div>
-              <div className="flex justify-between py-1 border-b">
-                <span className="text-muted-foreground">Tenant / Institusi</span>
-                <span className="font-medium">{tenant?.name ?? "Belum terhubung"}</span>
-              </div>
-              <div className="flex justify-between py-1">
-                <span className="text-muted-foreground">Organisasi / Departemen</span>
-                <span className="font-medium">{activeDepartment?.name ?? "Semua Unit Terbuka"}</span>
-              </div>
-            </CardContent>
-          </Card>
-
-    <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Pengaturan Akun & Tampilan</CardTitle>
-              <CardDescription>
-                Kelola profil pribadi, preferensi bahasa, tema tampilan, dan keamanan akun Anda.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-wrap gap-2">
+        <Card>
+          <CardContent className="py-10 text-center text-sm text-muted-foreground">
+            Anda belum memiliki izin untuk melihat direktori anggota tenant ini.
+            Data keanggotaan Anda sendiri tersedia di halaman Profil.
+            <div className="mt-4 flex justify-center">
               <Button size="sm" variant="outline" render={<Link to="/profil" />}>
-                Lihat Profil Lengkap
+                Buka Profil Saya
               </Button>
-              <Button size="sm" render={<Link to="/settings/general" />}>
-                Preferensi Tema & Bahasa
-              </Button>
-            </CardContent>
-          </Card>
-        </div>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     )
   }
@@ -241,14 +222,14 @@ export default function UsersAccountsPage() {
     {
       key: "full_name",
       label: "Nama Lengkap",
-      editable: true,
+      editable: canManageMembers,
       placeholder: "Nama Pengguna",
       render: (u) => <span className="font-semibold">{u.full_name}</span>,
     },
     {
       key: "username",
       label: "Username",
-      editable: true,
+      editable: canManageMembers,
       placeholder: "username_unik",
       getValue: (u) => u.username ?? "",
       render: (u) => <span className="font-mono text-muted-foreground">{u.username || "-"}</span>,
@@ -256,14 +237,14 @@ export default function UsersAccountsPage() {
     {
       key: "email",
       label: "Email",
-      editable: true,
+      editable: canManageMembers,
       inputType: "email",
       placeholder: "user@uinsa.ac.id",
     },
     {
       key: "phone",
       label: "No. Telepon",
-      editable: true,
+      editable: canManageMembers,
       placeholder: "0812...",
       getValue: (u) => u.phone ?? "",
       render: (u) => <span className="text-muted-foreground">{u.phone || "-"}</span>,
@@ -273,7 +254,7 @@ export default function UsersAccountsPage() {
           {
             key: "tenant_id",
             label: "Akses Tenant & Org",
-            editable: true,
+            editable: canManageMembers,
             editableOnEdit: false,
             inputType: "select" as const,
             defaultValue: "",
@@ -309,7 +290,7 @@ export default function UsersAccountsPage() {
             key: "role_code",
             label: "Role Awal",
             defaultVisible: false,
-            editable: true,
+            editable: canManageMembers,
             editableOnEdit: false,
             inputType: "select" as const,
             defaultValue: "",
@@ -322,7 +303,7 @@ export default function UsersAccountsPage() {
           {
             key: "member_type",
             label: "Tipe Member",
-            editable: true,
+            editable: canManageMembers,
             inputType: "select" as const,
             defaultValue: "internal",
             options: [
@@ -335,7 +316,7 @@ export default function UsersAccountsPage() {
           {
             key: "org_unit_id",
             label: "Org / Dept",
-            editable: true,
+            editable: canManageMembers,
             inputType: "select" as const,
             defaultValue: activeDepartment?.id ?? orgUnits[0]?.id ?? "",
             options: [
@@ -356,7 +337,7 @@ export default function UsersAccountsPage() {
           {
             key: "role_code",
             label: "Role",
-            editable: true,
+            editable: canManageMembers,
             inputType: "select" as const,
             defaultValue: roleOptions[0]?.value ?? "MAHASISWA",
             options: roleOptions,
@@ -395,7 +376,7 @@ export default function UsersAccountsPage() {
     {
       key: "status",
       label: "Status",
-      editable: true,
+      editable: canManageMembers,
       inputType: "select",
       defaultValue: "active",
       options: [
@@ -409,7 +390,7 @@ export default function UsersAccountsPage() {
       key: "password",
       label: "Password Awal",
       defaultVisible: false,
-      editable: true,
+      editable: canManageMembers,
       editableOnEdit: false,
       placeholder: "Min. 8 karakter",
       getValue: () => "",
@@ -417,9 +398,9 @@ export default function UsersAccountsPage() {
     },
   ]
 
-  const headerMeta: Record<Exclude<HierarchyTier, "member">, { title: string; subtitle: string; icon: typeof Users }> = {
+  const headerMeta: Record<HierarchyTier, { title: string; subtitle: string; icon: typeof Users }> = {
     platform: {
-      title: "Akun & Pengguna Global (Level Platform)",
+      title: "Akun & Pengguna Global",
       subtitle: "Kelola seluruh akun lintas tenant: buat akun, ubah username/email/nama, reset password, dan soft delete.",
       icon: Shield,
     },
@@ -437,6 +418,11 @@ export default function UsersAccountsPage() {
       title: `Akun Departemen / Lab (${activeDepartment?.name ?? "Unit Lab"})`,
       subtitle: "Level Departemen/Lab: kelola asisten lab, dosen, mahasiswa praktikan, dan peserta eksternal unit ini.",
       icon: FlaskConical,
+    },
+    member: {
+      title: `Akun & Member (${tenant?.name ?? "Tenant"})`,
+      subtitle: "Direktori akun anggota tenant ini. Pengubahan data butuh izin “Kelola Anggota”.",
+      icon: Users,
     },
   }
 
@@ -481,7 +467,9 @@ export default function UsersAccountsPage() {
         <CardHeader>
           <CardTitle className="text-base">Daftar Akun ({scopedUsers.length})</CardTitle>
           <CardDescription>
-            Ubah nama, username, email, nomor telepon, tipe member (internal/eksternal), atau reset password langsung di tabel.
+            {canManageMembers
+              ? "Ubah nama, username, email, nomor telepon, tipe member (internal/eksternal), atau reset password langsung di tabel."
+              : "Daftar akun anggota tenant ini. Pengubahan data tersedia bagi pemegang izin “Kelola Anggota”."}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -491,59 +479,63 @@ export default function UsersAccountsPage() {
             data={rowsWithIdentity as UserTableRow[]}
             getRowId={(u) => u.id}
             isLoading={usersQ.isLoading}
-            enableSelection
+            enableSelection={canManageMembers}
             searchPlaceholder="Cari nama, username, atau email..."
             createLabel="Buat Akun Baru"
-            renderBulkActions={({ selectedIds, clearSelection }) => (
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs font-semibold">
-                  <span className="rounded-full bg-primary text-primary-foreground px-2.5 py-0.5">
-                    {selectedIds.length} user dipilih
-                  </span>
-                  <button
-                    type="button"
-                    onClick={clearSelection}
-                    className="text-muted-foreground hover:text-foreground underline font-normal"
-                  >
-                    Batal
-                  </button>
-                </div>
+            renderBulkActions={
+              canManageMembers
+                ? ({ selectedIds, clearSelection }) => (
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 text-xs font-semibold">
+                        <span className="rounded-full bg-primary text-primary-foreground px-2.5 py-0.5">
+                          {selectedIds.length} user dipilih
+                        </span>
+                        <button
+                          type="button"
+                          onClick={clearSelection}
+                          className="text-muted-foreground hover:text-foreground underline font-normal"
+                        >
+                          Batal
+                        </button>
+                      </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  {tier === "platform" && (
-                    <Button
-                      size="sm"
-                      className="h-8 text-xs"
-                      disabled={bulkBusy}
-                      onClick={() =>
-                        openAccessDialog("bulk", selectedIds)
-                      }
-                    >
-                      <Building2 className="h-3.5 w-3.5 mr-1" /> Atur Akses ({selectedIds.length})
-                    </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="destructive"
-                    className="h-8 text-xs"
-                    disabled={bulkBusy}
-                    onClick={async () => {
-                      setBulkBusy(true)
-                      try {
-                        for (const uid of selectedIds) {
-                          await deleteUser.mutateAsync(uid)
-                        }
-                        clearSelection()
-                      } finally {
-                        setBulkBusy(false)
-                      }
-                    }}
-                  >
-                    Soft Delete ({selectedIds.length})
-                  </Button>
-                </div>
-              </div>
-            )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {tier === "platform" && (
+                          <Button
+                            size="sm"
+                            className="h-8 text-xs"
+                            disabled={bulkBusy}
+                            onClick={() =>
+                              openAccessDialog("bulk", selectedIds)
+                            }
+                          >
+                            <Building2 className="h-3.5 w-3.5 mr-1" /> Atur Akses ({selectedIds.length})
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          className="h-8 text-xs"
+                          disabled={bulkBusy}
+                          onClick={async () => {
+                            setBulkBusy(true)
+                            try {
+                              for (const uid of selectedIds) {
+                                await deleteUser.mutateAsync(uid)
+                              }
+                              clearSelection()
+                            } finally {
+                              setBulkBusy(false)
+                            }
+                          }}
+                        >
+                          Soft Delete ({selectedIds.length})
+                        </Button>
+                      </div>
+                    </div>
+                  )
+                : undefined
+            }
             toolbarExtra={
               tier !== "platform" ? (
                 <div className="flex items-center gap-1.5">
@@ -575,111 +567,128 @@ export default function UsersAccountsPage() {
                 </div>
               ) : undefined
             }
-            onInlineCreate={async (values) => {
-              await createUser.mutateAsync({
-                email: (values.email ?? "").trim(),
-                username: values.username?.trim() || undefined,
-                full_name: (values.full_name ?? "").trim(),
-                phone: values.phone?.trim() || undefined,
-                password: values.password?.trim() || "Sinflab123!",
-                member_type: (values.member_type || "internal") as "internal" | "external",
-                tenant_id: tier === "platform" && values.tenant_id ? values.tenant_id : undefined,
-                role_code: values.role_code || undefined,
-                org_unit_id:
-                  tier !== "platform"
-                    ? values.org_unit_id || activeDepartment?.id || undefined
-                    : undefined,
-              })
-            }}
-            onInlineUpdate={async (row, values) => {
-              await updateUser.mutateAsync({
-                id: row.id,
-                email: values.email?.trim(),
-                username: values.username?.trim() || undefined,
-                full_name: values.full_name?.trim(),
-                phone: values.phone?.trim() || undefined,
-                status: values.status as "active" | "suspended" | "inactive",
-                member_type: values.member_type as "internal" | "external" | undefined,
-                role_code:
-                  tier !== "platform" && values.role_code ? values.role_code : undefined,
-                org_unit_id:
-                  tier !== "platform" && values.org_unit_id ? values.org_unit_id : undefined,
-              })
-            }}
-            onInlineDelete={async (row) => {
-              await deleteUser.mutateAsync(row.id)
-            }}
-            rowActions={(row) =>
-              resetTargetId === row.id ? (
-                <div className="inline-flex items-center gap-1">
-                  <Input
-                    type="password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Password baru (min 8)"
-                    className="h-7 w-36 text-xs"
-                  />
-                  <Button
-                    size="sm"
-                    className="h-7 px-2 text-xs"
-                    disabled={newPassword.length < 8 || resetPassword.isPending}
-                    onClick={async () => {
-                      await resetPassword.mutateAsync({ id: row.id, new_password: newPassword })
-                      setResetTargetId(null)
-                      setNewPassword("")
-                    }}
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 px-2 text-xs"
-                    onClick={() => {
-                      setResetTargetId(null)
-                      setNewPassword("")
-                    }}
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              ) : (
-                <div className="inline-flex items-center gap-1.5">
-                  {tier === "platform" && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      className="h-7 px-2 text-xs"
-                      onClick={() =>
-                        openAccessDialog("single", [row.id])
-                      }
-                    >
-                      <Building2 className="h-3 w-3 mr-1" /> Akses Tenant/Org
-                    </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 px-2 text-xs"
-                    onClick={() => {
-                      setResetTargetId(row.id)
-                      setNewPassword("")
-                    }}
-                  >
-                    <KeyRound className="h-3 w-3 mr-1" /> Reset Password
-                  </Button>
-                  {canManageIdentities ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 px-2 text-xs"
-                      onClick={() => setIdentityTargetId(row.id)}
-                    >
-                      <IdCard className="h-3 w-3 mr-1" /> Data Pengenal
-                    </Button>
-                  ) : null}
-                </div>
-              )
+            onInlineCreate={
+              canManageMembers
+                ? async (values) => {
+                    await createUser.mutateAsync({
+                      email: (values.email ?? "").trim(),
+                      username: values.username?.trim() || undefined,
+                      full_name: (values.full_name ?? "").trim(),
+                      phone: values.phone?.trim() || undefined,
+                      password: values.password?.trim() || "Sinflab123!",
+                      member_type: (values.member_type || "internal") as "internal" | "external",
+                      tenant_id: tier === "platform" && values.tenant_id ? values.tenant_id : undefined,
+                      role_code: values.role_code || undefined,
+                      org_unit_id:
+                        tier !== "platform"
+                          ? values.org_unit_id || activeDepartment?.id || undefined
+                          : undefined,
+                    })
+                  }
+                : undefined
+            }
+            onInlineUpdate={
+              canManageMembers
+                ? async (row, values) => {
+                    await updateUser.mutateAsync({
+                      id: row.id,
+                      email: values.email?.trim(),
+                      username: values.username?.trim() || undefined,
+                      full_name: values.full_name?.trim(),
+                      phone: values.phone?.trim() || undefined,
+                      status: values.status as "active" | "suspended" | "inactive",
+                      member_type: values.member_type as "internal" | "external" | undefined,
+                      role_code:
+                        tier !== "platform" && values.role_code ? values.role_code : undefined,
+                      org_unit_id:
+                        tier !== "platform" && values.org_unit_id ? values.org_unit_id : undefined,
+                    })
+                  }
+                : undefined
+            }
+            onInlineDelete={
+              canManageMembers
+                ? async (row) => {
+                    await deleteUser.mutateAsync(row.id)
+                  }
+                : undefined
+            }
+            rowActions={
+              canManageMembers || canManageIdentities || tier === "platform"
+                ? (row) =>
+                    resetTargetId === row.id ? (
+                      <div className="inline-flex items-center gap-1">
+                        <Input
+                          type="password"
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          placeholder="Password baru (min 8)"
+                          className="h-7 w-36 text-xs"
+                        />
+                        <Button
+                          size="sm"
+                          className="h-7 px-2 text-xs"
+                          disabled={newPassword.length < 8 || resetPassword.isPending}
+                          onClick={async () => {
+                            await resetPassword.mutateAsync({ id: row.id, new_password: newPassword })
+                            setResetTargetId(null)
+                            setNewPassword("")
+                          }}
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => {
+                            setResetTargetId(null)
+                            setNewPassword("")
+                          }}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    ) : (
+                      <div className="inline-flex items-center gap-1.5">
+                        {tier === "platform" && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            className="h-7 px-2 text-xs"
+                            onClick={() =>
+                              openAccessDialog("single", [row.id])
+                            }
+                          >
+                            <Building2 className="h-3 w-3 mr-1" /> Akses Tenant/Org
+                          </Button>
+                        )}
+                        {canManageMembers ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-xs"
+                            onClick={() => {
+                              setResetTargetId(row.id)
+                              setNewPassword("")
+                            }}
+                          >
+                            <KeyRound className="h-3 w-3 mr-1" /> Reset Password
+                          </Button>
+                        ) : null}
+                        {canManageIdentities ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-xs"
+                            onClick={() => setIdentityTargetId(row.id)}
+                          >
+                            <IdCard className="h-3 w-3 mr-1" /> Data Pengenal
+                          </Button>
+                        ) : null}
+                      </div>
+                    )
+                : undefined
             }
           />
         </CardContent>
@@ -695,7 +704,7 @@ export default function UsersAccountsPage() {
         onOpenChange={(next) => {
           if (!next) setIdentityTargetId(null)
         }}
-        canDelete={canManageMemberIdentities}
+        canDelete={canManageMembers}
       />
 
       {tier === "platform" ? (

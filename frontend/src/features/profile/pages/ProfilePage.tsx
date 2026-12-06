@@ -23,6 +23,7 @@ import { useChangePassword, useUpdateMyProfile } from "@/features/auth/api/useAu
 import { useMyMemberProfile } from "@/features/tenants/api/useMemberIdentities"
 import { normalizeApiError } from "@/core/api/errorHandler"
 import { usePintasAuthStore, type AuthUser } from "@/core/auth/authStore"
+import { useWorkspaces } from "@/core/auth/useWorkspaces"
 import { useDocumentTitle } from "@/hooks/useDocumentTitle"
 
 export default function ProfilePage() {
@@ -45,6 +46,8 @@ export default function ProfilePage() {
       />
 
       <AccountCard user={user} tenantName={tenant ? `${tenant.name} (${tenant.slug})` : null} />
+
+      <MembershipCard />
 
       <Card>
         <CardHeader>
@@ -74,6 +77,48 @@ export default function ProfilePage() {
 
       <PasswordCard />
     </div>
+  )
+}
+
+function MembershipCard() {
+  const { tenant, activeDepartment } = usePintasAuthStore()
+  const workspacesQ = useWorkspaces()
+  const membership = (workspacesQ.data?.tenants ?? []).find((t) => t.id === tenant?.id)
+  const roleCodes = membership?.role_codes ?? []
+  const memberType = membership?.member_type ?? "internal"
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Keanggotaan</CardTitle>
+        <CardDescription>
+          Ringkasan keanggotaan Anda: tipe anggota, tenant, unit terhubung, dan role
+          yang dipakai.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-2.5 text-sm">
+        <div className="flex justify-between gap-4 border-b py-1">
+          <span className="text-muted-foreground">Tipe Anggota</span>
+          <StatusBadge status={memberType === "external" ? "external" : "internal"} />
+        </div>
+        <div className="flex justify-between gap-4 border-b py-1">
+          <span className="text-muted-foreground">Tenant / Institusi</span>
+          <span className="font-medium">{tenant?.name ?? "Belum terhubung"}</span>
+        </div>
+        <div className="flex justify-between gap-4 border-b py-1">
+          <span className="text-muted-foreground">Organisasi / Departemen</span>
+          <span className="font-medium">
+            {activeDepartment?.name ?? "Semua Unit Terbuka"}
+          </span>
+        </div>
+        <div className="flex justify-between gap-4 py-1">
+          <span className="text-muted-foreground">Role</span>
+          <span className="font-mono text-xs">
+            {roleCodes.length > 0 ? roleCodes.join(", ") : "-"}
+          </span>
+        </div>
+      </CardContent>
+    </Card>
   )
 }
 
