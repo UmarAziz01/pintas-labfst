@@ -5,6 +5,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import jwt
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exceptions import (
@@ -16,6 +17,7 @@ from app.common.exceptions import (
 )
 from app.core.config import settings
 from app.core.oidc import OIDCClient, generate_pkce_pair
+from app.core.policy_engine import scope_matches
 from app.core.redis import get_redis
 from app.core.security import (
     create_access_token,
@@ -30,9 +32,11 @@ from app.modules.auth.repository import AuthRepository
 from app.modules.auth.schemas import (
     AuthTenantInfo,
     AuthUserInfo,
+    ChangePasswordRequest,
     JoinTenantRequest,
     LoginRequest,
     LogoutRequest,
+    ProfileUpdateRequest,
     RefreshRequest,
     RegisterRequest,
     SSOAuthorizeResponse,
@@ -43,8 +47,11 @@ from app.modules.auth.schemas import (
     WorkspacesResponse,
     WorkspaceTenantInfo,
 )
+from app.modules.iam.models import UserRole
+from app.modules.org_units.models import OrgUnit
 from app.modules.tenants.models import Tenant
 from app.modules.users.models import TenantMember, User
+from app.modules.users.service import MemberService
 
 
 def _hash_refresh_token(token: str) -> str:
@@ -75,6 +82,23 @@ class AuthService:
                 raise TenantNotFound(f"Tenant '{tenant_slug}' not found or inactive.")
             return tenant
         return None
+
+    async def _sole_tenant_membership(
+        self, user_id: uuid.UUID
+    ) -> tuple[Tenant | None, TenantMember | None]:
+        """Keanggotaan tenant tunggal seorang anggota.
+
+        Dipakai saat login tanpa tenant yang dipilih: anggota yang hanya punya
+        satu tenant langsung masuk ke tenant itu, bukan dianggap tamu.
+        """
+        tenants = await self.repo.list_user_tenants(user_id)
+        if len(tenants) != 1:
+            return None, None
+        tenant = tenants[0][0]
+        member = await self.repo.get_tenant_member(tenant.id, user_id)
+        if member is None or member.status != "active":
+            return None, None
+        return tenant, member
 
     async def _issue_session_tokens(
         self,
@@ -120,7 +144,7 @@ class AuthService:
             access_token=access_token,
             refresh_token=refresh_token,
             expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-            user=self._to_auth_user_info(
+            user=await self._to_auth_user_info(
                 user,
                 is_admin=is_admin,
                 tenant_id=tenant.id if tenant else None,
@@ -167,7 +191,6 @@ class AuthService:
             username=payload.username,
             full_name=payload.full_name,
             password_hash=hash_password(payload.password),
-            phone=payload.phone,
         )
 
         member: TenantMember | None = None
@@ -178,6 +201,12 @@ class AuthService:
                 member_type=payload.member_type,
                 status="active",
             )
+            # Nomor telepon disimpan pada data anggota (member_phones) —
+            # satu-satunya tempat nomor telepon, sama seperti email di akun.
+            if payload.phone:
+                await MemberService(self.db).set_primary_phone(
+                    tenant.id, user.id, payload.phone
+                )
 
         await self.repo.record_login_history(
             tenant_id=tenant.id if tenant else None,
@@ -259,6 +288,11 @@ class AuthService:
                     user_agent=user_agent,
                 )
                 raise PermissionDenied("User is not an active member of this tenant.")
+        elif not is_admin:
+            # Tanpa tenant yang dipilih, anggota yang hanya punya satu tenant
+            # akan tampak seperti tamu. Tenant tunggal itu langsung dipakai.
+            tenant, member = await self._sole_tenant_membership(user.id)
+            tenant_id = tenant.id if tenant else None
 
         await self.repo.record_login_history(
             tenant_id=tenant_id,
@@ -304,6 +338,10 @@ class AuthService:
         member = (
             await self.repo.get_tenant_member(tenant.id, user.id) if tenant is not None else None
         )
+        if tenant is None and not is_admin:
+            # Sesi lama bisa dibuat tanpa tenant; anggota tenant tunggal tetap
+            # perlu tenant-nya aktif agar tidak diperlakukan sebagai tamu.
+            tenant, member = await self._sole_tenant_membership(user.id)
 
         return await self._issue_session_tokens(
             user=user,
@@ -490,7 +528,7 @@ class AuthService:
         except Exception:
             return UserPreferences()
 
-    def _to_auth_user_info(
+    async def _to_auth_user_info(
         self,
         user: User,
         *,
@@ -503,7 +541,7 @@ class AuthService:
             email=user.email,
             username=getattr(user, "username", None),
             full_name=user.full_name,
-            phone=user.phone,
+            phone=await MemberService(self.db).primary_phone(user.id, tenant_id),
             avatar_url=user.avatar_url,
             status=user.status,
             is_platform_admin=is_admin,
@@ -524,12 +562,65 @@ class AuthService:
         member = (
             await self.repo.get_tenant_member(tenant_id, user.id) if tenant_id else None
         )
-        return self._to_auth_user_info(
+        return await self._to_auth_user_info(
             user,
             is_admin=is_admin,
             tenant_id=tenant_id,
             member_type=member.member_type if member else None,
         )
+
+    async def update_profile(
+        self,
+        user_id: uuid.UUID,
+        payload: ProfileUpdateRequest,
+        *,
+        tenant_id: uuid.UUID | None = None,
+    ) -> AuthUserInfo:
+        """Perbarui data akun milik pengguna sendiri.
+
+        Email yang diubah kembali menjadi belum terverifikasi — akun tidak
+        bisa logout dari email lama sebelum verifikasi ulang.
+        """
+        user = await self.repo.get_user_by_id(user_id)
+        if user is None:
+            raise UnauthorizedError("User not found.")
+
+        if payload.full_name is not None:
+            user.full_name = payload.full_name.strip()
+
+        if payload.email is not None:
+            new_email = payload.email.strip().lower()
+            if new_email != user.email:
+                existing = await self.repo.get_user_by_email(new_email)
+                if existing is not None and existing.id != user.id:
+                    raise ConflictError("Email is already registered.")
+                user.email = new_email
+                user.email_verified_at = None
+
+        await self.db.commit()
+        await self.db.refresh(user)
+        return await self.get_me(user.id, tenant_id)
+
+    async def change_password(
+        self,
+        user_id: uuid.UUID,
+        payload: ChangePasswordRequest,
+    ) -> None:
+        """Ganti password akun sendiri memakai password saat ini."""
+        user = await self.repo.get_user_by_id(user_id)
+        if user is None:
+            raise UnauthorizedError("User not found.")
+        if not user.password_hash or not verify_password(
+            payload.current_password, user.password_hash
+        ):
+            raise UnauthorizedError("Password saat ini salah.")
+        if payload.current_password == payload.new_password:
+            raise BadRequestError("Password baru harus berbeda dari password lama.")
+
+        user.password_hash = hash_password(payload.new_password)
+        user.password_updated_at = datetime.now(UTC)
+        user.must_change_password = False
+        await self.db.commit()
 
     async def update_preferences(
         self,
@@ -547,6 +638,52 @@ class AuthService:
         await self.db.refresh(user)
         return self._parse_preferences(user.preferences)
 
+    async def _user_role_scopes(
+        self, user_id: uuid.UUID, tenant_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, tuple[bool, list[str]]]:
+        """Scope unit organisasi milik user per tenant.
+
+        Mengembalikan ``(tenant_wide, scope_paths)`` untuk tiap tenant:
+        ``tenant_wide`` True bila user punya role tanpa batas unit
+        (``org_unit_id`` NULL) sehingga boleh melihat seluruh departemen.
+        Selain itu ``scope_paths`` berisi materialized path unit yang boleh
+        diakses (beserta turunannya).
+        """
+        if not tenant_ids:
+            return {}
+
+        now = datetime.now(UTC)
+        rows = (
+            await self.db.execute(
+                select(
+                    UserRole.tenant_id,
+                    UserRole.org_unit_id,
+                    OrgUnit.path,
+                )
+                .outerjoin(OrgUnit, OrgUnit.id == UserRole.org_unit_id)
+                .where(
+                    UserRole.user_id == user_id,
+                    UserRole.tenant_id.in_(tenant_ids),
+                    UserRole.revoked_at.is_(None),
+                    UserRole.valid_from <= now,
+                    or_(
+                        UserRole.valid_until.is_(None),
+                        UserRole.valid_until > now,
+                    ),
+                )
+            )
+        ).all()
+
+        scopes: dict[uuid.UUID, tuple[bool, list[str]]] = {}
+        for tenant_id, org_unit_id, org_path in rows:
+            tenant_wide, paths = scopes.get(tenant_id, (False, []))
+            if org_unit_id is None or org_path is None:
+                tenant_wide = True
+            elif org_path not in paths:
+                paths.append(org_path)
+            scopes[tenant_id] = (tenant_wide, paths)
+        return scopes
+
     async def get_workspaces(self, user_id: uuid.UUID) -> WorkspacesResponse:
         is_admin = await self.repo.is_platform_admin(user_id)
         if is_admin:
@@ -557,8 +694,23 @@ class AuthService:
 
         tenant_ids = [t.id for t, _ in tenant_pairs]
         org_units = await self.repo.list_org_units_by_tenant_ids(tenant_ids)
+        role_scopes = (
+            {} if is_admin else await self._user_role_scopes(user_id, tenant_ids)
+        )
+
         dept_by_tenant: dict[uuid.UUID, list[WorkspaceDepartmentInfo]] = {}
         for ou in org_units:
+            tenant_wide, scope_paths = role_scopes.get(ou.tenant_id, (False, []))
+            if (
+                not is_admin
+                and not tenant_wide
+                and not any(
+                    scope_matches(scope_path, ou.path) for scope_path in scope_paths
+                )
+            ):
+                # Hanya unit di bawah scope role user yang boleh ditampilkan —
+                # user tidak boleh memilih departemen di luar aksesnya.
+                continue
             dept_by_tenant.setdefault(ou.tenant_id, []).append(
                 WorkspaceDepartmentInfo(
                     id=ou.id,
@@ -581,6 +733,7 @@ class AuthService:
                 perms = ["*"]
             else:
                 role_codes, _, perms = await load_user_grants_and_roles(self.db, user_id, t.id)
+            tenant_wide = is_admin or role_scopes.get(t.id, (False, []))[0]
             tenant_workspaces.append(
                 WorkspaceTenantInfo(
                     id=t.id,
@@ -592,6 +745,7 @@ class AuthService:
                     role_codes=role_codes,
                     permissions=perms,
                     departments=dept_by_tenant.get(t.id, []),
+                    has_tenant_scope=tenant_wide,
                 )
             )
 

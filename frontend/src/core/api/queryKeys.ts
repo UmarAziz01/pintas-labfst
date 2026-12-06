@@ -21,16 +21,31 @@ export const queryKeys = {
       ["letters", tenantSlug, "detail", id] as const,
   },
   rooms: {
-    list: (tenantSlug = getActiveTenantSlug()) => ["rooms", tenantSlug, "list"] as const,
+    all: (tenantSlug = getActiveTenantSlug()) => ["rooms", tenantSlug] as const,
+    list: (filters?: unknown, tenantSlug = getActiveTenantSlug()) =>
+      ["rooms", tenantSlug, "list", filters ?? {}] as const,
     detail: (tenantSlug = getActiveTenantSlug(), id: string) =>
       ["rooms", tenantSlug, "detail", id] as const,
+    blocks: (roomId: string | null, tenantSlug = getActiveTenantSlug()) =>
+      ["rooms", tenantSlug, "blocks", roomId] as const,
   },
   practicums: {
     list: (tenantSlug = getActiveTenantSlug()) => ["practicums", tenantSlug, "list"] as const,
   },
   inventory: {
-    items: (tenantSlug = getActiveTenantSlug()) => ["inventory", tenantSlug, "items"] as const,
-    units: (tenantSlug = getActiveTenantSlug()) => ["inventory", tenantSlug, "units"] as const,
+    all: (tenantSlug = getActiveTenantSlug()) => ["inventory", tenantSlug] as const,
+    categories: (tenantSlug = getActiveTenantSlug()) =>
+      ["inventory", tenantSlug, "categories"] as const,
+    locations: (tenantSlug = getActiveTenantSlug()) =>
+      ["inventory", tenantSlug, "locations"] as const,
+    items: (filters?: unknown, tenantSlug = getActiveTenantSlug()) =>
+      ["inventory", tenantSlug, "items", filters ?? {}] as const,
+    units: (filters?: unknown, tenantSlug = getActiveTenantSlug()) =>
+      ["inventory", tenantSlug, "units", filters ?? {}] as const,
+    stocks: (filters?: unknown, tenantSlug = getActiveTenantSlug()) =>
+      ["inventory", tenantSlug, "stocks", filters ?? {}] as const,
+    stockLogs: (stockId: string | null, tenantSlug = getActiveTenantSlug()) =>
+      ["inventory", tenantSlug, "stockLogs", stockId] as const,
   },
   bookings: {
     list: (tenantSlug = getActiveTenantSlug()) => ["bookings", tenantSlug, "list"] as const,

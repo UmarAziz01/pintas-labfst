@@ -21,6 +21,11 @@ export interface WorkspaceTenant extends AuthTenant {
   role_codes: string[]
   permissions: string[]
   departments: WorkspaceDepartment[]
+  /**
+   * True bila user punya role tanpa batas unit (org_unit_id NULL) — ia boleh
+   * melihat seluruh departemen tenant, bukan hanya satu unit.
+   */
+  has_tenant_scope: boolean
 }
 
 export interface WorkspacesPayload {

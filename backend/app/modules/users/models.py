@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     String,
+    Text,
     UniqueConstraint,
     func,
     text,
@@ -16,7 +17,13 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.common.base_model import Base, SoftDeleteMixin, TimestampMixin, UUIDMixin
+from app.common.base_model import (
+    Base,
+    SoftDeleteMixin,
+    TenantMixin,
+    TimestampMixin,
+    UUIDMixin,
+)
 
 
 class User(Base, UUIDMixin, TimestampMixin, SoftDeleteMixin):
@@ -24,6 +31,8 @@ class User(Base, UUIDMixin, TimestampMixin, SoftDeleteMixin):
 
     __tablename__ = "users"
 
+    # Satu-satunya sumber email di database: dipakai untuk login sekaligus
+    # sebagai alamat tujuan notifikasi anggota.
     email: Mapped[str] = mapped_column(String(150), nullable=False, unique=True, index=True)
     username: Mapped[str | None] = mapped_column(
         String(100),
@@ -49,7 +58,6 @@ class User(Base, UUIDMixin, TimestampMixin, SoftDeleteMixin):
     full_name: Mapped[str] = mapped_column(String(150), nullable=False)
     gender: Mapped[str | None] = mapped_column(String(20), nullable=True)
     birth_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     status: Mapped[str] = mapped_column(
         String(30),
@@ -128,7 +136,6 @@ class TenantMember(Base, UUIDMixin, SoftDeleteMixin):
 
 class UserIdentity(Base, UUIDMixin):
     """OIDC / Keycloak identity mapping to a global user."""
-
     __tablename__ = "user_identities"
     __table_args__ = (
         UniqueConstraint("issuer_url", "provider_sub", name="uq_issuer_sub"),
@@ -158,4 +165,148 @@ class UserIdentity(Base, UUIDMixin):
     last_login_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
+    )
+
+
+# --------------------------------------------------------------- member identity
+
+#: Golongan anggota menurut pengenal yang dimiliki.
+#:
+#: - ``external``       — orang luar, identitas utama hanya KTP.
+#: - ``internal_staff`` — dosen, kepala lab, staff laboratorium (memiliki NIP).
+#: - ``internal_student`` — mahasiswa, asisten laboratorium, laboran (memiliki NIM).
+MEMBER_GROUP_EXTERNAL = "external"
+MEMBER_GROUP_INTERNAL_STAFF = "internal_staff"
+MEMBER_GROUP_INTERNAL_STUDENT = "internal_student"
+MEMBER_GROUPS = (
+    MEMBER_GROUP_EXTERNAL,
+    MEMBER_GROUP_INTERNAL_STAFF,
+    MEMBER_GROUP_INTERNAL_STUDENT,
+)
+
+#: Jenis dokumen identitas yang bisa dilampirkan lebih dari satu.
+IDENTITY_TYPE_KTP = "ktp"
+IDENTITY_TYPE_SIM = "sim"
+IDENTITY_TYPE_NPWP = "npwp"
+IDENTITY_TYPE_PASPOR = "paspor"
+IDENTITY_TYPE_KIA = "kia"
+IDENTITY_TYPES = (
+    IDENTITY_TYPE_KTP,
+    IDENTITY_TYPE_SIM,
+    IDENTITY_TYPE_NPWP,
+    IDENTITY_TYPE_PASPOR,
+    IDENTITY_TYPE_KIA,
+)
+
+#: Label nomor telepon.
+PHONE_LABEL_PRIMARY = "utama"
+PHONE_LABEL_MOBILE = "hp"
+PHONE_LABEL_HOME = "rumah"
+PHONE_LABEL_OFFICE = "kantor"
+PHONE_LABEL_WHATSAPP = "whatsapp"
+PHONE_LABELS = (
+    PHONE_LABEL_PRIMARY,
+    PHONE_LABEL_MOBILE,
+    PHONE_LABEL_HOME,
+    PHONE_LABEL_OFFICE,
+    PHONE_LABEL_WHATSAPP,
+)
+
+
+class MemberProfile(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixin):
+    """Data pengenal anggota: golongan, NIP/NIM/KTP, dan alamat.
+
+    Satu baris per anggota (``tenant_members``). Nomor identitas dan nomor
+    telepon yang bisa lebih dari satu disimpan di tabel anak
+    (``member_identities`` dan ``member_phones``).
+    """
+
+    __tablename__ = "member_profiles"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_member_profiles_tenant_id"),
+        UniqueConstraint(
+            "tenant_id", "member_id", name="uq_member_profiles_tenant_member"
+        ),
+        Index("ix_member_profiles_tenant_group", "tenant_id", "member_group"),
+        Index("ix_member_profiles_tenant_nip", "tenant_id", "nip"),
+        Index("ix_member_profiles_tenant_nim", "tenant_id", "nim"),
+    )
+
+    member_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenant_members.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    member_group: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=MEMBER_GROUP_EXTERNAL,
+        server_default=text("'external'"),
+    )
+    #: Nomor KTP — pengenal utama untuk anggota eksternal.
+    external_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    #: Nomor Induk Pegawai — untuk dosen, kepala lab, dan staff laboratorium.
+    nip: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    #: Nomor Induk Mahasiswa — untuk mahasiswa, asisten laboratorium, dan laboran.
+    nim: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    address_line: Mapped[str | None] = mapped_column(Text, nullable=True)
+    village: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    district: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    province: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    postal_code: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class MemberIdentity(Base, UUIDMixin, TenantMixin):
+    """Nomor identitas tambahan — satu anggota boleh punya lebih dari satu."""
+
+    __tablename__ = "member_identities"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_member_identities_tenant_id"),
+        Index("ix_member_identities_tenant_profile", "tenant_id", "profile_id"),
+        Index("ix_member_identities_tenant_number", "tenant_id", "identity_number"),
+    )
+
+    profile_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("member_profiles.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    identity_type: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default=IDENTITY_TYPE_KTP,
+        server_default=text("'ktp'"),
+    )
+    identity_number: Mapped[str] = mapped_column(String(60), nullable=False)
+    is_primary: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+
+
+class MemberPhone(Base, UUIDMixin, TenantMixin):
+    """Nomor telepon anggota — boleh lebih dari satu (utama, HP, rumah, dsb)."""
+
+    __tablename__ = "member_phones"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_member_phones_tenant_id"),
+        Index("ix_member_phones_tenant_profile", "tenant_id", "profile_id"),
+        Index("ix_member_phones_tenant_number", "tenant_id", "phone_number"),
+    )
+
+    profile_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("member_profiles.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    phone_number: Mapped[str] = mapped_column(String(30), nullable=False)
+    label: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=PHONE_LABEL_PRIMARY,
+        server_default=text("'utama'"),
+    )
+    is_primary: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
     )

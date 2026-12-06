@@ -40,6 +40,18 @@ PERMISSIONS_CATALOG: list[tuple[str, str, str, str, str, str]] = [
     ),
     ("member:read", "member", "member", "read", "tenant", "Lihat Direktori Anggota"),
     ("member:manage", "member", "member", "manage", "tenant", "Kelola Anggota & Profil"),
+    # Kode sengaja bukan ":read"/":create": `TenantService.seed_default_roles`
+    # menyuntikkan conditions {"own_only": True} pada kode seperti itu, sedangkan
+    # `require_permission` tidak pernah mengisi `resource_attributes` sehingga
+    # grant tersebut tidak pernah bisa cocok.
+    (
+        "member:self",
+        "member",
+        "member",
+        "self",
+        "tenant",
+        "Kelola Identitas Pribadi Sendiri",
+    ),
     ("role:read", "role", "role", "read", "tenant", "Lihat Role & Matriks Izin"),
     ("role:manage", "role", "role", "manage", "tenant", "Kelola Role, Matriks & Override"),
     (
@@ -97,6 +109,7 @@ PERMISSIONS_CATALOG: list[tuple[str, str, str, str, str, str]] = [
         "Verifikasi Luaran Penelitian",
     ),
     ("room:manage", "room", "room", "manage", "tenant", "Kelola Ruang Lab & Jadwal Blokir"),
+    ("room:read", "room", "room", "read", "tenant", "Lihat Katalog Ruang Lab"),
     ("room:read_public", "room", "room", "read_public", "tenant", "Lihat Kalender Publik Ruang"),
     (
         "practicum:manage",
@@ -107,6 +120,7 @@ PERMISSIONS_CATALOG: list[tuple[str, str, str, str, str, str]] = [
         "Kelola Mata Kuliah & Modul Praktikum",
     ),
     ("asset:manage", "asset", "asset", "manage", "tenant", "Kelola Katalog Aset & Unit QR"),
+    ("asset:read", "asset", "asset", "read", "tenant", "Lihat Katalog & Inventaris Aset"),
     ("asset:stock_adjust", "asset", "asset_stock", "adjust", "tenant", "Mutasi Stok Masuk/Keluar"),
     ("booking:create", "booking", "booking", "create", "tenant", "Ajukan Peminjaman Ruang & Alat"),
     ("booking:read", "booking", "booking", "read", "tenant", "Lihat Tiket & Jadwal Peminjaman"),

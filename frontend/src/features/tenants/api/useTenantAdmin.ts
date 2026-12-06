@@ -89,6 +89,27 @@ export interface PlatformMembershipSummary {
   }>
 }
 
+export interface PlatformAccessGrant {
+  id: string
+  tenant_id: string
+  role_code: string
+  org_unit_id?: string | null
+  org_unit_code?: string | null
+  org_unit_name?: string | null
+  include_descendants?: boolean
+}
+
+export interface PlatformRoleSummary {
+  id: string
+  tenant_id: string
+  code: string
+  name: string
+  description?: string | null
+  /** Tipe unit organisasi yang boleh dipakai sebagai scope role ini (null = seluruh tenant). */
+  allowed_scope_types?: string[] | null
+  is_system?: boolean
+}
+
 export interface ManagedUserRow {
   id: string
   email: string
@@ -103,6 +124,7 @@ export interface ManagedUserRow {
   org_unit_name?: string | null
   org_unit_type?: string | null
   memberships?: PlatformMembershipSummary[]
+  access_grants?: PlatformAccessGrant[]
 }
 
 export function useManagedUsers() {
@@ -163,6 +185,8 @@ export function useUpdateManagedUser() {
       phone?: string
       status?: "active" | "suspended" | "inactive"
       member_type?: "internal" | "external"
+      role_code?: string
+      org_unit_id?: string | null
     }) => {
       const url = isPlatform ? `/platform/users/${id}` : `/tenant/members/${id}`
       const resp = await apiClient.patch(url, payload)
@@ -237,6 +261,48 @@ export function useRevokePlatformUserAccess() {
   return useMutation({
     mutationFn: async ({ userId, tenantId }: { userId: string; tenantId: string }) => {
       const resp = await apiClient.delete(`/platform/users/${userId}/access/${tenantId}`)
+      return resp.data.data
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["managed-users"] })
+      queryClient.invalidateQueries({ queryKey: ["platform", "overview"] })
+    },
+  })
+}
+
+export function useUpdatePlatformUserAccess() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      userId,
+      grantId,
+      ...payload
+    }: {
+      userId: string
+      grantId: string
+      role_code: string
+      org_unit_id?: string | null
+      member_type: "internal" | "external"
+      include_descendants?: boolean
+    }) => {
+      const resp = await apiClient.put(
+        `/platform/users/${userId}/access-grants/${grantId}`,
+        payload,
+      )
+      return resp.data.data
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["managed-users"] })
+      queryClient.invalidateQueries({ queryKey: ["platform", "overview"] })
+    },
+  })
+}
+
+export function useRevokePlatformUserAccessGrant() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ userId, grantId }: { userId: string; grantId: string }) => {
+      const resp = await apiClient.delete(`/platform/users/${userId}/access-grants/${grantId}`)
       return resp.data.data
     },
     onSuccess: () => {

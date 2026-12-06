@@ -1,9 +1,12 @@
 import asyncio
 from logging.config import fileConfig
 
+import app.modules.assets.models  # noqa: F401
 import app.modules.auth.models  # noqa: F401
 import app.modules.iam.models  # noqa: F401
 import app.modules.org_units.models  # noqa: F401
+import app.modules.rooms.models  # noqa: F401
+import app.modules.storage.models  # noqa: F401
 import app.modules.tenants.models  # noqa: F401
 import app.modules.users.models  # noqa: F401
 from alembic import context

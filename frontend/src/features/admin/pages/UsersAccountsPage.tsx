@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react"
 import { Link } from "react-router-dom"
-import { Building2, Check, FlaskConical, KeyRound, Shield, UserCheck, Users, X } from "lucide-react"
+import { Building2, Check, FlaskConical, IdCard, KeyRound, Shield, UserCheck, Users, X } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -8,21 +8,28 @@ import { PageHeader } from "@/components/PageHeader"
 import { StatusBadge } from "@/components/shared/StatusBadge"
 import { DataTable, type DataTableColumn } from "@/components/shared/DataTable"
 import { usePintasAuthStore } from "@/core/auth/authStore"
+import { hasPermission } from "@/core/auth/navigation"
+import { useEffectivePermissions } from "@/core/auth/useEffectivePermissions"
 import {
   usePlatformOverview,
   useTenantOverview,
   useWorkspaces,
 } from "@/features/auth/api/useAuthMutations"
+import { MemberIdentityDialog } from "@/features/admin/components/MemberIdentityDialog"
+import { AccessManagementDialog } from "@/features/admin/components/AccessManagementDialog"
 import {
-  useAssignPlatformUserAccess,
   useCreateManagedUser,
   useManagedUsers,
   useResetManagedUserPassword,
-  useRevokePlatformUserAccess,
   useSoftDeleteManagedUser,
   useUpdateManagedUser,
   type ManagedUserRow,
 } from "@/features/tenants/api/useTenantAdmin"
+import {
+  MEMBER_GROUP_LABEL,
+  useMemberProfiles,
+  type MemberProfile,
+} from "@/features/tenants/api/useMemberIdentities"
 import { useDocumentTitle } from "@/hooks/useDocumentTitle"
 
 type HierarchyTier = "platform" | "tenant" | "org" | "department" | "member"
@@ -49,28 +56,45 @@ export default function UsersAccountsPage() {
   const updateUser = useUpdateManagedUser()
   const resetPassword = useResetManagedUserPassword()
   const deleteUser = useSoftDeleteManagedUser()
-  const assignAccess = useAssignPlatformUserAccess()
-  const revokeAccess = useRevokePlatformUserAccess()
+
+  // Data pengenal (NIP/NIM/KTP) hanya relevan di dalam satu tenant.
+  const canManageIdentities = tier !== "member" && tier !== "platform"
+  const profilesQ = useMemberProfiles(canManageIdentities)
+  const effectivePermissions = useEffectivePermissions()
+  const canManageMemberIdentities = hasPermission(effectivePermissions, ["member:manage"])
 
   const [memberTypeFilter, setMemberTypeFilter] = useState<"all" | "internal" | "external">("all")
   const [unitFilter, setUnitFilter] = useState<string>("all")
   const [resetTargetId, setResetTargetId] = useState<string | null>(null)
   const [newPassword, setNewPassword] = useState("")
+  const [identityTargetId, setIdentityTargetId] = useState<string | null>(null)
 
-  // Platform Admin inline access assignment state
-  const [accessUserId, setAccessUserId] = useState<string | null>(null)
-  const [accessTenantId, setAccessTenantId] = useState<string>("")
-  const [accessOrgUnitId, setAccessOrgUnitId] = useState<string>("")
-  const [accessRoleCode, setAccessRoleCode] = useState<string>("TENANT_ADMIN")
-  const [accessMemberType, setAccessMemberType] = useState<"internal" | "external">("internal")
+  // Manage hak akses (single user & bulk) dipusatkan di satu modal.
+  const [accessDialog, setAccessDialog] = useState<{
+    open: boolean
+    mode: "single" | "bulk"
+    userIds: string[]
+  }>({ open: false, mode: "single", userIds: [] })
+  const [accessSession, setAccessSession] = useState(0)
   const [bulkBusy, setBulkBusy] = useState(false)
+
+  const openAccessDialog = (mode: "single" | "bulk", userIds: string[]) => {
+    setAccessDialog({ open: true, mode, userIds })
+    setAccessSession((n) => n + 1)
+  }
 
   const allUsers = usersQ.data ?? []
   const platformTenants = platformOverviewQ.data?.tenants ?? []
   const platformDepts = platformOverviewQ.data?.departments ?? []
+  const platformRoles = platformOverviewQ.data?.roles ?? []
   const orgUnits = tenantOverviewQ.data?.departments ?? []
-  const accessTargetUser = allUsers.find((u) => u.id === accessUserId) ?? null
-  const deptsForAccessTenant = platformDepts.filter((d) => d.tenant_id === accessTenantId)
+  const accessDialogUsers = useMemo(
+    () =>
+      accessDialog.userIds
+        .map((id) => allUsers.find((u) => u.id === id))
+        .filter((u): u is ManagedUserRow => Boolean(u)),
+    [accessDialog.userIds, allUsers],
+  )
 
   const scopedUsers = useMemo(() => {
     return allUsers.filter((u) => {
@@ -85,6 +109,47 @@ export default function UsersAccountsPage() {
 
   const internalCount = allUsers.filter((u) => u.member_type === "internal").length
   const externalCount = allUsers.filter((u) => u.member_type === "external").length
+
+  const profileByUser = useMemo(() => {
+    const map = new Map<string, MemberProfile>()
+    for (const profile of profilesQ.data ?? []) {
+      map.set(profile.user_id, profile)
+    }
+    return map
+  }, [profilesQ.data])
+
+  const rowsWithIdentity = useMemo(
+    () =>
+      scopedUsers.map((u) => ({
+        ...u,
+        identity:
+          profileByUser.get(u.id) ??
+          ({
+            member_id: "",
+            user_id: u.id,
+            tenant_id: "",
+            full_name: u.full_name,
+            member_type: u.member_type ?? "internal",
+            member_group: "external",
+            external_id: null,
+            nip: null,
+            nim: null,
+            address_line: null,
+            village: null,
+            district: null,
+            city: null,
+            province: null,
+            postal_code: null,
+            email: u.email,
+            notes: null,
+            primary_phone: u.phone ?? null,
+            has_profile: false,
+            identities: [],
+            phones: [],
+          } satisfies MemberProfile),
+      })),
+    [scopedUsers, profileByUser],
+  )
 
   type UserTableRow = ManagedUserRow & Record<string, unknown>
 
@@ -247,16 +312,8 @@ export default function UsersAccountsPage() {
             editable: true,
             editableOnEdit: false,
             inputType: "select" as const,
-            defaultValue: "TENANT_ADMIN",
-            options: [
-              { value: "TENANT_ADMIN", label: "Tenant Admin" },
-              { value: "DEKAN_KAPRODI", label: "Org Admin (Dekan/Kaprodi)" },
-              { value: "KALAB", label: "Kepala Lab (KALAB)" },
-              { value: "ASLAB", label: "Asisten Lab (ASLAB)" },
-              { value: "DOSEN", label: "Dosen (Internal)" },
-              { value: "MAHASISWA", label: "Mahasiswa (Internal)" },
-              { value: "EXTERNAL_GUEST", label: "Eksternal (Guest)" },
-            ],
+            defaultValue: "",
+            options: [],
             getValue: () => "",
             render: () => <span className="text-muted-foreground">-</span>,
           },
@@ -281,11 +338,15 @@ export default function UsersAccountsPage() {
             editable: true,
             inputType: "select" as const,
             defaultValue: activeDepartment?.id ?? orgUnits[0]?.id ?? "",
-            options: orgUnits.map((ou) => ({
-              value: ou.id,
-              label: `${ou.code} — ${ou.name}`,
-            })),
+            options: [
+              { value: "", label: "Seluruh Tenant (Root)" },
+              ...orgUnits.map((ou) => ({
+                value: ou.id,
+                label: `${ou.code} — ${ou.name}`,
+              })),
+            ],
             getValue: (u: UserTableRow) => u.org_unit_name ?? "-",
+            getEditValue: (u: UserTableRow) => u.org_unit_id ?? "",
             render: (u: UserTableRow) => (
               <span className="text-muted-foreground">
                 {u.org_unit_code ? `${u.org_unit_code} — ${u.org_unit_name}` : "-"}
@@ -300,11 +361,37 @@ export default function UsersAccountsPage() {
             defaultValue: roleOptions[0]?.value ?? "MAHASISWA",
             options: roleOptions,
             getValue: (u: UserTableRow) => (u.role_codes ?? []).join(", ") || "-",
+            getEditValue: (u: UserTableRow) => u.role_codes?.[0] ?? "",
             render: (u: UserTableRow) => (
               <span className="font-mono text-[11px]">{(u.role_codes ?? []).join(", ") || "-"}</span>
             ),
           },
         ]),
+    {
+      key: "identity",
+      label: "Data Pengenal",
+      defaultVisible: true,
+      getValue: (u: UserTableRow) => {
+        const profile = u.identity as MemberProfile | null
+        if (!profile) return "—"
+        return profile.nip ?? profile.nim ?? profile.external_id ?? "—"
+      },
+      render: (u: UserTableRow) => {
+        const profile = u.identity as MemberProfile | null
+        if (!profile?.has_profile) {
+          return <span className="text-muted-foreground">Belum diisi</span>
+        }
+        const identifier = profile.nip ?? profile.nim ?? profile.external_id
+        return (
+          <div className="flex flex-col items-start gap-0.5">
+            <span className="inline-flex w-fit items-center rounded border bg-muted/50 px-1.5 py-0.5 text-[10px]">
+              {MEMBER_GROUP_LABEL[profile.member_group]}
+            </span>
+            <span className="font-mono text-[11px]">{identifier ?? "—"}</span>
+          </div>
+        )
+      },
+    },
     {
       key: "status",
       label: "Status",
@@ -389,148 +476,6 @@ export default function UsersAccountsPage() {
         </div>
       )}
 
-      {/* Panel Inline Atur Akses Tenant & Org untuk Platform Admin */}
-      {tier === "platform" && accessTargetUser && (
-        <Card className="border-primary/30 bg-primary/5">
-          <CardHeader className="pb-3 flex flex-row items-start justify-between gap-4">
-            <div>
-              <CardTitle className="text-base flex items-center gap-2">
-                <Building2 className="h-4 w-4 text-primary" />
-                Atur Akses Tenant & Organisasi: {accessTargetUser.full_name}
-              </CardTitle>
-              <CardDescription className="text-xs">
-                {accessTargetUser.email} — Berikan akses ke Tenant, Organisasi/Departemen, dan Role tertentu.
-              </CardDescription>
-            </div>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-7 px-2 text-xs"
-              onClick={() => setAccessUserId(null)}
-            >
-              <X className="h-3.5 w-3.5" />
-            </Button>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {/* Akses aktif saat ini */}
-            <div className="space-y-1.5">
-              <div className="text-xs font-semibold">Akses Saat Ini:</div>
-              {(accessTargetUser.memberships ?? []).length === 0 ? (
-                <p className="text-xs text-muted-foreground">User ini belum memiliki akses tenant.</p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {(accessTargetUser.memberships ?? []).map((m) => (
-                    <div
-                      key={m.tenant_id}
-                      className="inline-flex items-center gap-2 rounded-lg border bg-background px-2.5 py-1.5 text-xs"
-                    >
-                      <span>
-                        <strong>{m.tenant_name}</strong> ({m.member_type}) —{" "}
-                        {m.roles
-                          .map((r) => `${r.role_code}${r.org_unit_code ? ` @ ${r.org_unit_code}` : ""}`)
-                          .join(", ") || "Member"}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void revokeAccess.mutateAsync({
-                            userId: accessTargetUser.id,
-                            tenantId: m.tenant_id,
-                          })
-                        }
-                        className="text-destructive hover:bg-destructive/10 rounded p-0.5"
-                        title="Cabut akses dari tenant ini"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Form tambah akses inline */}
-            <div className="grid sm:grid-cols-5 gap-2 items-end pt-2 border-t">
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium">Tenant</label>
-                <select
-                  value={accessTenantId}
-                  onChange={(e) => {
-                    setAccessTenantId(e.target.value)
-                    setAccessOrgUnitId("")
-                  }}
-                  className="h-8 w-full rounded-md border bg-background px-2 text-xs"
-                >
-                  {platformTenants.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.code})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium">Organisasi / Dept</label>
-                <select
-                  value={accessOrgUnitId}
-                  onChange={(e) => setAccessOrgUnitId(e.target.value)}
-                  className="h-8 w-full rounded-md border bg-background px-2 text-xs"
-                >
-                  <option value="">Seluruh Tenant (Root)</option>
-                  {deptsForAccessTenant.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.code} — {d.name} ({d.type})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium">Role</label>
-                <select
-                  value={accessRoleCode}
-                  onChange={(e) => setAccessRoleCode(e.target.value)}
-                  className="h-8 w-full rounded-md border bg-background px-2 text-xs"
-                >
-                  <option value="TENANT_ADMIN">TENANT_ADMIN</option>
-                  <option value="DEKAN_KAPRODI">DEKAN_KAPRODI (Org)</option>
-                  <option value="KALAB">KALAB (Dept/Lab)</option>
-                  <option value="ASLAB">ASLAB</option>
-                  <option value="DOSEN">DOSEN</option>
-                  <option value="MAHASISWA">MAHASISWA</option>
-                  <option value="EXTERNAL_GUEST">EXTERNAL_GUEST</option>
-                </select>
-              </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium">Tipe Member</label>
-                <select
-                  value={accessMemberType}
-                  onChange={(e) => setAccessMemberType(e.target.value as "internal" | "external")}
-                  className="h-8 w-full rounded-md border bg-background px-2 text-xs"
-                >
-                  <option value="internal">Internal</option>
-                  <option value="external">Eksternal</option>
-                </select>
-              </div>
-              <Button
-                size="sm"
-                className="h-8 text-xs"
-                disabled={!accessTenantId || assignAccess.isPending}
-                onClick={async () => {
-                  await assignAccess.mutateAsync({
-                    userId: accessTargetUser.id,
-                    tenant_id: accessTenantId,
-                    org_unit_id: accessOrgUnitId || null,
-                    role_code: accessRoleCode,
-                    member_type: accessMemberType,
-                    include_descendants: true,
-                  })
-                }}
-              >
-                <Check className="h-3.5 w-3.5 mr-1" /> Berikan Akses
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
 
       <Card>
         <CardHeader>
@@ -543,7 +488,7 @@ export default function UsersAccountsPage() {
           <DataTable
             tableId={`users_${tier}`}
             columns={columns}
-            data={scopedUsers as UserTableRow[]}
+            data={rowsWithIdentity as UserTableRow[]}
             getRowId={(u) => u.id}
             isLoading={usersQ.isLoading}
             enableSelection
@@ -566,110 +511,16 @@ export default function UsersAccountsPage() {
 
                 <div className="flex flex-wrap items-center gap-2">
                   {tier === "platform" && (
-                    <>
-                      <select
-                        aria-label="Bulk Tenant"
-                        value={accessTenantId || platformTenants[0]?.id || ""}
-                        onChange={(e) => {
-                          setAccessTenantId(e.target.value)
-                          setAccessOrgUnitId("")
-                        }}
-                        className="h-8 rounded-md border bg-background px-2 text-xs"
-                      >
-                        {platformTenants.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name} ({t.code})
-                          </option>
-                        ))}
-                      </select>
-                      <select
-                        aria-label="Bulk Org/Dept"
-                        value={accessOrgUnitId}
-                        onChange={(e) => setAccessOrgUnitId(e.target.value)}
-                        className="h-8 rounded-md border bg-background px-2 text-xs"
-                      >
-                        <option value="">Seluruh Tenant</option>
-                        {platformDepts
-                          .filter((d) => d.tenant_id === (accessTenantId || platformTenants[0]?.id))
-                          .map((d) => (
-                            <option key={d.id} value={d.id}>
-                              {d.code} — {d.name}
-                            </option>
-                          ))}
-                      </select>
-                      <select
-                        aria-label="Bulk Role"
-                        value={accessRoleCode}
-                        onChange={(e) => setAccessRoleCode(e.target.value)}
-                        className="h-8 rounded-md border bg-background px-2 text-xs"
-                      >
-                        <option value="TENANT_ADMIN">TENANT_ADMIN</option>
-                        <option value="DEKAN_KAPRODI">DEKAN_KAPRODI</option>
-                        <option value="KALAB">KALAB</option>
-                        <option value="ASLAB">ASLAB</option>
-                        <option value="STAFF_LAB">STAFF_LAB</option>
-                        <option value="DOSEN">DOSEN</option>
-                        <option value="MAHASISWA">MAHASISWA</option>
-                        <option value="EXTERNAL_GUEST">EXTERNAL_GUEST</option>
-                      </select>
-                      <select
-                        aria-label="Bulk Tipe Member"
-                        value={accessMemberType}
-                        onChange={(e) => setAccessMemberType(e.target.value as "internal" | "external")}
-                        className="h-8 rounded-md border bg-background px-2 text-xs"
-                      >
-                        <option value="internal">Internal</option>
-                        <option value="external">Eksternal</option>
-                      </select>
-                      <Button
-                        size="sm"
-                        className="h-8 text-xs"
-                        disabled={bulkBusy || !(accessTenantId || platformTenants[0]?.id)}
-                        onClick={async () => {
-                          const targetT = accessTenantId || platformTenants[0]?.id
-                          if (!targetT) return
-                          setBulkBusy(true)
-                          try {
-                            for (const uid of selectedIds) {
-                              await assignAccess.mutateAsync({
-                                userId: uid,
-                                tenant_id: targetT,
-                                org_unit_id: accessOrgUnitId || null,
-                                role_code: accessRoleCode,
-                                member_type: accessMemberType,
-                                include_descendants: true,
-                              })
-                            }
-                            clearSelection()
-                          } finally {
-                            setBulkBusy(false)
-                          }
-                        }}
-                      >
-                        <Check className="h-3.5 w-3.5 mr-1" /> Assign Akses
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-8 text-xs text-destructive hover:text-destructive"
-                        disabled={bulkBusy || !(accessTenantId || platformTenants[0]?.id)}
-                        onClick={async () => {
-                          const targetT = accessTenantId || platformTenants[0]?.id
-                          if (!targetT) return
-                          setBulkBusy(true)
-                          try {
-                            for (const uid of selectedIds) {
-                              await revokeAccess.mutateAsync({ userId: uid, tenantId: targetT })
-                            }
-                            clearSelection()
-                          } finally {
-                            setBulkBusy(false)
-                          }
-                        }}
-                      >
-                        Cabut Akses Tenant
-                      </Button>
-                    </>
+                    <Button
+                      size="sm"
+                      className="h-8 text-xs"
+                      disabled={bulkBusy}
+                      onClick={() =>
+                        openAccessDialog("bulk", selectedIds)
+                      }
+                    >
+                      <Building2 className="h-3.5 w-3.5 mr-1" /> Atur Akses ({selectedIds.length})
+                    </Button>
                   )}
                   <Button
                     size="sm"
@@ -749,6 +600,10 @@ export default function UsersAccountsPage() {
                 phone: values.phone?.trim() || undefined,
                 status: values.status as "active" | "suspended" | "inactive",
                 member_type: values.member_type as "internal" | "external" | undefined,
+                role_code:
+                  tier !== "platform" && values.role_code ? values.role_code : undefined,
+                org_unit_id:
+                  tier !== "platform" && values.org_unit_id ? values.org_unit_id : undefined,
               })
             }}
             onInlineDelete={async (row) => {
@@ -795,11 +650,9 @@ export default function UsersAccountsPage() {
                       size="sm"
                       variant="secondary"
                       className="h-7 px-2 text-xs"
-                      onClick={() => {
-                        setAccessUserId(row.id)
-                        setAccessTenantId(platformTenants[0]?.id ?? "")
-                        setAccessOrgUnitId("")
-                      }}
+                      onClick={() =>
+                        openAccessDialog("single", [row.id])
+                      }
                     >
                       <Building2 className="h-3 w-3 mr-1" /> Akses Tenant/Org
                     </Button>
@@ -815,12 +668,55 @@ export default function UsersAccountsPage() {
                   >
                     <KeyRound className="h-3 w-3 mr-1" /> Reset Password
                   </Button>
+                  {canManageIdentities ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => setIdentityTargetId(row.id)}
+                    >
+                      <IdCard className="h-3 w-3 mr-1" /> Data Pengenal
+                    </Button>
+                  ) : null}
                 </div>
               )
             }
           />
         </CardContent>
       </Card>
+
+      <MemberIdentityDialog
+        member={
+          rowsWithIdentity.find(
+            (u) => u.id === identityTargetId,
+          )?.identity as MemberProfile | undefined ?? null
+        }
+        open={identityTargetId !== null}
+        onOpenChange={(next) => {
+          if (!next) setIdentityTargetId(null)
+        }}
+        canDelete={canManageMemberIdentities}
+      />
+
+      {tier === "platform" ? (
+        <AccessManagementDialog
+          key={accessSession}
+          open={accessDialog.open}
+          onOpenChange={(next) =>
+            setAccessDialog((prev) => ({ ...prev, open: next }))
+          }
+          mode={accessDialog.mode}
+          users={accessDialogUsers}
+          tenants={platformTenants}
+          departments={platformDepts}
+          roles={platformRoles}
+          onCompleted={() => {
+            if (accessDialog.mode === "bulk") {
+              setAccessDialog((prev) => ({ ...prev, userIds: [] }))
+            }
+          }}
+        />
+      ) : null}
     </div>
   )
 }

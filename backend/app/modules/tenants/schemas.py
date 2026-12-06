@@ -129,6 +129,8 @@ class ManagedUserUpdateRequest(BaseModel):
     phone: str | None = Field(default=None, max_length=30)
     status: Literal["active", "suspended", "inactive"] | None = None
     member_type: Literal["internal", "external"] | None = None
+    role_code: str | None = Field(default=None, min_length=2, max_length=50)
+    org_unit_id: uuid.UUID | None = None
 
 
 class ManagedUserResetPasswordRequest(BaseModel):
@@ -143,6 +145,18 @@ class PlatformUserAccessRequest(BaseModel):
     tenant_id: uuid.UUID
     org_unit_id: uuid.UUID | None = None
     role_code: str = Field(min_length=2, max_length=50)
+    member_type: Literal["internal", "external"] = "internal"
+    include_descendants: bool = True
+
+
+class PlatformUserAccessUpdateRequest(BaseModel):
+    """Payload untuk mengubah satu grant akses yang sudah ada.
+
+    Tenant tidak dikirim — tenant diambil dari grant tersebut.
+    """
+
+    role_code: str = Field(min_length=2, max_length=50)
+    org_unit_id: uuid.UUID | None = None
     member_type: Literal["internal", "external"] = "internal"
     include_descendants: bool = True
 

@@ -20,14 +20,18 @@ export function resolveTenantSlugFromHost(
   return sub
 }
 
+export function getStoredTenantSlug(): string | null {
+  if (typeof window === "undefined") return null
+  const stored = localStorage.getItem(TENANT_STORAGE_KEY)
+  return stored && stored.trim().length > 0 ? stored.trim() : null
+}
+
 export function getActiveTenantSlug(): string {
   const fromHost = resolveTenantSlugFromHost()
   if (fromHost) return fromHost
 
-  if (typeof window !== "undefined") {
-    const stored = localStorage.getItem(TENANT_STORAGE_KEY)
-    if (stored && stored.trim().length > 0) return stored.trim()
-  }
+  const stored = getStoredTenantSlug()
+  if (stored) return stored
 
   return (import.meta.env.VITE_DEFAULT_TENANT_SLUG || "sinflab").trim()
 }

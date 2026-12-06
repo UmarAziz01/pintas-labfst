@@ -54,24 +54,22 @@ const BookingsListPage = lazy(() =>
     default: m.BookingsListPage,
   })),
 )
-const RoomsCatalogPage = lazy(() =>
-  import("@/features/operations/pages/OperationPages").then((m) => ({
-    default: m.RoomsCatalogPage,
-  })),
-)
+const RoomsCatalogPage = lazy(() => import("@/features/rooms/pages/RoomsCatalogPage"))
 const PracticumCatalogPage = lazy(() =>
   import("@/features/operations/pages/OperationPages").then((m) => ({
     default: m.PracticumCatalogPage,
   })),
 )
-const InventoryCatalogPage = lazy(() =>
-  import("@/features/operations/pages/OperationPages").then((m) => ({
-    default: m.InventoryCatalogPage,
-  })),
+const InventoryCatalogPage = lazy(
+  () => import("@/features/inventory/pages/InventoryCatalogPage"),
 )
 
+const ProfilePage = lazy(() => import("@/features/profile/pages/ProfilePage"))
 const OrgUnitsPage = lazy(() => import("@/features/admin/pages/OrgUnitsPage"))
 const UsersAccountsPage = lazy(() => import("@/features/admin/pages/UsersAccountsPage"))
+const MemberIdentitiesPage = lazy(
+  () => import("@/features/members/pages/MemberIdentitiesPage"),
+)
 const RolesPermissionsPage = lazy(() => import("@/features/admin/pages/RolesPermissionsPage"))
 const PortalLauncherPage = lazy(() =>
   import("@/features/admin/pages/AdminPages").then((m) => ({ default: m.PortalLauncherPage })),
@@ -79,9 +77,6 @@ const PortalLauncherPage = lazy(() =>
 const GeneralSettingsPage = lazy(() => import("@/pages/GeneralSettingsPage"))
 const AuditLogsPage = lazy(() =>
   import("@/features/admin/pages/AdminPages").then((m) => ({ default: m.AuditLogsPage })),
-)
-const UserProfilePage = lazy(() =>
-  import("@/features/admin/pages/AdminPages").then((m) => ({ default: m.UserProfilePage })),
 )
 const PlatformTenantsPage = lazy(
   () => import("@/features/tenants/pages/PlatformTenantsPage"),
@@ -156,6 +151,7 @@ export function AppRouter() {
               <Route path="/storage/assets" element={<StorageAssetsPage />} />
               <Route path="/org-units" element={<OrgUnitsPage />} />
               <Route path="/users" element={<UsersAccountsPage />} />
+              <Route path="/members/identities" element={<MemberIdentitiesPage />} />
               <Route path="/iam/roles" element={<RolesPermissionsPage />} />
               <Route path="/portal" element={<PortalLauncherPage />} />
               <Route path="/settings/general" element={<GeneralSettingsPage />} />
@@ -163,7 +159,7 @@ export function AppRouter() {
               <Route path="/settings/subscription" element={<SubscriptionPage />} />
               <Route path="/settings/sso" element={<TenantSsoConfigPage />} />
               <Route path="/settings/audit-logs" element={<AuditLogsPage />} />
-              <Route path="/profil" element={<UserProfilePage />} />
+              <Route path="/profil" element={<ProfilePage />} />
 
               <Route element={<PlatformAdminRoute />}>
                 <Route path="/platform/tenants" element={<PlatformTenantsPage />} />

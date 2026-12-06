@@ -26,6 +26,7 @@ from app.modules.tenants.schemas import (
     ManagedUserUpdateRequest,
     PlatformTenantUpdateRequest,
     PlatformUserAccessRequest,
+    PlatformUserAccessUpdateRequest,
     SubscriptionUpdateRequest,
     TenantCreateRequest,
     TenantSSOUpsertRequest,
@@ -469,6 +470,33 @@ async def revoke_platform_user_access(
     await service.assert_platform_admin(current_user)
     data = await service.revoke_platform_user_access(user_id, tenant_id)
     return success_response(data=data, message="User tenant access revoked.")
+
+
+@router.put("/platform/users/{user_id}/access-grants/{grant_id}")
+async def update_platform_user_access(
+    user_id: uuid.UUID,
+    grant_id: uuid.UUID,
+    payload: PlatformUserAccessUpdateRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[TenantService, Depends(get_tenant_service)],
+) -> dict:
+    """Update a single access grant — role, org unit scope, member type (Platform Admin only)."""
+    await service.assert_platform_admin(current_user)
+    data = await service.update_platform_user_access(user_id, grant_id, payload)
+    return success_response(data=data, message="User access updated.")
+
+
+@router.delete("/platform/users/{user_id}/access-grants/{grant_id}")
+async def revoke_platform_user_access_grant(
+    user_id: uuid.UUID,
+    grant_id: uuid.UUID,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[TenantService, Depends(get_tenant_service)],
+) -> dict:
+    """Revoke one access grant without touching the user's other grants (Platform Admin only)."""
+    await service.assert_platform_admin(current_user)
+    data = await service.revoke_platform_user_access_grant(user_id, grant_id)
+    return success_response(data=data, message="User access revoked.")
 
 
 @router.get("/tenant/members")

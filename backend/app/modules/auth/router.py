@@ -20,9 +20,11 @@ from app.core.auth_cookies import (
 )
 from app.core.config import settings
 from app.modules.auth.schemas import (
+    ChangePasswordRequest,
     JoinTenantRequest,
     LoginRequest,
     LogoutRequest,
+    ProfileUpdateRequest,
     RefreshRequest,
     RegisterRequest,
     UserPreferencesUpdate,
@@ -202,6 +204,38 @@ async def get_me(
         data=user_info.model_dump(mode="json"),
         message="User profile retrieved.",
     )
+
+
+@router.patch("/me")
+async def update_me(
+    payload: ProfileUpdateRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Update the authenticated user's own account data (name, email)."""
+    service = AuthService(db)
+    tenant_uuid = uuid.UUID(current_user.tenant_id) if current_user.tenant_id else None
+    user_info = await service.update_profile(
+        uuid.UUID(current_user.user_id),
+        payload,
+        tenant_id=tenant_uuid,
+    )
+    return success_response(
+        data=user_info.model_dump(mode="json"),
+        message="User profile updated.",
+    )
+
+
+@router.post("/me/password")
+async def change_password(
+    payload: ChangePasswordRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Change the authenticated user's own password."""
+    service = AuthService(db)
+    await service.change_password(uuid.UUID(current_user.user_id), payload)
+    return success_response(data=None, message="Password changed.")
 
 
 @router.get("/workspaces")

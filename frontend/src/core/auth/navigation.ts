@@ -31,6 +31,7 @@ import {
   GitBranch,
   Globe,
   HardDrive,
+  IdCard,
   Images,
   KeyRound,
   LayoutDashboard,
@@ -67,7 +68,12 @@ export interface NavGroup {
  */
 export const PERSONAL_ITEMS: NavItem[] = [
   { label: "Beranda", path: "/beranda", icon: LayoutDashboard },
-  { label: "Profil", path: "/profil", icon: UserCircle },
+  {
+    label: "Profil",
+    path: "/profil",
+    icon: UserCircle,
+    hint: "Kelola data akun, nomor identitas, telepon, dan alamat Anda",
+  },
 ]
 
 export const NAV_GROUPS: NavGroup[] = [
@@ -157,7 +163,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "Inventaris & Stok Alat",
         path: "/inventory",
         icon: Boxes,
-        permission: ["asset:manage", "asset:stock_adjust", "asset:opname_maintenance"],
+        permission: ["asset:read", "asset:manage", "asset:stock_adjust", "asset:opname_maintenance"],
       },
     ],
   },
@@ -198,6 +204,13 @@ export const NAV_GROUPS: NavGroup[] = [
         path: "/users",
         icon: Users,
         permission: ["member:read"],
+      },
+      {
+        label: "Data Pengenal Anggota",
+        path: "/members/identities",
+        icon: IdCard,
+        permission: ["member:read"],
+        hint: "Kelola NIP/NIM/KTP, nomor telepon, dan alamat anggota",
       },
       {
         label: "Role & Hak Akses",

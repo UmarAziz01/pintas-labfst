@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClientProvider } from "@tanstack/react-query"
+import { queryClient } from "@/core/api/queryClient"
 import { ThemeProvider } from "@/components/providers/theme-provider"
 import { LanguageProvider } from "@/components/providers/language-provider"
 import { NotificationProvider } from "@/components/providers/notification-provider"
@@ -9,20 +10,11 @@ import { UploadToaster } from "@/components/upload/UploadToaster"
 import { FeedbackOverlay } from "@/components/feedback/FeedbackOverlay"
 import { apiClient } from "@/core/api/client"
 import { type AuthUser, usePintasAuthStore } from "@/core/auth/authStore"
+import { ensureActiveWorkspace } from "@/core/auth/workspaceSelection"
 import {
   applyPreferencesToDom,
   subscribeToCrossTabPreferences,
 } from "@/core/preferences/preferencesSync"
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 30_000,
-      retry: 1,
-      refetchOnWindowFocus: false,
-    },
-  },
-})
 
 function SessionBootstrapEffect() {
   const sessionStatus = usePintasAuthStore((s) => s.sessionStatus)
@@ -36,11 +28,18 @@ function SessionBootstrapEffect() {
     // /auth/me — bukan dari localStorage.
     apiClient
       .get<{ data: AuthUser }>("/auth/me")
-      .then((res) => {
+      .then(async (res) => {
         if (cancelled) return
         const user = res.data?.data
         if (user) {
           restoreSession({ user })
+          // Tenant tersimpan mungkin sudah tidak berlaku (mis. user baru
+          // anggota tenant lain) — pilih ulang tenant yang memang dimiliki.
+          try {
+            await ensureActiveWorkspace()
+          } catch {
+            /* ignore */
+          }
         } else {
           clearSession()
         }

@@ -48,6 +48,15 @@ def _matches_scope(grant_path: str | None, target_path: str | None) -> bool:
     return normalized_target.startswith(normalized_grant)
 
 
+def scope_matches(grant_path: str | None, target_path: str | None) -> bool:
+    """Public helper — apakah scope sebuah grant mencakup path target.
+
+    Dipakai di luar PolicyEngine, mis. untuk menyaring unit organisasi yang
+    boleh diakses user (daftar departemen pada `GET /auth/workspaces`).
+    """
+    return _matches_scope(grant_path, target_path)
+
+
 def _matches_conditions(
     conditions: dict[str, Any] | None,
     resource_attributes: dict[str, Any],

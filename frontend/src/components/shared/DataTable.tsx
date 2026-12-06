@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { LoadingOverlay } from "@/components/LoadingOverlay"
+import { OptionSelect } from "@/components/ui/option-select"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,6 +39,11 @@ export interface DataTableColumn<T extends Record<string, unknown>> {
   defaultValue?: string
   render?: (row: T) => ReactNode
   getValue?: (row: T) => string
+  /**
+   * Nilai form saat baris diedit. Defaultnya `getValue`, tetapi untuk kolom
+   * select `getValue` biasanya mengembalikan teks tampilan — bukan nilai opsi.
+   */
+  getEditValue?: (row: T) => string
 }
 
 interface DataTableProps<T extends Record<string, unknown>> {
@@ -238,7 +244,11 @@ export function DataTable<T extends Record<string, unknown>>({
     const values: Record<string, string> = {}
     for (const c of columns) {
       if (c.editable) {
-        values[c.key] = c.getValue ? c.getValue(row) : String(row[c.key] ?? "")
+        if (c.getEditValue) {
+          values[c.key] = c.getEditValue(row)
+        } else {
+          values[c.key] = c.getValue ? c.getValue(row) : String(row[c.key] ?? "")
+        }
       }
     }
     setEditingId(getRowId(row))
@@ -277,17 +287,13 @@ export function DataTable<T extends Record<string, unknown>>({
     const val = values[col.key] ?? ""
     if (col.inputType === "select" && col.options) {
       return (
-        <select
+        <OptionSelect
           value={val}
-          onChange={(e) => setValues({ ...values, [col.key]: e.target.value })}
-          className="h-8 w-full rounded-md border bg-background px-2 text-xs"
-        >
-          {col.options.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
+          onChange={(next) => setValues({ ...values, [col.key]: next })}
+          options={col.options}
+          aria-label={col.label}
+          className="h-8 text-xs"
+        />
       )
     }
     if (col.inputType === "color") {

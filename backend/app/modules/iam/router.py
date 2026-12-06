@@ -110,6 +110,9 @@ async def list_roles(
                 "description": r.description,
                 "is_system": r.is_system,
                 "is_locked": r.is_locked,
+                "allowed_scope_types": list(r.allowed_scope_types)
+                if r.allowed_scope_types
+                else None,
                 "permission_codes": sorted(perms_by_role.get(r.id, [])),
             }
             for r in roles

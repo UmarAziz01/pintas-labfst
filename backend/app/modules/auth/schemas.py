@@ -96,6 +96,7 @@ class AuthUserInfo(BaseModel):
     email: str
     username: str | None = None
     full_name: str
+    #: Nomor telepon utama anggota (diambil dari member_phones).
     phone: str | None = None
     avatar_url: str | None = None
     status: str
@@ -103,6 +104,21 @@ class AuthUserInfo(BaseModel):
     tenant_id: uuid.UUID | None = None
     member_type: str | None = None
     preferences: UserPreferences = Field(default_factory=UserPreferences)
+
+
+class ProfileUpdateRequest(BaseModel):
+    """Payload untuk memperbarui data akun milik pengguna sendiri."""
+
+    full_name: str | None = Field(default=None, min_length=2, max_length=150)
+    #: Email akun — sekaligus alamat tujuan notifikasi. Kosongkan bila tidak diubah.
+    email: EmailStr | None = None
+
+
+class ChangePasswordRequest(BaseModel):
+    """Payload untuk mengganti password akun sendiri."""
+
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
 
 
 class TokenResponse(BaseModel):
@@ -155,6 +171,9 @@ class WorkspaceTenantInfo(BaseModel):
     role_codes: list[str] = Field(default_factory=list)
     permissions: list[str] = Field(default_factory=list)
     departments: list[WorkspaceDepartmentInfo] = Field(default_factory=list)
+    #: True bila user punya role tanpa batas unit (org_unit_id NULL) — artinya
+    #: ia boleh melihat seluruh departemen tenant, bukan hanya satu unit.
+    has_tenant_scope: bool = False
 
 
 class WorkspacesResponse(BaseModel):

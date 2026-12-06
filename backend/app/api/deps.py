@@ -1,7 +1,7 @@
 import time
 import uuid
 from collections.abc import AsyncGenerator, Callable, Coroutine
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Annotated, Any
 
 from fastapi import Depends, Query, Request
@@ -138,6 +138,36 @@ async def get_current_user(
     )
 
 
+async def _resolve_grants(
+    db: AsyncSession,
+    current_user: CurrentUser,
+    resolved_tenant_id: str,
+) -> list[PermissionGrant]:
+    """Ambil grant efektif user; fallback ke DB bila token tidak membawanya."""
+    grants = current_user.grants
+    if not current_user.is_platform_admin and not grants and resolved_tenant_id:
+        from app.modules.iam.service import load_user_grants_and_roles
+
+        try:
+            t_uuid = uuid.UUID(resolved_tenant_id)
+            u_uuid = uuid.UUID(current_user.user_id)
+            _, grants, _ = await load_user_grants_and_roles(db, u_uuid, t_uuid)
+        except ValueError:
+            grants = []
+    return grants
+
+
+def _is_own_record(request: Request, current_user: CurrentUser, path_param: str) -> bool:
+    """True bila path parameter menunjuk user yang sedang login."""
+    raw = request.path_params.get(path_param)
+    if not raw:
+        return False
+    try:
+        return uuid.UUID(str(raw)) == uuid.UUID(current_user.user_id)
+    except (ValueError, AttributeError, TypeError):
+        return False
+
+
 def require_permission(
     permission_code: str,
     *,
@@ -154,16 +184,7 @@ def require_permission(
         resolved_tenant_id = str(tenant.tenant_id or current_user.tenant_id or "")
         target_org_path = request.headers.get(org_path_header)
 
-        grants = current_user.grants
-        if not current_user.is_platform_admin and not grants and resolved_tenant_id:
-            from app.modules.iam.service import load_user_grants_and_roles
-
-            try:
-                t_uuid = uuid.UUID(resolved_tenant_id)
-                u_uuid = uuid.UUID(current_user.user_id)
-                _, grants, _ = await load_user_grants_and_roles(db, u_uuid, t_uuid)
-            except ValueError:
-                grants = []
+        grants = await _resolve_grants(db, current_user, resolved_tenant_id)
 
         ctx = PolicyContext(
             user_id=current_user.user_id,
@@ -174,6 +195,63 @@ def require_permission(
         if not PolicyEngine.evaluate(permission_code, grants, ctx):
             raise PermissionDenied(f"Missing required permission: {permission_code}")
         return current_user
+
+    return _checker
+
+
+def require_any_permission(
+    *permission_codes: str,
+    self_permission: str | None = None,
+    self_path_param: str = "user_id",
+    self_record: bool = False,
+    org_path_header: str = "X-Org-Unit-Path",
+) -> Callable[..., Coroutine[Any, Any, CurrentUser]]:
+    """Dependency factory: cukup salah satu permission untuk lolos.
+
+    ``self_permission`` menambah jalur akses ke data milik sendiri: user yang
+    memegang permission tersebut boleh mengakses/mengubah record miliknya
+    saja — ditandai dengan path parameter ``self_path_param`` yang menunjuk
+    user yang sedang login, atau dengan ``self_record=True`` bila request itu
+    memang sudah pasti tentang data sendiri (mis. ``/members/me``).
+
+    Jalur "data sendiri" mengabaikan scope unit organisasi: manage identitas
+    sendiri bukan-wewenang unit, dan request dari halaman profil tidak selalu
+    membawa header ``X-Org-Unit-Path``.
+    """
+
+    async def _checker(
+        request: Request,
+        current_user: Annotated[CurrentUser, Depends(get_current_user)],
+        tenant: Annotated[TenantContext, Depends(resolve_optional_tenant)],
+        db: Annotated[AsyncSession, Depends(get_db)],
+    ) -> CurrentUser:
+        resolved_tenant_id = str(tenant.tenant_id or current_user.tenant_id or "")
+        target_org_path = request.headers.get(org_path_header)
+
+        grants = await _resolve_grants(db, current_user, resolved_tenant_id)
+
+        ctx = PolicyContext(
+            user_id=current_user.user_id,
+            tenant_id=resolved_tenant_id,
+            is_platform_admin=current_user.is_platform_admin,
+            target_org_path=target_org_path,
+        )
+        if any(PolicyEngine.evaluate(code, grants, ctx) for code in permission_codes):
+            return current_user
+        if self_permission:
+            targets_self = self_record or _is_own_record(
+                request, current_user, self_path_param
+            )
+            if targets_self:
+                unscoped_grants = [
+                    replace(g, scope_path="/") if g.permission_code == self_permission else g
+                    for g in grants
+                ]
+                if PolicyEngine.evaluate(self_permission, unscoped_grants, ctx):
+                    return current_user
+        raise PermissionDenied(
+            f"Missing required permission: {' | '.join(permission_codes)}"
+        )
 
     return _checker
 

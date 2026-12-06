@@ -142,6 +142,14 @@ class TenantRepository:
         stmt = select(User).where(User.deleted_at.is_(None)).order_by(User.created_at.desc())
         return list((await self.db.execute(stmt)).scalars().all())
 
+    async def list_tenant_members_for_user(self, user_id: uuid.UUID) -> list[TenantMember]:
+        """Keanggotaan tenant (aktif) seorang user."""
+        stmt = select(TenantMember).where(
+            TenantMember.user_id == user_id,
+            TenantMember.deleted_at.is_(None),
+        )
+        return (await self.db.execute(stmt)).scalars().all()
+
     async def list_tenant_members(self, tenant_id: uuid.UUID) -> list[tuple[TenantMember, User]]:
         stmt = (
             select(TenantMember, User)

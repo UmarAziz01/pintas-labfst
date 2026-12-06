@@ -1,7 +1,6 @@
-import { Building2, ShieldCheck, AppWindow, Settings, Activity, UserCircle } from "lucide-react"
+import { Building2, ShieldCheck, AppWindow, Settings, Activity } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { PageHeader } from "@/components/PageHeader"
-import { StatusBadge } from "@/components/shared/StatusBadge"
 import { usePintasAuthStore } from "@/core/auth/authStore"
 import { useDocumentTitle } from "@/hooks/useDocumentTitle"
 
@@ -125,44 +124,6 @@ export function AuditLogsPage() {
           <p className="text-sm text-muted-foreground py-6 text-center">
             Belum ada log audit yang dimuat.
           </p>
-        </CardContent>
-      </Card>
-    </div>
-  )
-}
-
-export function UserProfilePage() {
-  useDocumentTitle("Profil Pengguna")
-  const { user, tenant } = usePintasAuthStore()
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Profil Pengguna"
-        subtitle="Informasi akun global dan keanggotaan tenant aktif."
-        icon={UserCircle}
-      />
-      <Card className="max-w-xl">
-        <CardHeader>
-          <CardTitle className="text-base">{user?.full_name ?? "Pengguna"}</CardTitle>
-          <CardDescription>{user?.email}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-2.5 text-sm">
-          <div className="flex justify-between py-1 border-b">
-            <span className="text-muted-foreground">Username</span>
-            <span className="font-medium">{user?.username ?? "-"}</span>
-          </div>
-          <div className="flex justify-between py-1 border-b">
-            <span className="text-muted-foreground">No. Telepon</span>
-            <span className="font-medium">{user?.phone ?? "-"}</span>
-          </div>
-          <div className="flex justify-between py-1 border-b">
-            <span className="text-muted-foreground">Tenant Aktif</span>
-            <span className="font-medium">{tenant ? `${tenant.name} (${tenant.slug})` : "-"}</span>
-          </div>
-          <div className="flex justify-between py-1">
-            <span className="text-muted-foreground">Status</span>
-            <StatusBadge status={user?.status ?? "active"} />
-          </div>
         </CardContent>
       </Card>
     </div>

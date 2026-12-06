@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ComponentType } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react"
+import { createPortal } from "react-dom"
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import {
   Building2,
@@ -33,7 +34,10 @@ import {
 // import { ModeToggle } from "@/components/mode-toggle"
 // import { LanguageToggle } from "@/components/language-toggle"
 import { Spinner } from "@/components/Spinner"
-import { usePintasAuthStore } from "@/core/auth/authStore"
+import {
+  usePintasAuthStore,
+  type WorkspaceDepartment,
+} from "@/core/auth/authStore"
 import {
   NAV_GROUPS,
   PERSONAL_ITEMS,
@@ -43,7 +47,7 @@ import {
   type NavItem,
 } from "@/core/auth/navigation"
 import { useEffectivePermissions } from "@/core/auth/useEffectivePermissions"
-import { useWorkspaces } from "@/core/auth/useWorkspaces"
+import { useWorkspaces, type WorkspaceTenant } from "@/core/auth/useWorkspaces"
 import { useJoinTenant, useLogout } from "@/features/auth/api/useAuthMutations"
 import { normalizeApiError } from "@/core/api/errorHandler"
 import { Input } from "@/components/ui/input"
@@ -125,11 +129,6 @@ export default function Sidebar() {
   /** Sumber kebenaran apakah daftar permission sudah termuat. */
   const permissionsLoaded = effectivePermissions !== undefined
 
-  const isActive = (path: string) =>
-    path === "/beranda"
-      ? location.pathname === "/" || location.pathname === path
-      : location.pathname === path || location.pathname.startsWith(path + "/")
-
   const handleLogout = async () => {
     setShowLogoutDialog(false)
     await logoutMutation.mutateAsync(false)
@@ -149,6 +148,92 @@ export default function Sidebar() {
     () => filterItemsByPermission(PERSONAL_ITEMS, effectivePermissions),
     [effectivePermissions],
   )
+
+  // Pencarian menu (saat ini tanpa input di sidebar; dipakai command palette).
+  const matchesQuery = (item: NavItem) =>
+    !searchQuery.trim() ||
+    item.label.toLowerCase().includes(searchQuery.trim().toLowerCase())
+
+  const filteredPersonal = visiblePersonalItems.filter(matchesQuery)
+  const filteredGroups = useMemo(
+    () =>
+      visibleGroups
+        .map((g) => ({ ...g, items: g.items.filter(matchesQuery) }))
+        .filter((g) => g.items.length > 0),
+    [visibleGroups],
+  )
+
+  /**
+   * Hanya satu menu yang boleh aktif. Path yang cocok dipilih yang paling
+   * panjang, jadi sub-menu yang lebih spesifik tidak ikut aktif bersamaan
+   * dengan induknya.
+   */
+  const activePath = useMemo(() => {
+    const paths = [
+      ...filteredPersonal.map((item) => item.path),
+      ...filteredGroups.flatMap((group) => group.items.map((item) => item.path)),
+    ]
+    let best: string | null = null
+    for (const path of paths) {
+      const matched =
+        path === "/beranda"
+          ? location.pathname === "/" || location.pathname === path
+          : location.pathname === path || location.pathname.startsWith(path + "/")
+      if (matched && (best === null || path.length > best.length)) {
+        best = path
+      }
+    }
+    return best
+  }, [filteredPersonal, filteredGroups, location.pathname])
+
+  const isActive = useCallback((path: string) => path === activePath, [activePath])
+
+  /** Tenant yang bisa diakses user — departemennya sudah dibatasi backend. */
+  const tenantWorkspaces = useMemo(
+    () => workspacesQ.data?.tenants ?? [],
+    [workspacesQ.data],
+  )
+
+  /** Workspace milik tenant yang sedang aktif. */
+  const activeWorkspace = useMemo(
+    () => tenantWorkspaces.find((t) => t.id === tenant?.id) ?? null,
+    [tenantWorkspaces, tenant?.id],
+  )
+
+  /**
+   * Kalau user hanya punya satu departemen yang bisa diakses, langsung
+   * masuk ke departemen itu — dan jangan biarkan user memilih departemen
+   * lain di luar aksesnya.
+   */
+  useEffect(() => {
+    if (!activeWorkspace) return
+    const departments = activeWorkspace.departments
+    const stillAccessible = departments.some((d) => d.id === activeDepartment?.id)
+    if (stillAccessible) return
+
+    const next = departments.length === 1 ? departments[0] : null
+    if (!next && !activeDepartment) return
+    setActiveWorkspace(tenant, next)
+    queryClient.invalidateQueries()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeWorkspace, activeDepartment?.id, tenant?.id])
+
+  const selectWorkspace = (
+    workspace: WorkspaceTenant,
+    department: WorkspaceDepartment | null,
+  ) => {
+    setActiveWorkspace(
+      {
+        id: workspace.id,
+        code: workspace.code,
+        slug: workspace.slug,
+        name: workspace.name,
+        logo_url: workspace.logo_url,
+      },
+      department,
+    )
+    queryClient.invalidateQueries()
+  }
 
   /**
    * Group yang aktif (path saat ini ada di dalamnya) selalu dibuka
@@ -178,15 +263,6 @@ export default function Sidebar() {
   }
 
   // Pencarian menu (saat ini tanpa input di sidebar; dipakai command palette).
-  const matchesQuery = (item: NavItem) =>
-    !searchQuery.trim() ||
-    item.label.toLowerCase().includes(searchQuery.trim().toLowerCase())
-
-  const filteredPersonal = visiblePersonalItems.filter(matchesQuery)
-  const filteredGroups = visibleGroups
-    .map((g) => ({ ...g, items: g.items.filter(matchesQuery) }))
-    .filter((g) => g.items.length > 0)
-
   const hasNoMenu = filteredPersonal.length === 0 && filteredGroups.length === 0
 
   useEffect(() => {
@@ -322,7 +398,9 @@ export default function Sidebar() {
                       {activeDepartment
                         ? `${activeDepartment.code} — ${activeDepartment.name}`
                         : tenant
-                          ? "Semua Departemen"
+                          ? activeWorkspace?.has_tenant_scope
+                            ? "Semua Departemen"
+                            : "Pilih Departemen"
                           : "Belum terhubung tenant"}
                     </span>
                   </div>
@@ -353,33 +431,29 @@ export default function Sidebar() {
                   </DropdownMenuItem>
                 )}
 
-                {(workspacesQ.data?.tenants ?? []).map((t) => (
+                {tenantWorkspaces.map((t) => (
                   <div key={t.id} className="py-0.5">
-                    <DropdownMenuItem
-                      onClick={() => {
-                        setActiveWorkspace(
-                          { id: t.id, code: t.code, slug: t.slug, name: t.name, logo_url: t.logo_url },
-                          null,
-                        )
-                        queryClient.invalidateQueries()
-                      }}
-                      className="cursor-pointer text-xs font-semibold justify-between"
-                    >
-                      <span className="truncate">{t.name}</span>
-                      {tenant?.id === t.id && !activeDepartment && (
-                        <Check className="h-3.5 w-3.5 text-primary shrink-0" />
-                      )}
-                    </DropdownMenuItem>
+                    {t.has_tenant_scope ? (
+                      <DropdownMenuItem
+                        onClick={() => selectWorkspace(t, null)}
+                        className="cursor-pointer text-xs font-semibold justify-between"
+                      >
+                        <span className="truncate">{t.name}</span>
+                        {tenant?.id === t.id && !activeDepartment && (
+                          <Check className="h-3.5 w-3.5 text-primary shrink-0" />
+                        )}
+                      </DropdownMenuItem>
+                    ) : (
+                      // User hanya punya akses ke unit tertentu: nama tenant
+                      // jadi label, bukan pilihan "semua departemen".
+                      <p className="px-2 py-1 text-[11px] font-semibold text-muted-foreground truncate">
+                        {t.name}
+                      </p>
+                    )}
                     {t.departments.map((dept) => (
                       <DropdownMenuItem
                         key={dept.id}
-                        onClick={() => {
-                          setActiveWorkspace(
-                            { id: t.id, code: t.code, slug: t.slug, name: t.name, logo_url: t.logo_url },
-                            dept,
-                          )
-                          queryClient.invalidateQueries()
-                        }}
+                        onClick={() => selectWorkspace(t, dept)}
                         className="cursor-pointer text-xs pl-6 justify-between text-muted-foreground"
                       >
                         <span className="truncate">
@@ -393,7 +467,7 @@ export default function Sidebar() {
                   </div>
                 ))}
 
-                {(workspacesQ.data?.tenants ?? []).length === 0 && !workspacesQ.isLoading && (
+                {tenantWorkspaces.length === 0 && !workspacesQ.isLoading && (
                   <p className="px-2 py-2 text-xs text-muted-foreground">
                     Belum terdaftar di tenant mana pun.
                   </p>
@@ -650,9 +724,110 @@ export default function Sidebar() {
 }
 
 /**
+ * Group menu dalam mode mini (sidebar tertutup). Sub-menu muncul saat
+ * kursor diarahkan ke ikon grup — bukan saat diklik — dan dirender di
+ * portal agar tidak terpotong area scroll sidebar.
+ */
+function CollapsedGroupMenu({
+  group,
+  isActive,
+}: {
+  group: NavGroup
+  isActive: (path: string) => boolean
+}) {
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [anchor, setAnchor] = useState<{ top: number; left: number } | null>(null)
+  const GroupIcon = group.icon
+  const groupActive = group.items.some((item) => isActive(item.path))
+
+  useEffect(
+    () => () => {
+      if (closeTimer.current) clearTimeout(closeTimer.current)
+    },
+    [],
+  )
+
+  const openMenu = () => {
+    if (closeTimer.current) {
+      clearTimeout(closeTimer.current)
+      closeTimer.current = null
+    }
+    const rect = triggerRef.current?.getBoundingClientRect()
+    if (!rect) return
+    setAnchor({ top: rect.top, left: rect.right + 8 })
+  }
+
+  const scheduleClose = () => {
+    if (closeTimer.current) clearTimeout(closeTimer.current)
+    closeTimer.current = setTimeout(() => setAnchor(null), 150)
+  }
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        onMouseEnter={openMenu}
+        onMouseLeave={scheduleClose}
+        onFocus={openMenu}
+        onBlur={scheduleClose}
+        className={`w-full h-9 flex items-center justify-center rounded-md transition-colors ${
+          groupActive
+            ? "bg-primary/10 text-primary"
+            : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"
+        }`}
+        title={group.label}
+        aria-haspopup="true"
+        aria-expanded={anchor !== null}
+      >
+        <GroupIcon className="h-4 w-4 shrink-0" />
+      </button>
+
+      {anchor
+        ? createPortal(
+            <div
+              role="menu"
+              onMouseEnter={openMenu}
+              onMouseLeave={scheduleClose}
+              style={{ top: anchor.top, left: anchor.left }}
+              className="fixed z-50 w-56 rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
+            >
+              <p className="px-2 py-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+                {group.label}
+              </p>
+              {group.items.map((item) => {
+                const Icon = item.icon
+                const active = isActive(item.path)
+                return (
+                  <Link
+                    key={item.path}
+                    to={item.path}
+                    role="menuitem"
+                    onClick={() => setAnchor(null)}
+                    className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors ${
+                      active
+                        ? "bg-primary/10 font-semibold text-primary"
+                        : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                )
+              })}
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
+  )
+}
+
+/**
  * Group menu yang dapat di-collapse. Saat sidebar dalam mode mini
  * (collapsed), group ditampilkan sebagai ikon saja dan sub-menu dibuka
- * lewat popover — agar tetap bisa diakses.
+ * lewat hover — agar tetap bisa diakses.
  */
 function NavGroupSection({
   group,
@@ -667,42 +842,10 @@ function NavGroupSection({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const navigateTo = useNavigate()
   const GroupIcon = group.icon
 
   if (isCollapsed) {
-    return (
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          className="w-full h-9 flex items-center justify-center rounded-md text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50 transition-colors"
-          title={group.label}
-        >
-          <GroupIcon className="h-4 w-4 shrink-0" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent side="right" align="start" className="w-56">
-          <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
-            {group.label}
-          </DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          {group.items.map((item) => {
-            const Icon = item.icon
-            return (
-              <DropdownMenuItem
-                key={item.path}
-                onClick={() => {
-                  // Navigasi lewat react-router.
-                  navigateTo(item.path)
-                }}
-                className="cursor-pointer text-xs gap-2"
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {item.label}
-              </DropdownMenuItem>
-            )
-          })}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    )
+    return <CollapsedGroupMenu group={group} isActive={isActive} />
   }
 
   return (

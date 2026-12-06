@@ -11,8 +11,12 @@ from app.modules.iam.models import UserRole
 from app.modules.org_units.models import OrgUnit
 from app.modules.tenants.models import Tenant, TenantIdentityProvider
 from app.modules.users.models import PlatformAdmin, TenantMember, User
+from app.modules.users.service import MemberService
 from app.seeds.permissions_seed import seed_permissions
-from app.seeds.tenant_defaults_seed import seed_tenant_default_roles
+from app.seeds.tenant_defaults_seed import (
+    seed_tenant_default_roles,
+    sync_default_role_scopes,
+)
 
 DEFAULT_SEED_PASSWORD = "Sinflab123!"
 
@@ -111,7 +115,6 @@ async def _get_or_create_user(
     username: str | None,
     full_name: str,
     password: str,
-    phone: str | None = None,
 ) -> User:
     stmt = select(User).where(
         func.lower(User.email) == email.lower(),
@@ -129,7 +132,6 @@ async def _get_or_create_user(
         password_hash=hash_password(password),
         password_updated_at=now,
         email_verified_at=now,
-        phone=phone,
         status="active",
     )
     session.add(user)
@@ -289,15 +291,21 @@ async def run_seed() -> None:
                 username=u_data["username"],
                 full_name=u_data["full_name"],
                 password=DEFAULT_SEED_PASSWORD,
-                phone=u_data.get("phone"),
             )
             for slug, member_type in u_data["tenants"]:
+                tenant = tenant_map[slug]
                 await _ensure_tenant_member(
                     session,
-                    tenant=tenant_map[slug],
+                    tenant=tenant,
                     user=user,
                     member_type=member_type,
                 )
+                # Nomor telepon disimpan pada data anggota (member_phones).
+                phone = u_data.get("phone")
+                if phone:
+                    await MemberService(session).set_primary_phone(
+                        tenant.id, user.id, phone
+                    )
             for slug, role_code, unit_code, inc_desc in role_assignments.get(
                 u_data["email"].lower(), []
             ):
@@ -323,8 +331,13 @@ async def run_seed() -> None:
                     )
 
         await session.commit()
-    print("Initial seed completed successfully.")
 
+    # Selaraskan scope role sistem di seluruh tenant (termasuk tenant nyata,
+    # bukan hanya tenant contoh) supaya aturan scope konsisten.
+    async with async_session_maker() as session:
+        synced = await sync_default_role_scopes(session)
+    print(f"Synced allowed_scope_types for {synced} system role(s).")
+    print("Initial seed completed successfully.")
 
 if __name__ == "__main__":
     asyncio.run(run_seed())

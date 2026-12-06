@@ -15,7 +15,7 @@ export default function MainLayout() {
 
       {/* Area Konten Utama + Top Utility Bar + Footer */}
       <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
-        <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b bg-white/85 dark:bg-zinc-950/85 backdrop-blur px-6 md:px-8 py-2.5">
+        {/* <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b bg-white/85 dark:bg-zinc-950/85 backdrop-blur px-6 md:px-8 py-2.5">
           <button
             type="button"
             onClick={openCommandPalette}
@@ -32,7 +32,7 @@ export default function MainLayout() {
           <span className="hidden md:inline text-[11px] text-muted-foreground">
             {language === "en" ? "Drag files anywhere to upload" : "Seret file ke jendela untuk unggah cepat"}
           </span>
-        </header>
+        </header> */}
 
         <main className="flex-1 p-6 md:p-8">
           <BannerStack />

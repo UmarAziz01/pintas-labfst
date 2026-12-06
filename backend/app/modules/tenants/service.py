@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser, TenantContext
@@ -21,12 +21,14 @@ from app.modules.tenants.schemas import (
     ManagedUserUpdateRequest,
     PlatformTenantUpdateRequest,
     PlatformUserAccessRequest,
+    PlatformUserAccessUpdateRequest,
     SubscriptionUpdateRequest,
     TenantCreateRequest,
     TenantSSOUpsertRequest,
     TenantUpdateRequest,
 )
 from app.modules.users.models import TenantMember, User
+from app.modules.users.service import MemberService
 
 PLAN_DEFAULTS: dict[str, dict[str, Any]] = {
     "FREE": {
@@ -72,11 +74,12 @@ DEFAULT_ROLE_TEMPLATES: list[dict[str, Any]] = [
         "code": "KALAB",
         "name": "Kepala Laboratorium",
         "description": "Mengelola operasional lab, persetujuan surat/peminjaman, dan kepengurusan aslab.",
-        "allowed_scope_types": ["faculty", "study_program", "laboratory", "department"],
+        "allowed_scope_types": ["laboratory", "department"],
         "is_system": True,
         "is_locked": False,
         "permission_prefixes": ["letter:", "booking:", "room:", "asset:", "practicum:", "approval:", "member:read"],
         "permission_codes": [
+            "member:self",
             "storage:browse",
             "storage:upload",
             "storage:download",
@@ -93,6 +96,7 @@ DEFAULT_ROLE_TEMPLATES: list[dict[str, Any]] = [
         "is_system": True,
         "is_locked": False,
         "permission_codes": [
+            "member:self",
             "room:read_public",
             "booking:read",
             "booking:checkin",
@@ -113,6 +117,7 @@ DEFAULT_ROLE_TEMPLATES: list[dict[str, Any]] = [
         "is_system": True,
         "is_locked": False,
         "permission_codes": [
+            "member:self",
             "room:read_public",
             "letter:create",
             "letter:read",
@@ -128,10 +133,11 @@ DEFAULT_ROLE_TEMPLATES: list[dict[str, Any]] = [
         "code": "MAHASISWA",
         "name": "Mahasiswa",
         "description": "Mengajukan surat laboratorium, peminjaman ruang/alat, dan luaran penelitian.",
-        "allowed_scope_types": None,
+        "allowed_scope_types": ["faculty", "study_program", "laboratory"],
         "is_system": True,
         "is_locked": False,
         "permission_codes": [
+            "member:self",
             "room:read_public",
             "letter:create",
             "letter:read",
@@ -708,6 +714,7 @@ class TenantService:
         tenant_lookup = {t.id: t for t in tenants}
         org_units = await self.repo.list_org_units()
         users = await self.repo.list_all_users()
+        roles = await self._list_platform_roles()
 
         return {
             "tenants": [
@@ -751,11 +758,42 @@ class TenantService:
                 }
                 for u in users
             ],
+            "roles": roles,
         }
+
+    async def _list_platform_roles(self) -> list[dict[str, Any]]:
+        """Daftar role seluruh tenant beserta scope unit yang diizinkan.
+
+        `allowed_scope_types` menentukan unit organisasi mana saja yang boleh
+        dipakai sebagai scope role tersebut — dipakai frontend untuk menyaring
+        pilihan unit dan backend untuk memvalidasi assignment.
+        """
+        rows = (
+            await self.db.execute(
+                select(Role)
+                .where(Role.deleted_at.is_(None))
+                .order_by(Role.tenant_id, Role.code)
+            )
+        ).scalars().all()
+        return [
+            {
+                "id": str(r.id),
+                "tenant_id": str(r.tenant_id),
+                "code": r.code,
+                "name": r.name,
+                "description": r.description,
+                "allowed_scope_types": list(r.allowed_scope_types)
+                if r.allowed_scope_types
+                else None,
+                "is_system": r.is_system,
+            }
+            for r in rows
+        ]
 
     async def get_tenant_overview(self, tenant: Tenant) -> dict[str, Any]:
         org_units = await self.repo.list_org_units(tenant.id)
         member_rows = await self.repo.list_tenant_members(tenant.id)
+        phones_by_user = await MemberService(self.db).primary_phones_by_user(tenant.id)
         return {
             "tenant": {
                 "id": str(tenant.id),
@@ -781,11 +819,31 @@ class TenantService:
                     "email": u.email,
                     "username": u.username,
                     "full_name": u.full_name,
-                    "phone": u.phone,
+                    "phone": phones_by_user.get(u.id),
                     "member_type": m.member_type,
                     "status": u.status,
                 }
                 for m, u in member_rows
+            ],
+            "roles": [
+                {
+                    "id": str(r.id),
+                    "tenant_id": str(r.tenant_id),
+                    "code": r.code,
+                    "name": r.name,
+                    "description": r.description,
+                    "allowed_scope_types": list(r.allowed_scope_types)
+                    if r.allowed_scope_types
+                    else None,
+                    "is_system": r.is_system,
+                }
+                for r in (
+                    await self.db.execute(
+                        select(Role)
+                        .where(Role.tenant_id == tenant.id, Role.deleted_at.is_(None))
+                        .order_by(Role.code)
+                    )
+                ).scalars().all()
             ],
         }
 
@@ -794,13 +852,15 @@ class TenantService:
         user: User,
         *,
         member: TenantMember | None = None,
+        phone: str | None = None,
     ) -> dict[str, Any]:
         return {
             "id": str(user.id),
             "email": user.email,
             "username": user.username,
             "full_name": user.full_name,
-            "phone": user.phone,
+            # Nomor telepon berasal dari data anggota (member_phones).
+            "phone": phone,
             "status": user.status,
             "member_type": member.member_type if member else None,
         }
@@ -825,6 +885,7 @@ class TenantService:
         ).all()
 
         roles_map: dict[tuple[uuid.UUID, uuid.UUID], list[dict[str, Any]]] = {}
+        grants_by_user: dict[uuid.UUID, list[dict[str, Any]]] = {}
         for ur, rcode, ou in ur_rows:
             roles_map.setdefault((ur.user_id, ur.tenant_id), []).append(
                 {
@@ -832,6 +893,17 @@ class TenantService:
                     "org_unit_id": str(ou.id) if ou else None,
                     "org_unit_code": ou.code if ou else None,
                     "org_unit_name": ou.name if ou else None,
+                }
+            )
+            grants_by_user.setdefault(ur.user_id, []).append(
+                {
+                    "id": str(ur.id),
+                    "tenant_id": str(ur.tenant_id),
+                    "role_code": rcode,
+                    "org_unit_id": str(ou.id) if ou else None,
+                    "org_unit_code": ou.code if ou else None,
+                    "org_unit_name": ou.name if ou else None,
+                    "include_descendants": bool(ur.include_descendants),
                 }
             )
 
@@ -851,12 +923,56 @@ class TenantService:
                 }
             )
 
+        phones_by_user = await MemberService(self.db).primary_phones_by_user()
         result: list[dict[str, Any]] = []
         for u in users:
-            item = self._serialize_managed_user(u)
+            item = self._serialize_managed_user(u, phone=phones_by_user.get(u.id))
             item["memberships"] = memberships_by_user.get(u.id, [])
+            item["access_grants"] = grants_by_user.get(u.id, [])
             result.append(item)
         return result
+
+    async def _resolve_role(self, tenant: Tenant, role_code: str) -> Role:
+        role = (
+            await self.db.execute(
+                select(Role).where(
+                    Role.tenant_id == tenant.id,
+                    Role.code == role_code.upper(),
+                    Role.deleted_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if role is None:
+            raise BadRequestError(f"Role '{role_code}' not found in tenant.")
+        return role
+
+    async def _resolve_org_unit_for_role(
+        self,
+        tenant: Tenant,
+        role: Role,
+        org_unit_id: uuid.UUID | None,
+    ) -> OrgUnit | None:
+        """Pastikan unit organisasi sesuai scope yang diizinkan role.
+
+        Tanpa unit berarti scope "seluruh tenant" dan itu tetap boleh dipakai
+        role apa pun: banyak tenant tidak punya unit bertipe `faculty` atau
+        `study_program`, sehingga DEKAN_KAPRODI hanya bisa di-scope ke seluruh
+        tenant. Bila unit dipilih, tipenya harus salah satu dari
+        `allowed_scope_types` role.
+        """
+        allowed = list(role.allowed_scope_types or [])
+        if org_unit_id is None:
+            return None
+
+        ou = await self.repo.get_org_unit(tenant.id, org_unit_id)
+        if ou is None:
+            raise BadRequestError("Organization unit not found in selected tenant.")
+        if allowed and ou.type not in allowed:
+            raise BadRequestError(
+                f"Role '{role.code}' tidak dapat dipakai pada unit bertipe "
+                f"'{ou.type}'. Unit yang diizinkan: {', '.join(allowed)}."
+            )
+        return ou
 
     async def assign_platform_user_access(
         self,
@@ -870,10 +986,8 @@ class TenantService:
         if tenant is None:
             raise TenantNotFound("Tenant not found.")
 
-        if payload.org_unit_id is not None:
-            ou = await self.repo.get_org_unit(tenant.id, payload.org_unit_id)
-            if ou is None:
-                raise BadRequestError("Organization unit not found in selected tenant.")
+        role = await self._resolve_role(tenant, payload.role_code)
+        await self._resolve_org_unit_for_role(tenant, role, payload.org_unit_id)
 
         member = await self.repo.get_tenant_member(
             tenant.id, user.id, include_deleted=True
@@ -891,18 +1005,6 @@ class TenantService:
             member.member_type = payload.member_type
             member.status = "active"
 
-        role = (
-            await self.db.execute(
-                select(Role).where(
-                    Role.tenant_id == tenant.id,
-                    Role.code == payload.role_code.upper(),
-                    Role.deleted_at.is_(None),
-                )
-            )
-        ).scalar_one_or_none()
-        if role is None:
-            raise BadRequestError(f"Role '{payload.role_code}' not found in tenant.")
-
         existing_ur = (
             await self.db.execute(
                 select(UserRole).where(
@@ -915,7 +1017,27 @@ class TenantService:
             )
         ).scalar_one_or_none()
 
-        if existing_ur is None:
+        if existing_ur is not None:
+            existing_ur.include_descendants = payload.include_descendants
+        else:
+            conflicting = (
+                await self.db.execute(
+                    select(UserRole, Role.code)
+                    .join(Role, Role.id == UserRole.role_id)
+                    .where(
+                        UserRole.tenant_id == tenant.id,
+                        UserRole.user_id == user.id,
+                        UserRole.org_unit_id == payload.org_unit_id,
+                        UserRole.revoked_at.is_(None),
+                    )
+                )
+            ).all()
+            for _ur, other_code in conflicting:
+                if other_code != role.code:
+                    raise ConflictError(
+                        f"User already holds role '{other_code}' on the same scope. "
+                        "Edit that access instead of creating a duplicate."
+                    )
             self.db.add(
                 UserRole(
                     tenant_id=tenant.id,
@@ -929,6 +1051,121 @@ class TenantService:
 
         await self.db.commit()
         return {"user_id": str(user.id), "tenant_id": str(tenant.id), "role_code": role.code}
+
+    async def update_platform_user_access(
+        self,
+        user_id: uuid.UUID,
+        grant_id: uuid.UUID,
+        payload: PlatformUserAccessUpdateRequest,
+    ) -> dict[str, Any]:
+        """Ubah role/scope dari satu grant akses yang sudah ada."""
+        user = await self.repo.get_user_by_id(user_id)
+        if user is None:
+            raise BadRequestError("User not found.")
+
+        grant = (
+            await self.db.execute(
+                select(UserRole).where(
+                    UserRole.id == grant_id,
+                    UserRole.user_id == user.id,
+                    UserRole.revoked_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if grant is None:
+            raise BadRequestError("Access grant not found.")
+
+        tenant = await self.repo.get_by_id(grant.tenant_id)
+        if tenant is None:
+            raise TenantNotFound("Tenant not found.")
+
+        role = await self._resolve_role(tenant, payload.role_code)
+        await self._resolve_org_unit_for_role(tenant, role, payload.org_unit_id)
+
+        conflicting = (
+            await self.db.execute(
+                select(UserRole, Role.code)
+                .join(Role, Role.id == UserRole.role_id)
+                .where(
+                    UserRole.tenant_id == grant.tenant_id,
+                    UserRole.user_id == user.id,
+                    UserRole.org_unit_id == payload.org_unit_id,
+                    UserRole.revoked_at.is_(None),
+                    UserRole.id != grant.id,
+                )
+            )
+        ).all()
+        for _ur, other_code in conflicting:
+            if other_code != role.code:
+                raise ConflictError(
+                    f"User already holds role '{other_code}' on the same scope. "
+                    "Revoke that access instead of creating a duplicate."
+                )
+
+        grant.role_id = role.id
+        grant.org_unit_id = payload.org_unit_id
+        grant.include_descendants = payload.include_descendants
+        grant.source = "manual"
+
+        member = await self.repo.get_tenant_member(grant.tenant_id, user.id)
+        if member is not None:
+            member.member_type = payload.member_type
+            member.deleted_at = None
+            member.status = "active"
+
+        await self.db.commit()
+        return {
+            "user_id": str(user.id),
+            "tenant_id": str(tenant.id),
+            "grant_id": str(grant.id),
+            "role_code": role.code,
+        }
+
+    async def revoke_platform_user_access_grant(
+        self,
+        user_id: uuid.UUID,
+        grant_id: uuid.UUID,
+    ) -> dict[str, Any]:
+        """Cabut satu grant akses (tanpa menyentuh akses lain di tenant yang sama)."""
+        grant = (
+            await self.db.execute(
+                select(UserRole).where(
+                    UserRole.id == grant_id,
+                    UserRole.user_id == user_id,
+                    UserRole.revoked_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if grant is None:
+            raise BadRequestError("Access grant not found.")
+
+        now = datetime.now(UTC)
+        grant.revoked_at = now
+
+        remaining = (
+            await self.db.execute(
+                select(func.count())
+                .select_from(UserRole)
+                .where(
+                    UserRole.tenant_id == grant.tenant_id,
+                    UserRole.user_id == user_id,
+                    UserRole.revoked_at.is_(None),
+                )
+            )
+        ).scalar_one()
+        if not remaining:
+            member = await self.repo.get_tenant_member(grant.tenant_id, user_id)
+            if member is not None:
+                member.status = "suspended"
+                member.deleted_at = now
+
+        await self.db.commit()
+        return {
+            "user_id": str(user_id),
+            "tenant_id": str(grant.tenant_id),
+            "grant_id": str(grant.id),
+            "revoked": True,
+        }
 
     async def revoke_platform_user_access(
         self,
@@ -979,9 +1216,12 @@ class TenantService:
                 if ou is not None and uid not in unit_by_user:
                     unit_by_user[uid] = ou
 
+        phones_by_user = await MemberService(self.db).primary_phones_by_user(tenant.id)
         result: list[dict[str, Any]] = []
         for m, u in rows:
-            item = self._serialize_managed_user(u, member=m)
+            item = self._serialize_managed_user(
+                u, member=m, phone=phones_by_user.get(u.id)
+            )
             ou = unit_by_user.get(u.id)
             item["role_codes"] = roles_by_user.get(u.id, [])
             item["org_unit_id"] = str(ou.id) if ou else None
@@ -1018,7 +1258,6 @@ class TenantService:
                 email=payload.email.lower(),
                 username=payload.username.lower() if payload.username else None,
                 full_name=payload.full_name.strip(),
-                phone=payload.phone,
                 password_hash=hash_password(payload.password),
                 password_updated_at=now,
                 email_verified_at=now,
@@ -1069,9 +1308,21 @@ class TenantService:
                         )
                     )
 
+        if payload.phone and target_tenant is not None:
+            # Nomor telepon disimpan pada data anggota tenant.
+            await MemberService(self.db).set_primary_phone(
+                target_tenant.id, user.id, payload.phone
+            )
+
         await self.db.commit()
         await self.db.refresh(user)
-        return self._serialize_managed_user(user, member=member)
+        return self._serialize_managed_user(
+            user,
+            member=member,
+            phone=await MemberService(self.db).primary_phone(
+                user.id, target_tenant.id if target_tenant else None
+            ),
+        )
 
     async def update_managed_user(
         self,
@@ -1107,16 +1358,90 @@ class TenantService:
                     raise ConflictError("Username is already taken.")
                 user.username = new_uname
 
-        for field in ("full_name", "phone", "status"):
+        for field in ("full_name", "status"):
             if field in updates and updates[field] is not None:
                 setattr(user, field, updates[field])
 
         if member is not None and "member_type" in updates and updates["member_type"] is not None:
             member.member_type = updates["member_type"]
 
+        if tenant is not None and (
+            updates.get("role_code") is not None or "org_unit_id" in updates
+        ):
+            await self._apply_member_access_change(
+                tenant, user, updates.get("role_code"), updates.get("org_unit_id")
+            )
+
+        phone: str | None = None
+        if "phone" in updates and updates["phone"] is not None:
+            member_service = MemberService(self.db)
+            if tenant is not None:
+                phone = await member_service.set_primary_phone(
+                    tenant.id, user.id, updates["phone"]
+                )
+            else:
+                # Tanpa konteks tenant, nomor diperbarui pada seluruh
+                # keanggotaan tenant user tersebut.
+                memberships = await self.repo.list_tenant_members_for_user(user.id)
+                for m in memberships:
+                    await member_service.set_primary_phone(
+                        m.tenant_id, user.id, updates["phone"]
+                    )
+                phone = await member_service.primary_phone(user.id)
+
         await self.db.commit()
         await self.db.refresh(user)
-        return self._serialize_managed_user(user, member=member)
+        if phone is None and tenant is not None:
+            phone = await MemberService(self.db).primary_phone(user.id, tenant.id)
+        return self._serialize_managed_user(user, member=member, phone=phone)
+
+    async def _apply_member_access_change(
+        self,
+        tenant: Tenant,
+        user: User,
+        role_code: str | None,
+        org_unit_id: uuid.UUID | None,
+    ) -> None:
+        """Terapkan perubahan role/scope anggota tenant.
+
+        Jika role berubah, grant lama dicabut dan digantikan role baru pada
+        scope yang sama — supaya tidak ada role ganda yang saling bertabrakan.
+        """
+        now = datetime.now(UTC)
+        grants = (
+            await self.db.execute(
+                select(UserRole).where(
+                    UserRole.tenant_id == tenant.id,
+                    UserRole.user_id == user.id,
+                    UserRole.revoked_at.is_(None),
+                )
+            )
+        ).scalars().all()
+
+        if role_code:
+            role = await self._resolve_role(tenant, role_code)
+            await self._resolve_org_unit_for_role(tenant, role, org_unit_id)
+            for grant in grants:
+                grant.revoked_at = now
+            self.db.add(
+                UserRole(
+                    tenant_id=tenant.id,
+                    user_id=user.id,
+                    role_id=role.id,
+                    org_unit_id=org_unit_id,
+                    include_descendants=True,
+                    source="manual",
+                )
+            )
+            return
+
+        # Hanya scope unit yang berubah — pertahankan role yang ada.
+        for grant in grants:
+            role = await self.db.get(Role, grant.role_id)
+            if role is None:
+                continue
+            await self._resolve_org_unit_for_role(tenant, role, org_unit_id)
+            grant.org_unit_id = org_unit_id
 
     async def reset_managed_user_password(
         self,

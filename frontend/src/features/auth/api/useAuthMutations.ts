@@ -12,6 +12,8 @@ import {
 // lapisan `core/` boleh memakainya tanpa mengimpor dari `features/`.
 import { useWorkspaces } from "@/core/auth/useWorkspaces"
 import type { WorkspaceTenant, WorkspacesPayload } from "@/core/auth/useWorkspaces"
+import { ensureActiveWorkspace } from "@/core/auth/workspaceSelection"
+import { getStoredTenantSlug } from "@/core/tenant/tenantResolver"
 export { useWorkspaces }
 export type { WorkspaceTenant, WorkspacesPayload }
 
@@ -50,6 +52,15 @@ export interface PlatformOverviewPayload {  tenants: Array<{
     is_active: boolean
   }>
   departments: WorkspaceDepartment[]
+  roles: Array<{
+    id: string
+    tenant_id: string
+    code: string
+    name: string
+    description?: string | null
+    allowed_scope_types?: string[] | null
+    is_system?: boolean
+  }>
   users: Array<{
     id: string
     email: string
@@ -62,6 +73,15 @@ export interface PlatformOverviewPayload {  tenants: Array<{
 export interface TenantOverviewPayload {
   tenant: AuthTenant
   departments: WorkspaceDepartment[]
+  roles: Array<{
+    id: string
+    tenant_id: string
+    code: string
+    name: string
+    description?: string | null
+    allowed_scope_types?: string[] | null
+    is_system?: boolean
+  }>
   members: Array<{
     id: string
     email: string
@@ -93,13 +113,21 @@ export function useLoginLocal() {
       const resp = await apiClient.post<{ data: AuthTokenPayload }>("/auth/login", input)
       return resp.data.data
     },
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
+      // Slug tenant tersimpan diambil lebih dulu: setSession mengosongkan
+      // penyimpanan itu bila tenant tidak ikut dalam respons login.
+      const storedSlug = getStoredTenantSlug()
       setSession({
         user: data.user,
         tenant: data.tenant,
         accessToken: data.access_token,
         refreshToken: data.refresh_token,
       })
+      try {
+        await ensureActiveWorkspace(data.tenant?.slug ?? storedSlug)
+      } catch {
+        /* pilih tenant gagal — user tetap bisa memilih sendiri lewat sidebar */
+      }
     },
   })
 }
@@ -112,13 +140,19 @@ export function useRegisterLocal() {
       const resp = await apiClient.post<{ data: AuthTokenPayload }>("/auth/register", input)
       return resp.data.data
     },
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
+      const storedSlug = getStoredTenantSlug()
       setSession({
         user: data.user,
         tenant: data.tenant,
         accessToken: data.access_token,
         refreshToken: data.refresh_token,
       })
+      try {
+        await ensureActiveWorkspace(data.tenant?.slug ?? storedSlug)
+      } catch {
+        /* ignore */
+      }
     },
   })
 }
@@ -166,13 +200,19 @@ export function useOidcCallback() {
       })
       return resp.data.data
     },
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
+      const storedSlug = getStoredTenantSlug()
       setSession({
         user: data.user,
         tenant: data.tenant,
         accessToken: data.access_token,
         refreshToken: data.refresh_token,
       })
+      try {
+        await ensureActiveWorkspace(data.tenant?.slug ?? storedSlug)
+      } catch {
+        /* ignore */
+      }
     },
   })
 }
@@ -222,5 +262,36 @@ export function useTenantOverview(tenantSlug?: string | null) {
       return resp.data.data
     },
     enabled: Boolean(isAuthenticated && tenantSlug),
+  })
+}
+
+export interface ProfileUpdateInput {
+  full_name?: string
+  email?: string
+}
+
+/** Perbarui data akun sendiri (nama & email). */
+export function useUpdateMyProfile() {
+  const queryClient = useQueryClient()
+  const setUser = usePintasAuthStore((s) => s.setUser)
+  return useMutation({
+    mutationFn: async (input: ProfileUpdateInput) => {
+      const resp = await apiClient.patch<{ data: AuthUser }>("/auth/me", input)
+      return resp.data.data
+    },
+    onSuccess: (user) => {
+      setUser(user)
+      queryClient.invalidateQueries({ queryKey: queryKeys.auth.me() })
+    },
+  })
+}
+
+/** Ganti password akun sendiri. */
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: async (input: { current_password: string; new_password: string }) => {
+      const resp = await apiClient.post<{ data: null }>("/auth/me/password", input)
+      return resp.data.data
+    },
   })
 }

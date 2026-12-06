@@ -4,10 +4,13 @@ from fastapi import APIRouter, Depends
 
 from app.api.deps import CurrentUser, get_current_user
 from app.common.responses import success_response
+from app.modules.assets.router import router as assets_router
 from app.modules.auth.router import router as auth_router
 from app.modules.iam.router import router as iam_router
+from app.modules.rooms.router import router as rooms_router
 from app.modules.storage.router import router as storage_router
 from app.modules.tenants.router import router as tenants_router
+from app.modules.users.router import router as users_router
 
 router = APIRouter()
 
@@ -32,6 +35,9 @@ router.include_router(auth_router, prefix="/auth", tags=["Auth"])
 router.include_router(tenants_router, tags=["Tenants & Platform"])
 router.include_router(iam_router, prefix="/iam", tags=["IAM"])
 router.include_router(storage_router, prefix="/storage", tags=["Object Storage"])
+router.include_router(rooms_router, tags=["Rooms"])
+router.include_router(assets_router, prefix="/assets", tags=["Inventory"])
+router.include_router(users_router, tags=["Members"])
 
 # Remaining module routers will be mounted here as domain modules are implemented:
 # router.include_router(tenants_router, tags=["Tenants"])
@@ -40,8 +46,6 @@ router.include_router(storage_router, prefix="/storage", tags=["Object Storage"]
 # router.include_router(iam_router, tags=["IAM"])
 # router.include_router(approvals_router, tags=["Approvals"])
 # router.include_router(letters_router, tags=["Letters"])
-# router.include_router(rooms_router, tags=["Rooms"])
-# router.include_router(inventory_router, prefix="/assets", tags=["Inventory"])
 # router.include_router(bookings_router, prefix="/bookings", tags=["Bookings"])
 # router.include_router(practicums_router, tags=["Practicums"])
 # router.include_router(portal_router, prefix="/portal", tags=["Portal"])

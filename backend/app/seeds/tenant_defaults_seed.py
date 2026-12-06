@@ -23,6 +23,7 @@ ROLE_TEMPLATES: list[dict[str, Any]] = [
             ("academic_period:manage", None),
             ("member:read", None),
             ("member:manage", None),
+            ("member:self", None),
             ("role:read", None),
             ("role:manage", None),
             ("role_request:approve", None),
@@ -37,9 +38,11 @@ ROLE_TEMPLATES: list[dict[str, Any]] = [
             ("letter:revoke", None),
             ("research_output:verify", None),
             ("room:manage", None),
+            ("room:read", None),
             ("room:read_public", None),
             ("practicum:manage", None),
             ("asset:manage", None),
+            ("asset:read", None),
             ("asset:stock_adjust", None),
             ("booking:create", None),
             ("booking:read", None),
@@ -74,6 +77,7 @@ ROLE_TEMPLATES: list[dict[str, Any]] = [
             ("org_unit:manage", None),
             ("member:read", None),
             ("member:manage", None),
+            ("member:self", None),
             ("role_request:approve", None),
             ("approval_flow:manage", None),
             ("approval_task:act", None),
@@ -85,9 +89,11 @@ ROLE_TEMPLATES: list[dict[str, Any]] = [
             ("letter:revoke", None),
             ("research_output:verify", None),
             ("room:manage", None),
+            ("room:read", None),
             ("room:read_public", None),
             ("practicum:manage", None),
             ("asset:manage", None),
+            ("asset:read", None),
             ("asset:stock_adjust", None),
             ("booking:create", None),
             ("booking:read", None),
@@ -115,6 +121,7 @@ ROLE_TEMPLATES: list[dict[str, Any]] = [
         "idp_role_name": "kalab",
         "permissions": [
             ("member:read", None),
+            ("member:self", None),
             ("role_request:approve", None),
             ("approval_task:act", None),
             ("letter:create", None),
@@ -123,9 +130,11 @@ ROLE_TEMPLATES: list[dict[str, Any]] = [
             ("letter:revoke", None),
             ("research_output:verify", None),
             ("room:manage", None),
+            ("room:read", None),
             ("room:read_public", None),
             ("practicum:manage", None),
             ("asset:manage", None),
+            ("asset:read", None),
             ("asset:stock_adjust", None),
             ("booking:create", None),
             ("booking:read", None),
@@ -154,14 +163,17 @@ ROLE_TEMPLATES: list[dict[str, Any]] = [
         "permissions": [
             ("member:read", None),
             ("member:manage", None),
+            ("member:self", None),
             ("approval_task:act", None),
             ("letter:create", None),
             ("letter:read", None),
             ("research_output:verify", None),
             ("room:manage", None),
+            ("room:read", None),
             ("room:read_public", None),
             ("practicum:manage", None),
             ("asset:manage", None),
+            ("asset:read", None),
             ("asset:stock_adjust", None),
             ("booking:create", None),
             ("booking:read", None),
@@ -185,13 +197,16 @@ ROLE_TEMPLATES: list[dict[str, Any]] = [
         "idp_role_name": "staff_lab",
         "permissions": [
             ("member:read", None),
+            ("member:self", None),
             ("approval_task:act", None),
             ("letter:create", None),
             ("letter:read", None),
             ("room:manage", None),
+            ("room:read", None),
             ("room:read_public", None),
             ("practicum:manage", None),
             ("asset:manage", None),
+            ("asset:read", None),
             ("asset:stock_adjust", None),
             ("booking:create", None),
             ("booking:read", None),
@@ -214,9 +229,12 @@ ROLE_TEMPLATES: list[dict[str, Any]] = [
         "idp_role_name": "dosen",
         "permissions": [
             ("member:read", {"own_only": True}),
+            ("member:self", None),
             ("approval_task:act", {"own_only": True}),
             ("letter:create", {"own_only": True}),
             ("letter:read", {"own_only": True}),
+            ("room:read", None),
+            ("asset:read", None),
             ("room:read_public", None),
             ("booking:create", {"own_only": True}),
             ("booking:read", {"own_only": True}),
@@ -236,9 +254,11 @@ ROLE_TEMPLATES: list[dict[str, Any]] = [
         "idp_role_name": "mahasiswa",
         "permissions": [
             ("member:read", {"own_only": True}),
+            ("member:self", None),
             ("role_request:create", {"own_only": True}),
             ("letter:create", {"own_only": True}),
             ("letter:read", {"own_only": True}),
+            ("room:read", None),
             ("room:read_public", None),
             ("booking:create", {"own_only": True}),
             ("booking:read", {"own_only": True}),
@@ -257,8 +277,10 @@ ROLE_TEMPLATES: list[dict[str, Any]] = [
         "is_locked": False,
         "idp_role_name": "external",
         "permissions": [
+            ("member:self", None),
             ("letter:create", {"external_allowed": True}),
             ("letter:read", {"own_only": True}),
+            ("room:read", None),
             ("room:read_public", None),
             ("booking:create", {"external_allowed": True}),
             ("booking:read", {"own_only": True}),
@@ -266,6 +288,36 @@ ROLE_TEMPLATES: list[dict[str, Any]] = [
         ],
     },
 ]
+
+
+async def sync_default_role_scopes(session: AsyncSession) -> int:
+    """Selaraskan `allowed_scope_types` role sistem seluruh tenant dengan katalog.
+
+    Hanya metadata scope yang disentuh — permission dan role kustom tidak
+    berubah. Dipakai supaya role yang mewajibkan unit (mis. MAHASISWA) tidak
+    lagi bisa di-assign tanpa unit organisasi.
+    """
+    scope_by_code = {tpl["code"]: tpl["allowed_scope_types"] for tpl in ROLE_TEMPLATES}
+    roles = (
+        (
+            await session.execute(
+                select(Role).where(Role.is_system.is_(True), Role.deleted_at.is_(None))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    changed = 0
+    for role in roles:
+        expected = scope_by_code.get(role.code)
+        if expected is None:
+            continue
+        if role.allowed_scope_types != expected:
+            role.allowed_scope_types = expected
+            changed += 1
+    if changed:
+        await session.commit()
+    return changed
 
 
 async def seed_tenant_default_roles(
@@ -302,6 +354,10 @@ async def seed_tenant_default_roles(
             session.add(role)
             await session.flush()
             role_map[role.code] = role
+        elif role.is_system and role.allowed_scope_types != tpl["allowed_scope_types"]:
+            # Sinkronkan scope role sistem supaya unit yang boleh dipakai selalu
+            # sama dengan katalog — role yang di-scope tidak lagi bisa tanpa unit.
+            role.allowed_scope_types = tpl["allowed_scope_types"]
 
         existing_rp = (
             (

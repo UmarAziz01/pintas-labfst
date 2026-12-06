@@ -52,7 +52,6 @@ class AuthRepository:
         full_name: str,
         password_hash: str | None,
         username: str | None = None,
-        phone: str | None = None,
         email_verified_at: datetime | None = None,
         status: str = "active",
     ) -> User:
@@ -62,7 +61,6 @@ class AuthRepository:
             full_name=full_name,
             password_hash=password_hash,
             password_updated_at=datetime.now(UTC) if password_hash else None,
-            phone=phone,
             email_verified_at=email_verified_at,
             status=status,
         )
