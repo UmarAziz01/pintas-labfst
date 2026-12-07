@@ -28,7 +28,7 @@ import {
 } from "@/features/landing/data/pintasLandingData"
 
 export default function OldLandingPage() {
-  useDocumentTitle("Pintas Lab FST (Versi Klasik)")
+  useDocumentTitle("Pintas Lab FST (Versi Lama)")
   const { isAuthenticated } = usePintasAuthStore()
   const [serviceTab, setServiceTab] = useState<"internal" | "external">("internal")
   const [sopTab, setSopTab] = useState<"internal" | "external">("internal")
@@ -62,7 +62,7 @@ export default function OldLandingPage() {
             </div>
             <div>
               <div className="font-bold text-sm leading-tight">PINTAS FST</div>
-              <div className="text-[11px] text-muted-foreground">Portal Laboratorium Klasik</div>
+              <div className="text-[11px] text-muted-foreground">Portal Perizinan dan Administrasi</div>
             </div>
           </Link>
 
@@ -456,7 +456,7 @@ export default function OldLandingPage() {
       </main>
 
       <footer className="border-t bg-white dark:bg-zinc-950 py-6 text-center text-xs text-muted-foreground">
-        &copy; 2026 Pintas FST — Portal Klasik (`/old`).{" "}
+        &copy; 2026 Pintas FST — Portal Lama (`/old`).{" "}
         <Link to="/" className="text-primary hover:underline font-medium">
           Beranda Layanan (/)
         </Link>{" "}

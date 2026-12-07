@@ -370,7 +370,7 @@ export default function HomePage() {
               Tentang Platform One Gate
             </Link>
             <Link to="/old" className="hover:text-primary hover:underline">
-              Portal Klasik (/old)
+              Portal Lama (/old)
             </Link>
           </div>
         </div>
