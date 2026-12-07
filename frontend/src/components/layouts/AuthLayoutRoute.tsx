@@ -141,7 +141,7 @@ export default function AuthLayoutRoute({ gallerySlides }: AuthLayoutRouteProps)
               Tetap ter-mount lintas halaman sehingga animasinya tidak putus-putus. */}
           <div className="relative z-10 w-full max-w-sm pt-2">
             <p className="mb-2 text-center text-[11px] text-muted-foreground">
-              Project : IS Capstone 2026
+              Project by Umar Abdul Aziz
             </p>
             <LogoMarquee />
           </div>
