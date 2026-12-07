@@ -205,7 +205,7 @@ export default function OldLandingPage() {
               PINTAS — Pelayanan Informasi Terpadu Laboratorium
             </span>
             <h1 className="text-3xl md:text-4xl font-bold tracking-tight">
-              Portal Layanan Laboratorium Fakultas Sains dan Teknologi
+              Portal Perizinan dan Administrasi Fakultas Sains dan Teknologi
             </h1>
             <p className="text-sm md:text-base text-muted-foreground leading-relaxed">
               Pusat layanan praktikum, penelitian mahasiswa & dosen, peminjaman ruang serta peralatan,

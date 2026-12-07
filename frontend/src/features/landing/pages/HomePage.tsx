@@ -67,7 +67,7 @@ export default function HomePage() {
             <div>
               <div className="font-bold text-sm leading-none">Pintas Lab FST</div>
               <div className="text-[11px] text-muted-foreground mt-0.5">
-                Portal Layanan Laboratorium
+                Portal Perizinan dan Administrasi
               </div>
             </div>
           </Link>
@@ -364,7 +364,7 @@ export default function HomePage() {
 
       <footer className="border-t bg-white dark:bg-zinc-950 py-6 text-center text-xs text-muted-foreground">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>&copy; 2026 Pintas Lab FST — Portal Layanan Laboratorium.</span>
+          <span>&copy; 2026 Pintas Lab FST — Portal Perizinan dan Administrasi.</span>
           <div className="flex items-center gap-4">
             <Link to="/tentang-platform" className="hover:text-primary hover:underline">
               Tentang Platform One Gate
