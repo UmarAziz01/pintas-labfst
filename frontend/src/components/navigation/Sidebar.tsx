@@ -259,28 +259,6 @@ export default function Sidebar() {
     localStorage.setItem(SIDEBAR_OPEN_GROUPS_KEY, JSON.stringify(openGroups))
   }, [openGroups])
 
-  useEffect(() => {
-  const handleKeyDown = (e: KeyboardEvent) => {
-    // Mendukung Ctrl + / (Windows/Linux) dan Cmd + / (macOS)
-    if ((e.ctrlKey || e.metaKey) && e.key === "/") {
-      // Cegah trigger saat user sedang mengetik di form/editor
-      const target = e.target as HTMLElement;
-      const isTyping =
-        target.tagName === "INPUT" ||
-        target.tagName === "TEXTAREA" ||
-        target.isContentEditable;
-
-      if (isTyping) return;
-
-      e.preventDefault(); // Mencegah perilaku default browser (seperti Quick Find di Firefox)
-      setIsCollapsed((prev) => !prev);
-    }
-  };
-
-  window.addEventListener("keydown", handleKeyDown);
-  return () => window.removeEventListener("keydown", handleKeyDown);
-}, []);
-
   const toggleGroup = (groupId: string, open: boolean) => {
     setOpenGroups((prev) =>
       open ? [...new Set([...prev, groupId])] : prev.filter((g) => g !== groupId),
@@ -314,23 +292,51 @@ export default function Sidebar() {
     }
   }, [isResizing])
 
+const updateCollapsed = useCallback(
+    (value: boolean | ((prev: boolean) => boolean)) => {
+      setIsCollapsed((prev) => {
+        const next = typeof value === "function" ? value(prev) : value
+        localStorage.setItem(SIDEBAR_COLLAPSED_KEY, next.toString())
+        return next
+      })
+    },
+    [],
+  )
+
   useEffect(() => {
-    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, isCollapsed.toString())
-  }, [isCollapsed])
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === "/" || e.code === "Slash")) {
+        const target = e.target as HTMLElement
+        const isTyping =
+          target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable
+
+        if (isTyping) return
+
+        e.preventDefault()
+        updateCollapsed((prev) => !prev)
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown)
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [updateCollapsed])
 
   useEffect(() => {
     const handleSidebarEvent = (e: Event) => {
       const detail = (e as CustomEvent<{ collapsed?: boolean }>).detail
       if (detail && typeof detail.collapsed === "boolean") {
-        setIsCollapsed(detail.collapsed)
+        updateCollapsed(detail.collapsed)
       } else {
         const savedState = localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true"
         setIsCollapsed(savedState)
       }
     }
     window.addEventListener("sidebar-toggle", handleSidebarEvent as EventListener)
-    return () => window.removeEventListener("sidebar-toggle", handleSidebarEvent as EventListener)
-  }, [])
+    return () =>
+      window.removeEventListener("sidebar-toggle", handleSidebarEvent as EventListener)
+  }, [updateCollapsed])
 
   return (
     <>
@@ -373,8 +379,8 @@ export default function Sidebar() {
               <button
                 type="button"
                 className="h-8 w-8 flex items-center justify-center rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 text-muted-foreground transition-colors shrink-0"
-                onClick={() => setIsCollapsed(true)}
-                title="Tutup sidebar"
+                onClick={() => updateCollapsed(true)}
+                title="Tutup sidebar (Ctrl + /)"
               >
                 <PanelLeftClose className="h-4 w-4" />
               </button>
@@ -384,8 +390,8 @@ export default function Sidebar() {
               <button
                 type="button"
                 className="group relative h-9 w-9 flex items-center justify-center rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-                onClick={() => setIsCollapsed(false)}
-                title={isCollapsed ? "Buka sidebar (Ctrl + /)" : "Tutup sidebar (Ctrl + /)"}
+                onClick={() => updateCollapsed(false)}
+                title="Buka sidebar (Ctrl + /)"
               >
                 <img
                   src="/favicon.svg"
