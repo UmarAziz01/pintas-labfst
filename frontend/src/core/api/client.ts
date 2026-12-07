@@ -93,6 +93,9 @@ apiClient.interceptors.response.use(
       original?.url?.includes("/auth/login") ||
       original?.url?.includes("/auth/register") ||
       original?.url?.includes("/auth/refresh")
+    // Dicek sebelum percobaan refresh: clearSession() di tryRefreshAccessToken()
+    // mengosongkan token, sehingga "punya token" harus dicatat lebih dulu.
+    const hadToken = Boolean(usePintasAuthStore.getState().accessToken)
 
     if (error.response?.status === 401 && original && !original._retry && !isAuthEndpoint) {
       original._retry = true
@@ -112,7 +115,18 @@ apiClient.interceptors.response.use(
       }
     }
 
-    const silent = original?.headers?.["X-Silent-Feedback"] === "true"
+    // Probe sesi (GET /auth/me, POST /auth/refresh) boleh 401 saat pengunjung
+    // anonim. Kegagalan ini bukan error yang perlu dilihat user — cukup
+    // terlihat di tab Network. User yang sudah punya token tetap melihat
+    // toast, karena saat itu 401 berarti sesinya benar-benar expired.
+    const isMeProbe =
+      original?.method?.toLowerCase() === "get" && original?.url?.includes("/auth/me")
+    const isRefreshProbe = original?.url?.includes("/auth/refresh")
+    const isSessionProbe =
+      error.response?.status === 401 && !hadToken && (isMeProbe || isRefreshProbe)
+
+    const silent =
+      original?.headers?.["X-Silent-Feedback"] === "true" || isSessionProbe
     if (!silent) {
       const norm = normalizeApiError(error)
       useFeedbackStore.getState().pushToast({
