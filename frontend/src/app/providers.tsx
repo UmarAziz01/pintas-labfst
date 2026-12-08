@@ -9,6 +9,7 @@ import { GlobalDropZone } from "@/components/upload/GlobalDropZone"
 import { UploadToaster } from "@/components/upload/UploadToaster"
 import { FeedbackOverlay } from "@/components/feedback/FeedbackOverlay"
 import { apiClient } from "@/core/api/client"
+import { AppBranding } from "@/core/config/AppBranding"
 import { type AuthUser, usePintasAuthStore } from "@/core/auth/authStore"
 import { ensureActiveWorkspace } from "@/core/auth/workspaceSelection"
 import {
@@ -101,6 +102,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
             <UploadProvider>
               <SessionBootstrapEffect />
               <PreferencesSyncEffect />
+              <AppBranding />
               <FeedbackOverlay />
               <GlobalDropZone />
               <UploadToaster />

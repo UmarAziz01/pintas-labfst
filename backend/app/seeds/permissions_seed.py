@@ -221,6 +221,27 @@ PERMISSIONS_CATALOG: list[tuple[str, str, str, str, str, str]] = [
         "tenant",
         "Hapus Berkas dari Object Storage",
     ),
+    # Konfigurasi aplikasi (branding, SSO, logging, CORS, SMTP, env).
+    # Kode di sini memang berakhiran ":read", tapi hanya diberikan ke
+    # TENANT_ADMIN: suntikan conditions {"own_only": True} di
+    # `TenantService.seed_default_roles` hanya berlaku untuk role
+    # MAHASISWA/DOSEN, sehingga grant ini tetap bisa cocok.
+    (
+        "conf_app:read",
+        "conf_app",
+        "app_config",
+        "read",
+        "tenant",
+        "Lihat Konfigurasi Aplikasi",
+    ),
+    (
+        "conf_app:manage",
+        "conf_app",
+        "app_config",
+        "manage",
+        "tenant",
+        "Kelola Konfigurasi Aplikasi",
+    ),
 ]
 
 

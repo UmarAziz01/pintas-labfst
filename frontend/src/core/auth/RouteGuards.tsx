@@ -3,6 +3,7 @@ import { Navigate, Outlet, useLocation } from "react-router-dom"
 import { Spinner } from "@/components/Spinner"
 import { usePintasAuthStore } from "@/core/auth/authStore"
 import { useEffectivePermissions } from "@/core/auth/useEffectivePermissions"
+import { matchesPermission } from "@/core/auth/navigation"
 
 function SessionLoading() {
   return (
@@ -56,7 +57,6 @@ interface PermissionGuardProps {
   children: ReactNode
   fallback?: ReactNode
 }
-
 /**
  * Menahan render sampai user benar-benar punya permission.
  *
@@ -79,4 +79,29 @@ export function PermissionGuard({ permission, children, fallback = null }: Permi
     permissions.some((p) => p.endsWith(":*") && permission.startsWith(p.slice(0, -1)))
 
   return allowed ? <>{children}</> : <>{fallback}</>
+}
+
+interface RequireAllPermissionsProps {
+  permissions: string[]
+}
+
+/**
+ * Pagar rute yang butuh SEMUA permission yang diberikan (AND).
+ *
+ * Dipakai untuk halaman Pengaturan Aplikasi: user harus memegang
+ * `conf_app:read` *dan* `conf_app:manage`. Tanpa permission yang lengkap,
+ * user diarahkan ke beranda.
+ */
+export function RequireAllPermissions({ permissions }: RequireAllPermissionsProps) {
+  const { user, sessionStatus } = usePintasAuthStore()
+  const effective = useEffectivePermissions()
+
+  if (user?.is_platform_admin) return <Outlet />
+  if (sessionStatus === "loading" || !effective) return <SessionLoading />
+
+  const allowed = permissions.every((need) => matchesPermission(effective, need))
+  if (!allowed) {
+    return <Navigate to="/beranda" replace />
+  }
+  return <Outlet />
 }

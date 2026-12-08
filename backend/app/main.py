@@ -1,22 +1,35 @@
+import asyncio
 import logging
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.v1.public_router import public_router
 from app.api.v1.router import router as api_v1_router
 from app.common.exceptions import AppException
 from app.common.responses import error_response
+from app.core.app_config import configure_logging, refresh_cors_origins, runtime_config
 from app.core.config import settings
+from app.core.cors import DynamicCORSMiddleware
 from app.core.database import dispose_engine
 from app.core.middleware import RequestContextMiddleware
 from app.core.redis import close_redis, init_redis
 from app.core.storage import storage_client
 
 logger = logging.getLogger(__name__)
+
+#: Interval refresh cache override konfigurasi (detik).
+CONFIG_REFRESH_SECONDS = 30.0
+
+
+async def _refresh_config_loop() -> None:
+    """Muat ulang override konfigurasi secara berkala agar runtime ikut berubah."""
+    while True:
+        await asyncio.sleep(CONFIG_REFRESH_SECONDS)
+        with suppress(Exception):
+            await runtime_config.platform_overrides(refresh=True)
 
 
 @asynccontextmanager
@@ -34,9 +47,22 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
             )
         except Exception as exc:
             logger.warning("Bucket provisioning skipped or failed at startup: %s", exc)
-    yield
-    await close_redis()
-    await dispose_engine()
+
+    # Override konfigurasi aplikasi dimuat sebelum server melayani request.
+    with suppress(Exception):
+        await runtime_config.platform_overrides(refresh=True)
+    refresh_cors_origins()
+    configure_logging()
+
+    refresh_task = asyncio.create_task(_refresh_config_loop())
+    try:
+        yield
+    finally:
+        refresh_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await refresh_task
+        await close_redis()
+        await dispose_engine()
 
 
 def create_app() -> FastAPI:
@@ -50,10 +76,11 @@ def create_app() -> FastAPI:
         redoc_url="/redoc" if settings.DEBUG else None,
     )
 
-    # CORS
+    # CORS — daftar origin diambil dari runtime config agar override dari UI
+    # langsung berlaku tanpa restart.
     application.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.CORS_ORIGINS,
+        DynamicCORSMiddleware,
+        allow_origins=[],
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

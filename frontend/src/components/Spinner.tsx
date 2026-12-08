@@ -14,7 +14,7 @@ const sizeMap = {
   xl: 160,
 }
 
-const BRAND = "#1EBBD6"
+const BRAND = "#a5a5a5"
 
 export function Spinner({ size = "md", label, className, showDots = true }: SpinnerProps) {
   const s = sizeMap[size]

@@ -61,6 +61,8 @@ ROLE_TEMPLATES: list[dict[str, Any]] = [
             ("storage:share", None),
             ("storage:publish", None),
             ("storage:delete", None),
+            ("conf_app:read", None),
+            ("conf_app:manage", None),
         ],
     },
     {

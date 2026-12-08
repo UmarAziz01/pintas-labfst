@@ -37,6 +37,7 @@ import {
   LayoutDashboard,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   UserCircle,
   Users,
 } from "lucide-react"
@@ -50,6 +51,12 @@ export interface NavItem {
   path: string
   icon: ComponentType<{ className?: string }>
   permission?: string[]
+  /**
+   * Permission yang WAJIB dimiliki semuanya (AND). Dipakai untuk halaman
+   * yang butuh izin baca sekaligus izin kelola — misalnya Pengaturan
+   * Aplikasi yang butuh `conf_app:read` *dan* `conf_app:manage`.
+   */
+  permissionAll?: string[]
   /** Deskripsi singkat, dipakai sebagai tooltip saat sidebar mini. */
   hint?: string
 }
@@ -257,6 +264,13 @@ export const NAV_GROUPS: NavGroup[] = [
         permission: ["tenant:manage"],
       },
       {
+        label: "Pengaturan Aplikasi",
+        path: "/settings/app-config",
+        icon: SlidersHorizontal,
+        permissionAll: ["conf_app:read", "conf_app:manage"],
+        hint: "Branding, halaman login, SSO, logging, CORS, SMTP, dan env",
+      },
+      {
         label: "Audit Logs",
         path: "/settings/audit-logs",
         icon: Activity,
@@ -301,10 +315,32 @@ export function hasPermission(
   if (!required || required.length === 0) return true
   if (!permissions || permissions.length === 0) return false
   if (permissions.includes("*")) return true
-  return required.some((need) => {
-    if (permissions.includes(need)) return true
-    return permissions.some((p) => p.endsWith(":*") && need.startsWith(p.slice(0, -1)))
-  })
+  return required.some((need) => matchesPermission(permissions, need))
+}
+
+/**
+ * Cocokkan satu permission dengan daftar permission efektif user.
+ *
+ * Mendukung wildcard `modul:*` yang cocok dengan `modul:apa_saja`.
+ */
+export function matchesPermission(permissions: string[], need: string): boolean {
+  if (permissions.includes(need)) return true
+  return permissions.some((p) => p.endsWith(":*") && need.startsWith(p.slice(0, -1)))
+}
+
+/**
+ * Cek apakah user memiliki SEMUA permission yang diminta.
+ *
+ * Berbeda dengan `hasPermission` yang bersifat OR.
+ */
+export function hasAllPermissions(
+  permissions: string[] | undefined,
+  required: string[] | undefined,
+): boolean {
+  if (!required || required.length === 0) return true
+  if (!permissions || permissions.length === 0) return false
+  if (permissions.includes("*")) return true
+  return required.every((need) => matchesPermission(permissions, need))
 }
 
 /** Saring item menu berdasarkan permission efektif. */
@@ -312,7 +348,11 @@ export function filterItemsByPermission(
   items: NavItem[],
   permissions: string[] | undefined,
 ): NavItem[] {
-  return items.filter((item) => hasPermission(permissions, item.permission))
+  return items.filter(
+    (item) =>
+      hasPermission(permissions, item.permission) &&
+      hasAllPermissions(permissions, item.permissionAll),
+  )
 }
 
 /**

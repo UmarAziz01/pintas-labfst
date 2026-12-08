@@ -83,5 +83,8 @@ export const queryKeys = {
       ["settings", tenantSlug, "subscription"] as const,
     auditLogs: (tenantSlug = getActiveTenantSlug()) =>
       ["settings", tenantSlug, "auditLogs"] as const,
+    appConfigCatalog: () => ["app-config", "catalog"] as const,
+    appConfig: (scope: string, tenantId: string | null) =>
+      ["app-config", scope, tenantId ?? "self"] as const,
   },
 }

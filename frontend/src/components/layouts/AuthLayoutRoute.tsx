@@ -5,6 +5,7 @@ import AuthGallery, { type AuthGallerySlide } from "@/components/layouts/AuthGal
 import MouseDotGrid from "@/components/layouts/MouseDotGrid"
 import LogoMarquee from "@/components/layouts/LogoMarquee"
 import { AuthLayoutMetaProvider } from "@/components/layouts/AuthLayoutContext"
+import { usePublicAppConfig } from "@/core/config/usePublicAppConfig"
 import { KeyRound, MailQuestion } from "lucide-react"
 import { Link} from "react-router-dom"
 
@@ -18,6 +19,11 @@ interface AuthLayoutRouteProps {
 }
 
 const defaultGallerySlides: AuthGallerySlide[] = [
+  {
+    src: "https://azizlab.my.id/public/walpaper/simetris.jpg",
+    alt: ".",
+    caption: ".",
+  },
   {
     src: "https://azizlab.my.id/public/walpaper/simetris.jpg",
     alt: ".",
@@ -88,7 +94,14 @@ const defaultGallerySlides: AuthGallerySlide[] = [
  * <AuthLayout title=... description=...>...</AuthLayout>).
  */
 export default function AuthLayoutRoute({ gallerySlides }: AuthLayoutRouteProps) {
-  const slides = gallerySlides && gallerySlides.length > 0 ? gallerySlides : defaultGallerySlides
+  const publicConfigQ = usePublicAppConfig()
+  const configuredSlides = publicConfigQ.data?.auth.gallery_slides
+  const slides =
+    gallerySlides && gallerySlides.length > 0
+      ? gallerySlides
+      : configuredSlides && configuredSlides.length > 0
+        ? configuredSlides
+        : defaultGallerySlides
   const [meta, setMeta] = useState({ title: "", description: "" as React.ReactNode })
 
   return (
@@ -143,7 +156,10 @@ export default function AuthLayoutRoute({ gallerySlides }: AuthLayoutRouteProps)
             <p className="mb-2 text-center text-[11px] text-muted-foreground">
               Project by Umar Abdul Aziz
             </p>
-            <LogoMarquee />
+            <LogoMarquee
+              logos={publicConfigQ.data?.auth.logo_marquee}
+              durationSeconds={publicConfigQ.data?.auth.logo_marquee_duration}
+            />
           </div>
         </div>
       </div>

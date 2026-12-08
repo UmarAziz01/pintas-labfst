@@ -1,6 +1,6 @@
 interface LogoItem {
   src: string
-  alt: string
+  alt?: string
 }
 
 interface LogoMarqueeProps {

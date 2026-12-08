@@ -3,7 +3,7 @@ import { BrowserRouter, Route, Routes } from "react-router-dom"
 import AuthLayoutRoute from "@/components/layouts/AuthLayoutRoute"
 import MainLayout from "@/components/layouts/MainLayout"
 import { Spinner } from "@/components/Spinner"
-import { GuestOnlyRoute, PlatformAdminRoute, ProtectedRoute } from "@/core/auth/RouteGuards"
+import { GuestOnlyRoute, PlatformAdminRoute, ProtectedRoute, RequireAllPermissions } from "@/core/auth/RouteGuards"
 import NotFoundPage from "@/pages/NotFoundPage"
 import ForgotPasswordPage from "@/pages/ForgotPasswordPage"
 import ResetPasswordPage from "@/pages/ResetPasswordPage"
@@ -90,6 +90,9 @@ const SubscriptionPage = lazy(
 const TenantProfilePage = lazy(
   () => import("@/features/settings/pages/TenantProfilePage"),
 )
+const AppConfigPage = lazy(
+  () => import("@/features/settings/pages/AppConfigPage"),
+)
 const StorageBrowserPage = lazy(
   () => import("@/features/storage/pages/StorageBrowserPage"),
 )
@@ -158,6 +161,11 @@ export function AppRouter() {
               <Route path="/settings/tenant" element={<TenantProfilePage />} />
               <Route path="/settings/subscription" element={<SubscriptionPage />} />
               <Route path="/settings/sso" element={<TenantSsoConfigPage />} />
+              <Route
+                element={<RequireAllPermissions permissions={["conf_app:read", "conf_app:manage"]} />}
+              >
+                <Route path="/settings/app-config" element={<AppConfigPage />} />
+              </Route>
               <Route path="/settings/audit-logs" element={<AuditLogsPage />} />
               <Route path="/profil" element={<ProfilePage />} />
 

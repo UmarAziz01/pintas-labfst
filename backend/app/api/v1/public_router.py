@@ -5,14 +5,30 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_db
+from app.api.deps import TenantContext, get_db, resolve_optional_tenant
 from app.common.responses import success_response
+from app.core.app_config import runtime_config
 from app.core.config import settings
 from app.core.health import run_health_checks
 from app.core.storage import storage_client
 from app.modules.storage.service import StorageService
 
 public_router = APIRouter(tags=["Public"])
+
+#: Key konfigurasi yang boleh diekspos tanpa autentikasi.
+PUBLIC_CONFIG_KEYS: list[str] = [
+    "app.name",
+    "app.version",
+    "app.description",
+    "app.favicon_url",
+    "app.logo_url",
+    "app.og_image",
+    "app.primary_color",
+    "app.url",
+    "auth.gallery_slides",
+    "auth.logo_marquee",
+    "auth.logo_marquee_duration",
+]
 
 
 class OneClickApprovalPayload(BaseModel):
@@ -41,6 +57,40 @@ async def health_check(
             data=result,
             message=f"Service status: {result['status']}.",
         ),
+    )
+
+
+@public_router.get("/public/app-config")
+async def get_public_app_config(
+    tenant: Annotated[TenantContext, Depends(resolve_optional_tenant)],
+) -> dict:
+    """Branding & konten halaman login yang dipakai frontend sebelum login.
+
+    Nilai diambil dari override platform, digantikan override tenant bila
+    permintaan membawa konteks tenant. Tidak ada nilai secret di sini.
+    """
+    tenant_id = tenant.tenant_id
+    values = await runtime_config.effective_map(PUBLIC_CONFIG_KEYS, tenant_id)
+    return success_response(
+        data={
+            "scope": "tenant" if tenant_id else "platform",
+            "app": {
+                "name": values.get("app.name"),
+                "version": values.get("app.version"),
+                "description": values.get("app.description"),
+                "favicon_url": values.get("app.favicon_url"),
+                "logo_url": values.get("app.logo_url"),
+                "og_image": values.get("app.og_image"),
+                "primary_color": values.get("app.primary_color"),
+                "url": values.get("app.url"),
+            },
+            "auth": {
+                "gallery_slides": values.get("auth.gallery_slides"),
+                "logo_marquee": values.get("auth.logo_marquee"),
+                "logo_marquee_duration": values.get("auth.logo_marquee_duration"),
+            },
+        },
+        message="Public app configuration retrieved.",
     )
 
 
