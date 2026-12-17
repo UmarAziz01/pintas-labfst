@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import {
   Copy,
   Download,
@@ -38,6 +38,7 @@ import { StorageUploadDialog } from "@/features/storage/components/StorageUpload
 import { StorageShareDialog } from "@/features/storage/components/StorageShareDialog"
 import { StoragePreviewDialog } from "@/features/storage/components/StoragePreviewDialog"
 import { StorageVisibilityBadge } from "@/features/storage/components/StorageVisibilityBadge"
+import { StorageThumb } from "@/features/storage/components/StorageThumb"
 import {
   useCreateStorageFolder,
   useDeleteStorageFolder,
@@ -76,23 +77,22 @@ export default function StorageBrowserPage() {
   const [visibilityFilter, setVisibilityFilter] = useState<StorageVisibility | "">("")
   const [search, setSearch] = useState("")
   const [page, setPage] = useState(1)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
 
   const [uploadOpen, setUploadOpen] = useState(false)
   const [shareTarget, setShareTarget] = useState<StorageObject | null>(null)
   const [renameTarget, setRenameTarget] = useState<StorageObject | null>(null)
   const [renameValue, setRenameValue] = useState("")
   const [deleteTarget, setDeleteTarget] = useState<StorageObject | null>(null)
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
+  const [bulkDeleting, setBulkDeleting] = useState(false)
   const [folderDialogOpen, setFolderDialogOpen] = useState(false)
   const [folderParent, setFolderParent] = useState<StorageFolder | null>(null)
   const [folderName, setFolderName] = useState("")
   const [previewTarget, setPreviewTarget] = useState<StorageObject | null>(null)
-  const [renameFolderTarget, setRenameFolderTarget] = useState<StorageFolder | null>(
-    null,
-  )
+  const [renameFolderTarget, setRenameFolderTarget] = useState<StorageFolder | null>(null)
   const [renameFolderValue, setRenameFolderValue] = useState("")
-  const [deleteFolderTarget, setDeleteFolderTarget] = useState<StorageFolder | null>(
-    null,
-  )
+  const [deleteFolderTarget, setDeleteFolderTarget] = useState<StorageFolder | null>(null)
   const [forceDeleteFolder, setForceDeleteFolder] = useState(false)
 
   const foldersQ = useStorageFolders()
@@ -115,6 +115,27 @@ export default function StorageBrowserPage() {
   const objects = useMemo(() => objectsQ.data ?? [], [objectsQ.data])
   const usage = usageQ.data
   const selectedFolder = folders.find((f) => f.id === folderId) ?? null
+
+  // Pilihan dikosongkan saat konteks daftar berubah.
+  useEffect(() => {
+    setSelectedIds(new Set())
+  }, [folderId, visibilityFilter, search, page])
+
+  const allOnPageSelected = objects.length > 0 && objects.every((o) => selectedIds.has(o.id))
+  const someSelected = selectedIds.size > 0 && !allOnPageSelected
+
+  const toggleOne = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const toggleAllOnPage = () => {
+    setSelectedIds(allOnPageSelected ? new Set() : new Set(objects.map((o) => o.id)))
+  }
 
   const toast = (
     severity: "success" | "error" | "info",
@@ -170,6 +191,26 @@ export default function StorageBrowserPage() {
     }
   }
 
+  const handleBulkDelete = async () => {
+    const ids = [...selectedIds]
+    if (ids.length === 0) return
+    setBulkDeleting(true)
+    const results = await Promise.allSettled(ids.map((id) => remove.mutateAsync(id)))
+    setBulkDeleting(false)
+
+    const failed = results.filter((r) => r.status === "rejected").length
+    const ok = ids.length - failed
+    toast(
+      failed === 0 ? "success" : "info",
+      "Hapus Massal Selesai",
+      failed === 0
+        ? `${ok} berkas dihapus dari storage.`
+        : `${ok} berkas dihapus, ${failed} gagal.`,
+    )
+    setSelectedIds(new Set())
+    setBulkDeleteOpen(false)
+  }
+
   const handleCreateFolder = async () => {
     if (!folderName.trim()) return
     try {
@@ -191,10 +232,7 @@ export default function StorageBrowserPage() {
     setFolderDialogOpen(true)
   }
 
-  const handleMoveFolder = async (
-    sourceFolderId: string,
-    targetParentId: string | null,
-  ) => {
+  const handleMoveFolder = async (sourceFolderId: string, targetParentId: string | null) => {
     try {
       await updateFolder.mutateAsync({
         folderId: sourceFolderId,
@@ -207,10 +245,7 @@ export default function StorageBrowserPage() {
     }
   }
 
-  const handleMoveObjectToFolder = async (
-    objectId: string,
-    targetFolderId: string,
-  ) => {
+  const handleMoveObjectToFolder = async (objectId: string, targetFolderId: string) => {
     try {
       await updateObject.mutateAsync({ objectId, folderId: targetFolderId })
       toast("success", "Berkas Dipindahkan", "Berkas dipindahkan ke folder tujuan.")
@@ -315,12 +350,12 @@ export default function StorageBrowserPage() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">
+        <Card className="min-w-0">
+          <CardHeader className="space-y-3">
+            <CardTitle className="text-base break-words">
               {selectedFolder ? selectedFolder.name : "Semua Berkas"}
             </CardTitle>
-            <div className="flex flex-wrap items-center gap-2 pt-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
               <Input
                 value={search}
                 onChange={(e) => {
@@ -328,7 +363,7 @@ export default function StorageBrowserPage() {
                   setPage(1)
                 }}
                 placeholder="Cari nama berkas..."
-                className="h-8 max-w-xs"
+                className="h-9 w-full sm:h-8 sm:max-w-xs"
               />
               <select
                 value={visibilityFilter}
@@ -336,7 +371,7 @@ export default function StorageBrowserPage() {
                   setVisibilityFilter(e.target.value as StorageVisibility | "")
                   setPage(1)
                 }}
-                className="h-8 rounded-md border border-input bg-background px-2.5 text-sm"
+                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm sm:h-8 sm:w-auto"
               >
                 <option value="">Semua visibilitas</option>
                 <option value="private">Privat</option>
@@ -344,7 +379,50 @@ export default function StorageBrowserPage() {
                 <option value="public">Publik</option>
               </select>
             </div>
+
+            {/* Toolbar pilih massal */}
+            {objects.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2">
+                <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-primary cursor-pointer"
+                    checked={allOnPageSelected}
+                    ref={(el) => {
+                      if (el) el.indeterminate = someSelected
+                    }}
+                    onChange={toggleAllOnPage}
+                  />
+                  {selectedIds.size > 0
+                    ? `${selectedIds.size} dipilih`
+                    : "Pilih semua di halaman ini"}
+                </label>
+
+                {selectedIds.size > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canDelete && (
+                      <Button
+                        variant="destructive"
+                        size="xs"
+                        onClick={() => setBulkDeleteOpen(true)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Hapus terpilih
+                      </Button>
+                    )}
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      onClick={() => setSelectedIds(new Set())}
+                    >
+                      Batal pilih
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
           </CardHeader>
+
           <CardContent>
             {objectsQ.isLoading ? (
               <div className="flex items-center justify-center py-10">
@@ -356,114 +434,126 @@ export default function StorageBrowserPage() {
               </p>
             ) : (
               <ul className="divide-y">
-                {objects.map((obj) => (
-                  <li
-                    key={obj.id}
-                    draggable={canManage}
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData("application/x-storage-object", obj.id)
-                      e.dataTransfer.effectAllowed = "move"
-                    }}
-                    className="flex items-center gap-3 py-2.5"
-                  >
-                    {isImage(obj.content_type) && obj.public_url ? (
-                      <img
-                        src={obj.public_url}
-                        alt={obj.filename}
-                        className="h-9 w-9 shrink-0 rounded object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-muted text-[10px] font-medium uppercase text-muted-foreground">
-                        {obj.filename.split(".").pop()?.slice(0, 4) ?? "?"}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setPreviewTarget(obj)}
-                      className="min-w-0 flex-1 text-left hover:underline"
+                {objects.map((obj) => {
+                  const checked = selectedIds.has(obj.id)
+                  return (
+                    <li
+                      key={obj.id}
+                      draggable={canManage}
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData("application/x-storage-object", obj.id)
+                        e.dataTransfer.effectAllowed = "move"
+                      }}
+                      className={`flex items-center gap-3 py-2.5 ${checked ? "bg-primary/5" : ""}`}
                     >
-                      <p className="truncate text-sm font-medium">{obj.filename}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {formatBytes(obj.size_bytes)} · {formatDate(obj.created_at)}
-                        {obj.asset_category ? ` · ${obj.asset_category}` : ""}
-                      </p>
-                    </button>
-                    <StorageVisibilityBadge visibility={obj.visibility} />
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button variant="ghost" size="icon">
-                            <MoreHorizontal className="h-4 w-4" />
-                          </Button>
-                        }
+                      <input
+                        type="checkbox"
+                        aria-label={`Pilih ${obj.filename}`}
+                        className="h-4 w-4 shrink-0 accent-primary cursor-pointer"
+                        checked={checked}
+                        onChange={() => toggleOne(obj.id)}
                       />
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onClick={() => setPreviewTarget(obj)}>
-                          <Eye className="h-4 w-4" />
-                          Pratinjau
-                        </DropdownMenuItem>
-                        {canDownload && (
-                          <DropdownMenuItem onClick={() => handleDownload(obj)}>
-                            <Download className="h-4 w-4" />
-                            Unduh
+
+                      {isImage(obj.content_type) ? (
+                        <StorageThumb obj={obj} />
+                      ) : (
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-muted text-[10px] font-medium uppercase text-muted-foreground">
+                          {obj.filename.split(".").pop()?.slice(0, 4) ?? "?"}
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => setPreviewTarget(obj)}
+                        className="min-w-0 flex-1 text-left hover:underline"
+                      >
+                        <p className="text-sm font-medium break-words [overflow-wrap:anywhere]">
+                          {obj.filename}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {formatBytes(obj.size_bytes)} · {formatDate(obj.created_at)}
+                          {obj.asset_category ? ` · ${obj.asset_category}` : ""}
+                        </p>
+                      </button>
+
+                      <StorageVisibilityBadge visibility={obj.visibility} />
+
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={
+                            <Button variant="ghost" size="icon">
+                              <MoreHorizontal className="h-4 w-4" />
+                            </Button>
+                          }
+                        />
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onClick={() => setPreviewTarget(obj)}>
+                            <Eye className="h-4 w-4" />
+                            Pratinjau
                           </DropdownMenuItem>
-                        )}
-                        {canDownload && (
-                          <DropdownMenuItem onClick={() => handleOpenNewTab(obj)}>
-                            <ExternalLink className="h-4 w-4" />
-                            Buka di Tab Baru
-                          </DropdownMenuItem>
-                        )}
-                        {obj.public_url && (
-                          <DropdownMenuItem
-                            onClick={() => copyText(obj.public_url!, "Link publik")}
-                          >
-                            <Copy className="h-4 w-4" />
-                            Salin link publik
-                          </DropdownMenuItem>
-                        )}
-                        {canShare && (
-                          <DropdownMenuItem onClick={() => setShareTarget(obj)}>
-                            <Share2 className="h-4 w-4" />
-                            Bagikan…
-                          </DropdownMenuItem>
-                        )}
-                        {canPublish &&
-                          (obj.public_object_key ? (
-                            <DropdownMenuItem onClick={() => handleUnpublish(obj)}>
-                              <Undo2 className="h-4 w-4" />
-                              Tarik dari publik
+                          {canDownload && (
+                            <DropdownMenuItem onClick={() => handleDownload(obj)}>
+                              <Download className="h-4 w-4" />
+                              Unduh
                             </DropdownMenuItem>
-                          ) : (
-                            <DropdownMenuItem onClick={() => handlePublish(obj)}>
-                              <Globe className="h-4 w-4" />
-                              Publish (link publik)
+                          )}
+                          {canDownload && (
+                            <DropdownMenuItem onClick={() => handleOpenNewTab(obj)}>
+                              <ExternalLink className="h-4 w-4" />
+                              Buka di Tab Baru
                             </DropdownMenuItem>
-                          ))}
-                        {canManage && (
-                          <DropdownMenuItem
-                            onClick={() => {
-                              setRenameTarget(obj)
-                              setRenameValue(obj.filename)
-                            }}
-                          >
-                            <Pencil className="h-4 w-4" />
-                            Ubah nama
-                          </DropdownMenuItem>
-                        )}
-                        {canDelete && (
-                          <DropdownMenuItem
-                            className="text-destructive"
-                            onClick={() => setDeleteTarget(obj)}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                            Hapus
-                          </DropdownMenuItem>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </li>
-                ))}
+                          )}
+                          {obj.public_url && (
+                            <DropdownMenuItem
+                              onClick={() => copyText(obj.public_url!, "Link publik")}
+                            >
+                              <Copy className="h-4 w-4" />
+                              Salin link publik
+                            </DropdownMenuItem>
+                          )}
+                          {canShare && (
+                            <DropdownMenuItem onClick={() => setShareTarget(obj)}>
+                              <Share2 className="h-4 w-4" />
+                              Bagikan…
+                            </DropdownMenuItem>
+                          )}
+                          {canPublish &&
+                            (obj.public_object_key ? (
+                              <DropdownMenuItem onClick={() => handleUnpublish(obj)}>
+                                <Undo2 className="h-4 w-4" />
+                                Tarik dari publik
+                              </DropdownMenuItem>
+                            ) : (
+                              <DropdownMenuItem onClick={() => handlePublish(obj)}>
+                                <Globe className="h-4 w-4" />
+                                Publish (link publik)
+                              </DropdownMenuItem>
+                            ))}
+                          {canManage && (
+                            <DropdownMenuItem
+                              onClick={() => {
+                                setRenameTarget(obj)
+                                setRenameValue(obj.filename)
+                              }}
+                            >
+                              <Pencil className="h-4 w-4" />
+                              Ubah nama
+                            </DropdownMenuItem>
+                          )}
+                          {canDelete && (
+                            <DropdownMenuItem
+                              className="text-destructive"
+                              onClick={() => setDeleteTarget(obj)}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                              Hapus
+                            </DropdownMenuItem>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </li>
+                  )
+                })}
               </ul>
             )}
 
@@ -491,7 +581,7 @@ export default function StorageBrowserPage() {
           </CardContent>
         </Card>
       </div>
-      
+
       <StoragePreviewDialog
         object={previewTarget}
         onOpenChange={(open) => !open && setPreviewTarget(null)}
@@ -641,6 +731,27 @@ export default function StorageBrowserPage() {
             </Button>
             <Button variant="destructive" onClick={handleDelete}>
               Hapus
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={bulkDeleteOpen} onOpenChange={(open) => !bulkDeleting && setBulkDeleteOpen(open)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Hapus {selectedIds.size} Berkas</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Berkas yang dipilih beserta salinan publiknya akan dihapus permanen. Tindakan ini tidak
+            bisa dibatalkan.
+          </p>
+          <DialogFooter>
+            <Button variant="outline" disabled={bulkDeleting} onClick={() => setBulkDeleteOpen(false)}>
+              Batal
+            </Button>
+            <Button variant="destructive" disabled={bulkDeleting} onClick={handleBulkDelete}>
+              {bulkDeleting && <Loader2 className="h-4 w-4 animate-spin" />}
+              Hapus Semua
             </Button>
           </DialogFooter>
         </DialogContent>
