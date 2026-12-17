@@ -199,16 +199,24 @@ class StorageClient:
     # -------------------------------------------------------------- Buckets
 
     def ensure_bucket_exists(self, bucket: str | None = None, *, is_public: bool = False) -> bool:
-        """Create a bucket if missing. Returns True when the bucket was created."""
+        """Create a bucket if missing. Returns True when the bucket was created.
+
+        Bucket publik selalu policies read-anonymous dipasang ulang di sini,
+        bukan hanya saat bucket baru dibuat: server S3 bisa kehilangan policy
+        (mis. karena bucket dibuat manual atau di-recreate), dan tanpa policy
+        permintaan ``GetObject`` anonim akan ditolak dengan ``AccessDenied``
+        padahal file privat tetap terbaca lewat presigned URL.
+        """
         target = bucket or self.bucket_name
+        created = False
         try:
             self._client.head_bucket(Bucket=target)
-            return False
         except ClientError:
             self._client.create_bucket(Bucket=target)
-            if is_public and settings.STORAGE_PUBLIC_BUCKET_ENABLED:
-                self.set_public_read_policy(target)
-            return True
+            created = True
+        if is_public and settings.STORAGE_PUBLIC_BUCKET_ENABLED:
+            self.set_public_read_policy(target)
+        return created
 
     def set_public_read_policy(self, bucket: str | None = None) -> None:
         """Allow anonymous `GetObject` on the bucket while keeping listing private."""
