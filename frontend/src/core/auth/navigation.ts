@@ -31,6 +31,7 @@ import {
   FlaskConical,
   GitBranch,
   Globe,
+  GraduationCap,
   HardDrive,
   Hash,
   IdCard,
@@ -190,7 +191,13 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "Praktikum",
         path: "/practicums",
         icon: FlaskConical,
-        permission: ["practicum:manage"],
+        permission: ["practicum:browse", "practicum:manage"],
+      },
+      {
+        label: "Program Studi",
+        path: "/practicums/programs",
+        icon: GraduationCap,
+        permission: ["study_program:manage", "practicum:browse"],
       },
       {
         label: "Inventaris & Stok Alat",

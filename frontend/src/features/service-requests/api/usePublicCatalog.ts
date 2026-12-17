@@ -53,6 +53,37 @@ export interface OneClickApprovalInfo {
   approval_status: string
 }
 
+export interface PublicPracticumProgram {
+  id: string
+  code: string
+  name: string
+}
+
+export interface PublicPracticumCourse {
+  id: string
+  code: string
+  title: string
+  study_program_id: string
+  study_program_name: string | null
+  supervisors: Array<{ id: string; full_name: string; email: string | null }>
+}
+
+export interface PublicPracticumItem {
+  asset_item_id: string | null
+  item_code: string | null
+  item_name: string
+  item_type: string
+  pool: string | null
+  quantity: number | null
+  unit: string
+}
+
+export interface PublicPracticumModule {
+  id: string
+  title: string
+  items: PublicPracticumItem[]
+}
+
 export function usePublicRooms() {
   return useQuery({
     queryKey: queryKeys.public.rooms(),
@@ -86,6 +117,52 @@ export function usePublicVerifiers() {
       return resp.data.data
     },
     staleTime: 10 * 60_000,
+  })
+}
+
+export function usePublicPracticumPrograms(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.public.practicumPrograms(),
+    queryFn: async () => {
+      const resp = await apiClient.get<{ data: PublicPracticumProgram[] }>(
+        "/public/practicums/programs",
+      )
+      return resp.data.data
+    },
+    enabled,
+    staleTime: 5 * 60_000,
+  })
+}
+
+export function usePublicPracticumCourses(
+  studyProgramId: string | null,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: queryKeys.public.practicumCourses(studyProgramId),
+    queryFn: async () => {
+      const resp = await apiClient.get<{ data: PublicPracticumCourse[] }>(
+        "/public/practicums/courses",
+        { params: { study_program_id: studyProgramId || undefined } },
+      )
+      return resp.data.data
+    },
+    enabled,
+    staleTime: 5 * 60_000,
+  })
+}
+
+export function usePublicPracticumModules(courseId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.public.practicumModules(courseId),
+    queryFn: async () => {
+      const resp = await apiClient.get<{ data: PublicPracticumModule[] }>(
+        `/public/practicums/courses/${courseId}/modules`,
+      )
+      return resp.data.data
+    },
+    enabled: enabled && Boolean(courseId),
+    staleTime: 5 * 60_000,
   })
 }
 

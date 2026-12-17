@@ -117,7 +117,27 @@ PERMISSIONS_CATALOG: list[tuple[str, str, str, str, str, str]] = [
         "practicum",
         "manage",
         "tenant",
-        "Kelola Mata Kuliah & Modul Praktikum",
+        "Kelola Katalog Praktikum, Modul & Dosen Pembimbing",
+    ),
+    # Kode sengaja bukan ":read": `TenantService.seed_default_roles`
+    # menyuntikkan conditions {"own_only": True} pada kode seperti itu, sedangkan
+    # `require_permission` tidak pernah mengisi `resource_attributes` sehingga
+    # grant tersebut tidak pernah bisa cocok.
+    (
+        "practicum:browse",
+        "practicum",
+        "practicum",
+        "browse",
+        "tenant",
+        "Lihat Katalog Praktikum & Modul",
+    ),
+    (
+        "study_program:manage",
+        "practicum",
+        "study_program",
+        "manage",
+        "tenant",
+        "Kelola Daftar Program Studi",
     ),
     ("asset:manage", "asset", "asset", "manage", "tenant", "Kelola Katalog Aset & Unit QR"),
     ("asset:read", "asset", "asset", "read", "tenant", "Lihat Katalog & Inventaris Aset"),

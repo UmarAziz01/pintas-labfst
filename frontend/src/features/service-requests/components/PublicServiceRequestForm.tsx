@@ -7,6 +7,9 @@ import { Label } from "@/components/ui/label"
 import { OptionSelect } from "@/components/ui/option-select"
 import {
   usePublicAssetItems,
+  usePublicPracticumCourses,
+  usePublicPracticumModules,
+  usePublicPracticumPrograms,
   usePublicRooms,
   usePublicVerifiers,
 } from "@/features/service-requests/api/usePublicCatalog"
@@ -84,6 +87,10 @@ export function PublicServiceRequestForm({
   const [verifierEmail, setVerifierEmail] = useState("")
   const [roomId, setRoomId] = useState("")
   const [scheduledDate, setScheduledDate] = useState("")
+  /** Program studi pemilik acara — menyaring dropdown judul praktikum. */
+  const [practicumProgramId, setPracticumProgramId] = useState("")
+  /** Judul acara praktikum yang dipilih pemohon. */
+  const [practicumCourseId, setPracticumCourseId] = useState("")
   const [scheduledStart, setScheduledStart] = useState("09:00")
   const [scheduledEnd, setScheduledEnd] = useState("12:00")
   const [members, setMembers] = useState<MemberDraft[]>([])
@@ -99,6 +106,10 @@ export function PublicServiceRequestForm({
   const roomsQ = usePublicRooms()
   const verifiersQ = usePublicVerifiers()
   const submit = useSubmitPublicServiceRequest()
+
+  const practicumProgramsQ = usePublicPracticumPrograms()
+  const practicumCoursesQ = usePublicPracticumCourses(practicumProgramId)
+  const practicumModulesQ = usePublicPracticumModules(practicumCourseId)
 
   const serviceTypes = useMemo(() => serviceTypesQ.data ?? [], [serviceTypesQ.data])
   const selectedType = serviceTypes.find((t) => t.id === serviceTypeId)
@@ -243,6 +254,26 @@ export function PublicServiceRequestForm({
     if (match) setVerifierId(match.id)
   }, [verifierId, verifierEmail, verifierName, verifiersQ.data])
 
+  const practicumProgramOptions = useMemo(
+    () =>
+      (practicumProgramsQ.data ?? []).map((p) => ({
+        value: p.id,
+        label: p.name,
+        description: p.code,
+      })),
+    [practicumProgramsQ.data],
+  )
+
+  const practicumCourseOptions = useMemo(
+    () =>
+      (practicumCoursesQ.data ?? []).map((c) => ({
+        value: c.id,
+        label: c.title,
+        description: c.code,
+      })),
+    [practicumCoursesQ.data],
+  )
+
   const handleVerifierPick = (id: string) => {
     const verifier = (verifiersQ.data ?? []).find((v) => v.id === id)
     setVerifierId(id)
@@ -267,6 +298,37 @@ export function PublicServiceRequestForm({
       ),
     )
   }
+
+  // Judul acara yang dipilih → alat/bahan dari modul praktikum terisi
+  // otomatis. Nilai tetap bisa diubah pemohon. Dibatasi satu kali per judul
+  // acara agar perubahan manual pemohon tidak tertimpa.
+  const appliedPracticumCourse = useRef<string | null>(null)
+  useEffect(() => {
+    if (!practicumCourseId) {
+      appliedPracticumCourse.current = null
+      return
+    }
+    if (!practicumModulesQ.data) return
+    if (appliedPracticumCourse.current === practicumCourseId) return
+    appliedPracticumCourse.current = practicumCourseId
+
+    const presets: ItemDraft[] = []
+    for (const module of practicumModulesQ.data) {
+      for (const item of module.items) {
+        if (!item.item_name?.trim()) continue
+        presets.push({
+          asset_item_id: item.asset_item_id ?? "",
+          item_name: item.item_name,
+          item_code: item.item_code ?? null,
+          pool: item.pool ?? null,
+          quantity: item.quantity && item.quantity > 0 ? String(item.quantity) : "1",
+        })
+      }
+    }
+    if (presets.length === 0) return
+    setItems(presets)
+    setTitle((prev) => prev.trim() ? prev : (practicumCoursesQ.data ?? []).find((c) => c.id === practicumCourseId)?.title ?? prev)
+  }, [practicumCourseId, practicumModulesQ.data, practicumCoursesQ.data])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -495,6 +557,47 @@ export function PublicServiceRequestForm({
           ))}
         </div>
       )}
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="space-y-1">
+          <Label htmlFor="form-practicum-program" className="text-xs">
+            Program Studi Praktikum
+          </Label>
+          <OptionSelect
+            id="form-practicum-program"
+            value={practicumProgramId}
+            onChange={(v) => {
+              setPracticumProgramId(v)
+              setPracticumCourseId("")
+            }}
+            options={practicumProgramOptions}
+            placeholder={
+              practicumProgramsQ.isLoading
+                ? "Memuat program studi..."
+                : "Pilih program studi"
+            }
+          />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="form-practicum-course" className="text-xs">
+            Judul Acara Praktikum
+          </Label>
+          <OptionSelect
+            id="form-practicum-course"
+            value={practicumCourseId}
+            onChange={setPracticumCourseId}
+            options={practicumCourseOptions}
+            disabled={!practicumProgramId}
+            placeholder={
+              !practicumProgramId
+                ? "Pilih program studi terlebih dahulu"
+                : practicumCoursesQ.isLoading
+                  ? "Memuat judul acara..."
+                  : "Pilih judul acara"
+            }
+          />
+        </div>
+      </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-1">

@@ -379,7 +379,7 @@ const updateCollapsed = useCallback(
                 title="Pintas — One Gate SIM Lab"
               >
                 <img
-                  src="/favicon.svg"
+                  src="https://s3.sinflab.my.id/pintas-media-public/web-assets/tenants/fst-uinsa/illustration/5eca6aa6-lab-fst-base.png"
                   alt="Pintas"
                   width={28}
                   height={28}

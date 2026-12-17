@@ -59,10 +59,11 @@ const BookingsListPage = lazy(() =>
   })),
 )
 const RoomsCatalogPage = lazy(() => import("@/features/rooms/pages/RoomsCatalogPage"))
-const PracticumCatalogPage = lazy(() =>
-  import("@/features/operations/pages/OperationPages").then((m) => ({
-    default: m.PracticumCatalogPage,
-  })),
+const PracticumCatalogPage = lazy(
+  () => import("@/features/practicums/pages/PracticumCatalogPage"),
+)
+const StudyProgramsPage = lazy(
+  () => import("@/features/practicums/pages/StudyProgramsPage"),
 )
 const InventoryCatalogPage = lazy(
   () => import("@/features/inventory/pages/InventoryCatalogPage"),
@@ -171,6 +172,7 @@ export function AppRouter() {
               <Route path="/bookings" element={<BookingsListPage />} />
               <Route path="/rooms" element={<RoomsCatalogPage />} />
               <Route path="/practicums" element={<PracticumCatalogPage />} />
+              <Route path="/practicums/programs" element={<StudyProgramsPage />} />
               <Route path="/inventory" element={<InventoryCatalogPage />} />
               <Route path="/services" element={<ServiceRequestsPage />} />
               <Route path="/storage" element={<StorageBrowserPage />} />

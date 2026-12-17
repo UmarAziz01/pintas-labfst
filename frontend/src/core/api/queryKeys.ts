@@ -17,6 +17,14 @@ export const queryKeys = {
       ["public", tenantSlug, "verifiers"] as const,
     approvalInfo: (token: string | null) =>
       ["public", "approval", token ?? "none"] as const,
+    practicumPrograms: (tenantSlug = getActiveTenantSlug()) =>
+      ["public", tenantSlug, "practicumPrograms"] as const,
+    practicumCourses: (
+      studyProgramId: string | null,
+      tenantSlug = getActiveTenantSlug(),
+    ) => ["public", tenantSlug, "practicumCourses", studyProgramId ?? "all"] as const,
+    practicumModules: (courseId: string | null, tenantSlug = getActiveTenantSlug()) =>
+      ["public", tenantSlug, "practicumModules", courseId] as const,
   },
   approvals: {
     inbox: (tenantSlug = getActiveTenantSlug()) => ["approvals", tenantSlug, "inbox"] as const,
@@ -37,7 +45,17 @@ export const queryKeys = {
       ["rooms", tenantSlug, "blocks", roomId] as const,
   },
   practicums: {
-    list: (tenantSlug = getActiveTenantSlug()) => ["practicums", tenantSlug, "list"] as const,
+    all: (tenantSlug = getActiveTenantSlug()) => ["practicums", tenantSlug] as const,
+    list: (filters?: unknown, tenantSlug = getActiveTenantSlug()) =>
+      ["practicums", tenantSlug, "list", filters ?? {}] as const,
+    programs: (filters?: unknown, tenantSlug = getActiveTenantSlug()) =>
+      ["practicums", tenantSlug, "programs", filters ?? {}] as const,
+    modules: (courseId: string | null, tenantSlug = getActiveTenantSlug()) =>
+      ["practicums", tenantSlug, "modules", courseId] as const,
+    supervisorCandidates: (tenantSlug = getActiveTenantSlug()) =>
+      ["practicums", tenantSlug, "supervisorCandidates"] as const,
+    orgUnitCandidates: (tenantSlug = getActiveTenantSlug()) =>
+      ["practicums", tenantSlug, "orgUnitCandidates"] as const,
   },
   lettering: {
     all: (tenantSlug = getActiveTenantSlug()) => ["lettering", tenantSlug] as const,

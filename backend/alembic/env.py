@@ -8,6 +8,7 @@ import app.modules.iam.models  # noqa: F401
 import app.modules.lettering.models  # noqa: F401
 import app.modules.notifications.models  # noqa: F401
 import app.modules.org_units.models  # noqa: F401
+import app.modules.practicums.models  # noqa: F401
 import app.modules.rooms.models  # noqa: F401
 import app.modules.service_requests.models  # noqa: F401
 import app.modules.storage.models  # noqa: F401

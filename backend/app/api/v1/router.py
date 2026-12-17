@@ -14,6 +14,7 @@ from app.modules.lettering.router import router as lettering_router
 from app.modules.letters.router import router as letters_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.people.router import router as people_router
+from app.modules.practicums.router import router as practicums_router
 from app.modules.rooms.router import router as rooms_router
 from app.modules.service_requests.router import router as service_requests_router
 from app.modules.storage.router import router as storage_router
@@ -53,12 +54,12 @@ router.include_router(notifications_router, prefix="/notifications", tags=["Noti
 router.include_router(letters_router, prefix="/letters", tags=["Letters"])
 router.include_router(people_router, prefix="/people", tags=["People"])
 router.include_router(approvals_router, prefix="/approvals", tags=["Approvals"])
+router.include_router(practicums_router, prefix="/practicums", tags=["Practicums"])
 router.include_router(audit_router, prefix="/audit-logs", tags=["Audit"])
 
 # Remaining module routers will be mounted here as domain modules are implemented:
 # router.include_router(org_units_router, prefix="/org-units", tags=["Org Units"])
 # router.include_router(bookings_router, prefix="/bookings", tags=["Bookings"])
-# router.include_router(practicums_router, tags=["Practicums"])
 # router.include_router(portal_router, prefix="/portal", tags=["Portal"])
 # router.include_router(media_router, prefix="/media", tags=["Media"])  # superseded by /storage
 # router.include_router(pc_control_router, prefix="/pc-control", tags=["PC Control"])
