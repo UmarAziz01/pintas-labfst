@@ -12,20 +12,7 @@ import {
   type PublicCalendarEvent,
 } from "@/features/public-verify/api/usePublicVerify"
 import { useDocumentTitle } from "@/hooks/useDocumentTitle"
-
-/** Format jam dari ISO string. */
-function formatTime(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return "-"
-  return d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })
-}
-
-/** Format tanggal panjang Bahasa Indonesia. */
-function formatDate(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return "-"
-  return d.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" })
-}
+import { formatDate, formatTime } from "@/features/service-requests/lib/format"
 
 export default function PublicCalendarPage() {
   useDocumentTitle("Kalender Publik Lab")

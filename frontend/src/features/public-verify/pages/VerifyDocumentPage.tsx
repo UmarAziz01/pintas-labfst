@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { useVerifyLetterQr } from "@/features/public-verify/api/usePublicVerify"
 import { useDocumentTitle } from "@/hooks/useDocumentTitle"
+import { formatDate, formatDateTime } from "@/features/service-requests/lib/format"
 
 type Verdict = "valid" | "revoked" | "pending" | "missing"
 
@@ -55,71 +56,97 @@ export default function VerifyDocumentPage() {
     ["Kode Dokumen", data?.doc_code],
     ["Jenis Surat", data?.letter_type_code],
     ["Judul", data?.subject],
-    ["Tanggal Terbit", data?.issued_date],
+    ["Tanggal Terbit", formatDate(data?.issued_date)],
     ["Penerbit", data?.issuing_organisation],
   ]
   if (data?.revoked) {
-    rows.push(["Tanggal Dicabut", data.revoked_at])
+    rows.push(["Tanggal Dicabut", formatDateTime(data.revoked_at)])
     rows.push(["Alasan Dicabut", data.revocation_reason])
   }
 
   return (
-    <div className="min-h-screen bg-white dark:bg-zinc-950 p-6 md:p-10 flex items-center justify-center">
-      <Card className="w-full max-w-lg">
-        <CardHeader>
+    <div className="min-h-screen bg-white dark:bg-zinc-950 px-4 py-6 sm:p-6 md:p-10 flex items-center justify-center">
+      <Card className="w-full max-w-lg min-w-0">
+        <CardHeader className="min-w-0">
           <div className="flex items-center gap-2 text-primary mb-1">
-            <ShieldCheck className="h-5 w-5" />
-            <span className="text-xs font-semibold uppercase tracking-wider">
+            <ShieldCheck className="h-5 w-5 shrink-0" />
+            <span className="text-xs font-semibold uppercase tracking-wider break-words">
               Pintas QR Verification
             </span>
           </div>
-          <CardTitle>Verifikasi Keaslian Dokumen</CardTitle>
-          <CardDescription className="flex items-center gap-1.5 break-all">
-            <QrCode className="h-3.5 w-3.5 shrink-0" />
-            Token QR: {qrToken || "-"}
+          <CardTitle className="leading-snug break-words">Verifikasi Keaslian Dokumen</CardTitle>
+          <CardDescription className="flex items-start gap-1.5 min-w-0">
+            <QrCode className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+            <span className="min-w-0 break-all font-mono text-xs leading-relaxed">
+              Token QR: {qrToken || "-"}
+            </span>
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+
+        <CardContent className="space-y-4 min-w-0">
           {verifyQ.isLoading ? (
             <p className="text-sm text-muted-foreground">Memeriksa keaslian dokumen...</p>
           ) : verifyQ.isError ? (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-muted-foreground leading-relaxed break-words">
               Gagal menghubungi server verifikasi. Coba muat ulang halaman.
             </p>
           ) : (
             <>
-              <div className="flex items-center justify-between gap-3 border rounded-lg p-3">
+              <div className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
                 <span className="text-sm font-medium">Status Verifikasi</span>
-                <Badge variant="secondary" className={VERDICT[verdict].className}>
-                  <Icon className="h-3.5 w-3.5 mr-1" />
-                  {VERDICT[verdict].label}
+                <Badge
+                  variant="secondary"
+                  className={`h-auto max-w-full whitespace-normal py-1 text-left leading-snug ${VERDICT[verdict].className}`}
+                >
+                  <Icon className="h-3.5 w-3.5 mr-1 shrink-0" />
+                  <span className="break-words">{VERDICT[verdict].label}</span>
                 </Badge>
               </div>
 
-              <p className="text-sm text-muted-foreground">{data?.message}</p>
+              {data?.message && (
+                <p className="text-sm text-muted-foreground leading-relaxed break-words">
+                  {data.message}
+                </p>
+              )}
 
-              <dl className="grid grid-cols-[7.5rem_1fr] gap-x-3 gap-y-1.5 text-sm">
+              {/* Di mobile: label di atas, nilai di bawah. Di sm ke atas: dua kolom. */}
+              <dl className="grid grid-cols-1 gap-x-3 gap-y-3 text-sm sm:grid-cols-[7.5rem_1fr] sm:gap-y-1.5">
                 {rows.map(([label, value]) => (
-                  <div key={label} className="contents">
-                    <dt className="text-muted-foreground">{label}</dt>
-                    <dd className="break-words">{value || "-"}</dd>
+                  <div
+                    key={label}
+                    className="grid grid-cols-1 gap-0.5 border-b border-border/60 pb-2 last:border-b-0 sm:contents sm:border-0 sm:pb-0"
+                  >
+                    <dt className="text-muted-foreground break-words">{label}</dt>
+                    <dd className="min-w-0 break-words [overflow-wrap:anywhere] font-medium sm:font-normal">
+                      {value || "-"}
+                    </dd>
                   </div>
                 ))}
               </dl>
 
-              <p className="text-xs text-muted-foreground leading-relaxed">
+              <p className="text-xs text-muted-foreground leading-relaxed break-words">
                 Hasil ini dihasilkan otomatis dari token QR pada surat. Validitas dokumen
                 tetap mengikuti keputusan Issuing Organization.
               </p>
             </>
           )}
 
-          <div className="flex flex-col sm:flex-row gap-2">
-            <Button variant="outline" className="flex-1" render={<Link to="/verify" />}>
-              <QrCode className="h-4 w-4 mr-1.5" /> Cek Surat Lain
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button
+              variant="outline"
+              className="h-auto min-h-10 w-full whitespace-normal py-2 text-center sm:flex-1"
+              render={<Link to="/verify" />}
+            >
+              <QrCode className="h-4 w-4 mr-1.5 shrink-0" />
+              <span>Cek Surat Lain</span>
             </Button>
-            <Button variant="ghost" className="flex-1" render={<Link to="/" />}>
-              <ArrowLeft className="h-4 w-4 mr-1.5" /> Kembali ke Beranda
+            <Button
+              variant="ghost"
+              className="h-auto min-h-10 w-full whitespace-normal py-2 text-center sm:flex-1"
+              render={<Link to="/" />}
+            >
+              <ArrowLeft className="h-4 w-4 mr-1.5 shrink-0" />
+              <span>Kembali ke Beranda</span>
             </Button>
           </div>
         </CardContent>
