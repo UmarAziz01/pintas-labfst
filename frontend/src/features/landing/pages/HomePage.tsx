@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Link } from "react-router-dom"
 import {
   ArrowRight,
+  ArrowUp,
   Building2,
   Calendar,
   FileCheck2,
@@ -9,10 +10,12 @@ import {
   LogIn,
   Mail,
   MapPin,
+  Menu,
   Phone,
   Search,
   Send,
   UserPlus,
+  X,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -26,14 +29,46 @@ import {
   INTERNAL_SERVICES,
   LAB_FACILITIES,
 } from "@/features/landing/data/pintasLandingData"
+import { SERVICE_CATALOG } from "@/features/service-requests/data/serviceCatalog"
+
+type Audience = "all" | "internal" | "external"
+
+const APPLY_TARGET = "/public/requests"
+
+const PAGE_LINKS = [
+  { to: "/public/calendar", label: "Kalender Publik" },
+  { to: "/public/track", label: "Cek Status Tiket" },
+  { to: "/verify", label: "Verifikasi Surat QR" },
+]
+
+// Cocokkan judul layanan di landing dengan slug di katalog pengajuan.
+const SLUG_BY_TITLE = new Map(
+  SERVICE_CATALOG.map((s) => [s.title.trim().toLowerCase(), s.slug]),
+)
+
+/** Mengembalikan link langsung ke halaman pengajuan layanan. Fallback ke halaman umum. */
+const getApplyLink = (title: string) => {
+  const slug = SLUG_BY_TITLE.get(title.trim().toLowerCase())
+  return slug ? `/public/requests/${slug}` : APPLY_TARGET
+}
 
 export default function HomePage() {
   useDocumentTitle("Beranda Layanan — Pintas Lab FST")
   const { isAuthenticated } = usePintasAuthStore()
-  const [audience, setAudience] = useState<"all" | "internal" | "external">("all")
+  const [audience, setAudience] = useState<Audience>("all")
   const [query, setQuery] = useState("")
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [showTop, setShowTop] = useState(false)
 
-  const applyServiceTarget = "/public/requests"
+  const totalCount = INTERNAL_SERVICES.length + EXTERNAL_SERVICES.length
+
+  // Tampilkan tombol kembali ke atas setelah scroll lebih dari 300px
+  useEffect(() => {
+    const onScroll = () => setShowTop(window.scrollY > 300)
+    onScroll()
+    window.addEventListener("scroll", onScroll, { passive: true })
+    return () => window.removeEventListener("scroll", onScroll)
+  }, [])
 
   const services = useMemo(() => {
     const internal = INTERNAL_SERVICES.map((s) => ({ ...s, category: "Internal" as const }))
@@ -55,60 +90,61 @@ export default function HomePage() {
     )
   }, [audience, query])
 
+  const audienceTabs: { key: Audience; label: string }[] = [
+    { key: "all", label: `Semua (${totalCount})` },
+    { key: "internal", label: `Internal (${INTERNAL_SERVICES.length})` },
+    { key: "external", label: `Eksternal (${EXTERNAL_SERVICES.length})` },
+  ]
+
+  const closeMenu = () => setMenuOpen(false)
+
   return (
     <div className="min-h-screen bg-slate-50/60 dark:bg-zinc-950 text-foreground">
-      {/* Header Publik */}
-      <header className="sticky top-0 z-30 border-b bg-white/90 dark:bg-zinc-950/90 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <Link to="/" className="flex items-center gap-2.5 shrink-0">
-            <div className="h-9 w-9 rounded-xl bg-primary text-primary-foreground flex items-center justify-center font-bold">
+      {/* ================= HEADER (selalu di atas) ================= */}
+      <header className="sticky top-0 z-50 border-b bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+          <Link to="/" className="flex items-center gap-2.5 min-w-0" onClick={closeMenu}>
+            <div className="h-9 w-9 shrink-0 rounded-xl bg-primary text-primary-foreground flex items-center justify-center font-bold">
               P
             </div>
-            <div>
-              <div className="font-bold text-sm leading-none">Pintas Lab FST</div>
-              <div className="text-[11px] text-muted-foreground mt-0.5">
+            <div className="min-w-0">
+              <div className="font-bold text-sm leading-tight">Pintas Lab FST</div>
+              <div className="text-[11px] leading-snug text-muted-foreground">
                 Portal Perizinan dan Administrasi
               </div>
             </div>
           </Link>
 
-          <nav className="hidden lg:flex items-center gap-5 text-xs font-medium text-muted-foreground">
+          {/* Navigasi desktop */}
+          <nav className="hidden lg:flex flex-1 items-center justify-center gap-5 text-xs font-medium text-muted-foreground">
             <HeaderMenuDropdown label="Daftar Layanan">
               <div className="grid grid-cols-2 gap-2 w-[480px] p-1">
                 <div>
                   <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-primary">
-                    Layanan Internal (6)
+                    Layanan Internal ({INTERNAL_SERVICES.length})
                   </div>
                   {INTERNAL_SERVICES.map((s) => (
-                    <a
+                    <Link
                       key={s.title}
-                      href="#layanan"
-                      onClick={() => {
-                        setAudience("internal")
-                        setQuery(s.title)
-                      }}
+                      to={getApplyLink(s.title)}
                       className="block rounded-lg px-2 py-1.5 text-xs text-foreground hover:bg-accent transition-colors"
                     >
                       {s.title}
-                    </a>
+                    </Link>
                   ))}
                 </div>
                 <div>
                   <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-primary">
-                    Layanan Eksternal (4)
+                    Layanan Eksternal ({EXTERNAL_SERVICES.length})
                   </div>
                   {EXTERNAL_SERVICES.map((s) => (
-                    <a
+                    <Link
                       key={s.title}
-                      href="#layanan"
-                      onClick={() => {
-                        setAudience("external")
-                        setQuery(s.title)
-                      }}
+                      to={getApplyLink(s.title)}
                       className="block rounded-lg px-2 py-1.5 text-xs text-foreground hover:bg-accent transition-colors"
                     >
                       {s.title}
-                    </a>
+                    </Link>
                   ))}
                 </div>
               </div>
@@ -116,7 +152,7 @@ export default function HomePage() {
 
             <HeaderMenuDropdown label="Fasilitas Lab">
               <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                8 Unit Laboratorium FST
+                {LAB_FACILITIES.length} Unit Laboratorium FST
               </div>
               {LAB_FACILITIES.map((lab) => (
                 <a
@@ -147,50 +183,158 @@ export default function HomePage() {
               </a>
             </HeaderMenuDropdown>
 
-            <Link to="/public/calendar" className="py-2 hover:text-foreground transition-colors">
-              Kalender Publik
-            </Link>
-            <Link to="/public/track" className="py-2 hover:text-foreground transition-colors">
-              Cek Status Tiket
-            </Link>
-            <Link to="/verify" className="py-2 hover:text-foreground transition-colors">
-              Verifikasi Surat QR
-            </Link>
+            {PAGE_LINKS.map((p) => (
+              <Link key={p.to} to={p.to} className="py-2 whitespace-nowrap hover:text-foreground transition-colors">
+                {p.label}
+              </Link>
+            ))}
           </nav>
 
-          {/* Login, Register, Ajukan Layanan */}
+          {/* Aksi kanan */}
           <div className="flex items-center gap-2 shrink-0">
             {isAuthenticated ? (
-              <Button variant="outline" size="sm" className="h-9 text-xs" render={<Link to="/beranda" />}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="hidden md:inline-flex h-9 text-xs"
+                render={<Link to="/beranda" />}
+              >
                 Buka Dashboard
               </Button>
             ) : (
               <>
-                <Button variant="ghost" size="sm" className="h-9 text-xs" render={<Link to="/login" />}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="hidden md:inline-flex h-9 text-xs"
+                  render={<Link to="/login" />}
+                >
                   <LogIn className="h-3.5 w-3.5 mr-1.5" /> Login
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-9 text-xs hidden sm:inline-flex"
+                  className="hidden md:inline-flex h-9 text-xs"
                   render={<Link to="/register" />}
                 >
                   <UserPlus className="h-3.5 w-3.5 mr-1.5" /> Register
                 </Button>
               </>
             )}
-            <Button size="sm" className="h-9 text-xs" render={<Link to={applyServiceTarget} />}>
-              <Send className="h-3.5 w-3.5 mr-1.5" /> Ajukan Layanan
+
+            <Button size="sm" className="h-9 text-xs" render={<Link to={APPLY_TARGET} />}>
+              <Send className="h-3.5 w-3.5 sm:mr-1.5" />
+              <span className="hidden sm:inline">Ajukan Layanan</span>
+              <span className="sm:hidden">Ajukan</span>
             </Button>
+
+            <button
+              type="button"
+              onClick={() => setMenuOpen((o) => !o)}
+              aria-label={menuOpen ? "Tutup menu" : "Buka menu"}
+              aria-expanded={menuOpen}
+              className="lg:hidden inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border hover:bg-accent transition-colors"
+            >
+              {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
           </div>
         </div>
+
+        {/* Menu mobile */}
+        {menuOpen && (
+          <div className="lg:hidden border-t bg-white dark:bg-zinc-950">
+            <div className="mx-auto max-w-7xl px-4 sm:px-6 py-4 space-y-5 max-h-[75vh] overflow-y-auto">
+              <div className="space-y-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-primary">Akun</div>
+                {isAuthenticated ? (
+                  <Link
+                    to="/beranda"
+                    onClick={closeMenu}
+                    className="block rounded-lg border px-3 py-2.5 text-sm font-medium hover:bg-accent"
+                  >
+                    Buka Dashboard
+                  </Link>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    <Link
+                      to="/login"
+                      onClick={closeMenu}
+                      className="flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2.5 text-sm font-medium hover:bg-accent"
+                    >
+                      <LogIn className="h-4 w-4" /> Login
+                    </Link>
+                    <Link
+                      to="/register"
+                      onClick={closeMenu}
+                      className="flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2.5 text-sm font-medium hover:bg-accent"
+                    >
+                      <UserPlus className="h-4 w-4" /> Register
+                    </Link>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                  Layanan Internal ({INTERNAL_SERVICES.length})
+                </div>
+                {INTERNAL_SERVICES.map((s) => (
+                  <Link
+                    key={s.title}
+                    to={getApplyLink(s.title)}
+                    onClick={closeMenu}
+                    className="block rounded-lg px-3 py-2.5 text-sm leading-snug hover:bg-accent break-words"
+                  >
+                    {s.title}
+                  </Link>
+                ))}
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                  Layanan Eksternal ({EXTERNAL_SERVICES.length})
+                </div>
+                {EXTERNAL_SERVICES.map((s) => (
+                  <Link
+                    key={s.title}
+                    to={getApplyLink(s.title)}
+                    onClick={closeMenu}
+                    className="block rounded-lg px-3 py-2.5 text-sm leading-snug hover:bg-accent break-words"
+                  >
+                    {s.title}
+                  </Link>
+                ))}
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-primary">Jelajahi</div>
+                <a href="#fasilitas" onClick={closeMenu} className="block rounded-lg px-3 py-2.5 text-sm hover:bg-accent">
+                  Fasilitas Lab
+                </a>
+                <a href="#informasi" onClick={closeMenu} className="block rounded-lg px-3 py-2.5 text-sm hover:bg-accent">
+                  Informasi & Kontak
+                </a>
+                {PAGE_LINKS.map((p) => (
+                  <Link
+                    key={p.to}
+                    to={p.to}
+                    onClick={closeMenu}
+                    className="block rounded-lg px-3 py-2.5 text-sm hover:bg-accent"
+                  >
+                    {p.label}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
       </header>
 
-      {/* Hero Pencarian Layanan */}
+      {/* ================= HERO ================= */}
       <section className="border-b bg-white dark:bg-zinc-900/50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 md:py-16 space-y-6">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-10 md:py-16 space-y-6">
           <div className="max-w-3xl space-y-3">
-            <h1 className="text-3xl md:text-4xl font-bold tracking-tight">
+            <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight leading-tight break-words">
               Layanan Laboratorium Fakultas Sains dan Teknologi
             </h1>
             <p className="text-sm md:text-base text-muted-foreground leading-relaxed">
@@ -199,61 +343,72 @@ export default function HomePage() {
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-3 max-w-3xl">
-            <div className="relative flex-1">
-              <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="max-w-3xl space-y-3">
+            <div className="relative w-full">
+              <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Cari layanan (mis. Praktikum, Izin Lembur, Pengujian, Peminjaman Alat)..."
-                className="pl-9 h-10 bg-background"
+                placeholder="Cari layanan, mis. Praktikum, Pengujian..."
+                className="w-full pl-9 h-11 sm:h-10 bg-background"
               />
             </div>
-            <div className="flex items-center gap-2">
-              <Button className="h-10 text-xs" render={<Link to="/public/requests" />}>
-                <Send className="h-4 w-4 mr-1.5" /> Ajukan Pengajuan
+
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+              <Button
+                className="h-auto min-h-10 py-2 text-xs whitespace-normal w-full sm:w-auto"
+                render={<Link to={APPLY_TARGET} />}
+              >
+                <Send className="h-4 w-4 mr-1.5 shrink-0" /> Ajukan Pengajuan
               </Button>
-              <Button variant="outline" className="h-10 text-xs" render={<Link to="/public/track" />}>
-                <Search className="h-4 w-4 mr-1.5" /> Cek Status Tiket
+              <Button
+                variant="outline"
+                className="h-auto min-h-10 py-2 text-xs whitespace-normal w-full sm:w-auto"
+                render={<Link to="/public/track" />}
+              >
+                <Search className="h-4 w-4 mr-1.5 shrink-0" /> Cek Status Tiket
               </Button>
-              <Button variant="outline" className="h-10 text-xs" render={<Link to="/public/calendar" />}>
-                <Calendar className="h-4 w-4 mr-1.5" /> Kalender Ruang
+              <Button
+                variant="outline"
+                className="h-auto min-h-10 py-2 text-xs whitespace-normal w-full sm:w-auto"
+                render={<Link to="/public/calendar" />}
+              >
+                <Calendar className="h-4 w-4 mr-1.5 shrink-0" /> Kalender Ruang
               </Button>
-              <Button variant="outline" className="h-10 text-xs" render={<Link to="/verify" />}>
-                <FileCheck2 className="h-4 w-4 mr-1.5" /> Cek Surat QR
+              <Button
+                variant="outline"
+                className="h-auto min-h-10 py-2 text-xs whitespace-normal w-full sm:w-auto"
+                render={<Link to="/verify" />}
+              >
+                <FileCheck2 className="h-4 w-4 mr-1.5 shrink-0" /> Cek Surat QR
               </Button>
             </div>
           </div>
         </div>
       </section>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-12 space-y-14">
-        {/* Katalog Layanan Tersedia */}
-        <section id="layanan" className="scroll-mt-20 space-y-5">
-          <div className="flex items-center justify-between gap-4 flex-wrap">
-            <div>
-              <h2 className="text-xl md:text-2xl font-bold flex items-center gap-2">
-                <FlaskConical className="h-5 w-5 text-primary" /> Daftar Layanan Tersedia ({services.length})
+      <main className="mx-auto max-w-7xl px-4 sm:px-6 py-10 md:py-12 space-y-12 md:space-y-14">
+        {/* ================= KATALOG LAYANAN ================= */}
+        <section id="layanan" className="scroll-mt-24 space-y-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl md:text-2xl font-bold flex items-start gap-2 break-words">
+                <FlaskConical className="h-5 w-5 mt-0.5 shrink-0 text-primary" />
+                <span>Daftar Layanan Tersedia ({services.length})</span>
               </h2>
-              <p className="text-xs md:text-sm text-muted-foreground">
+              <p className="mt-1 text-xs md:text-sm text-muted-foreground leading-relaxed">
                 Pilih layanan yang sesuai dengan kebutuhan Anda dan periksa ketentuan SOP ringkasnya.
               </p>
             </div>
 
-            <div className="inline-flex rounded-lg border bg-card p-1 gap-1">
-              {[
-                { key: "all", label: "Semua (10)" },
-                { key: "internal", label: "Internal (6)" },
-                { key: "external", label: "Eksternal (4)" },
-              ].map((tab) => (
+            <div className="grid grid-cols-3 gap-1 rounded-lg border bg-card p-1 sm:inline-flex sm:w-auto sm:shrink-0">
+              {audienceTabs.map((tab) => (
                 <button
                   key={tab.key}
                   type="button"
-                  onClick={() => setAudience(tab.key as "all" | "internal" | "external")}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                    audience === tab.key
-                      ? "bg-primary text-primary-foreground"
-                      : "hover:bg-accent"
+                  onClick={() => setAudience(tab.key)}
+                  className={`px-2 sm:px-3 py-2 rounded-md text-[11px] sm:text-xs font-medium leading-tight transition-colors ${
+                    audience === tab.key ? "bg-primary text-primary-foreground" : "hover:bg-accent"
                   }`}
                 >
                   {tab.label}
@@ -264,36 +419,36 @@ export default function HomePage() {
 
           {services.length === 0 ? (
             <Card>
-              <CardContent className="py-10 text-center text-sm text-muted-foreground">
+              <CardContent className="py-10 px-4 text-center text-sm text-muted-foreground break-words">
                 Tidak ada layanan yang cocok dengan kata kunci &ldquo;{query}&rdquo;.
               </CardContent>
             </Card>
           ) : (
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {services.map((srv) => (
-                <Card key={srv.title} className="flex flex-col justify-between bg-card">
+                <Card key={srv.title} className="flex flex-col h-full bg-card">
                   <CardHeader className="pb-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          srv.category === "Internal"
-                            ? "bg-primary/10 text-primary"
-                            : "bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                        }`}
-                      >
-                        Layanan {srv.category}
-                      </span>
-                    </div>
-                    <CardTitle className="text-sm pt-1">{srv.title}</CardTitle>
-                    <CardDescription className="text-xs">{srv.desc}</CardDescription>
+                    <span
+                      className={`w-fit rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                        srv.category === "Internal"
+                          ? "bg-primary/10 text-primary"
+                          : "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                      }`}
+                    >
+                      Layanan {srv.category}
+                    </span>
+                    <CardTitle className="text-sm leading-snug pt-2 break-words">{srv.title}</CardTitle>
+                    <CardDescription className="text-xs leading-relaxed break-words">
+                      {srv.desc}
+                    </CardDescription>
                   </CardHeader>
-                  <CardContent className="space-y-3 pt-1">
-                    <div className="rounded-md bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
+                  <CardContent className="flex flex-1 flex-col gap-3 pt-1">
+                    <div className="rounded-md bg-muted/50 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground break-words">
                       <strong className="text-foreground">Ketentuan / SOP:</strong> {srv.sop}
                     </div>
                     <Link
-                      to={applyServiceTarget}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                      to={getApplyLink(srv.title)}
+                      className="mt-auto inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
                     >
                       Ajukan Layanan <ArrowRight className="h-3.5 w-3.5" />
                     </Link>
@@ -304,62 +459,71 @@ export default function HomePage() {
           )}
         </section>
 
-        {/* Unit Laboratorium */}
-        <section id="fasilitas" className="scroll-mt-20 space-y-5">
-          <div>
-            <h2 className="text-xl md:text-2xl font-bold flex items-center gap-2">
-              <Building2 className="h-5 w-5 text-primary" /> Unit Laboratorium FST
+        {/* ================= UNIT LABORATORIUM ================= */}
+        <section id="fasilitas" className="scroll-mt-24 space-y-5">
+          <div className="min-w-0">
+            <h2 className="text-lg sm:text-xl md:text-2xl font-bold flex items-start gap-2">
+              <Building2 className="h-5 w-5 mt-0.5 shrink-0 text-primary" />
+              <span>Unit Laboratorium FST</span>
             </h2>
-            <p className="text-xs md:text-sm text-muted-foreground">
-              Delapan unit laboratorium yang melayani kegiatan praktikum, riset, dan pengujian.
+            <p className="mt-1 text-xs md:text-sm text-muted-foreground leading-relaxed">
+              {LAB_FACILITIES.length} unit laboratorium yang melayani kegiatan praktikum, riset, dan pengujian.
             </p>
           </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {LAB_FACILITIES.map((lab) => (
-              <Card key={lab.code}>
+              <Card key={lab.code} className="h-full">
                 <CardHeader className="pb-1.5">
                   <span className="text-[11px] font-mono font-semibold text-primary">{lab.code}</span>
-                  <CardTitle className="text-sm">{lab.name}</CardTitle>
+                  <CardTitle className="text-sm leading-snug break-words">{lab.name}</CardTitle>
                 </CardHeader>
-                <CardContent className="text-xs text-muted-foreground">{lab.desc}</CardContent>
+                <CardContent className="text-xs leading-relaxed text-muted-foreground break-words">
+                  {lab.desc}
+                </CardContent>
               </Card>
             ))}
           </div>
         </section>
 
-        {/* Informasi & Kontak */}
-        <section id="informasi" className="scroll-mt-20 grid lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-7 space-y-3">
+        {/* ================= INFORMASI & KONTAK ================= */}
+        <section id="informasi" className="scroll-mt-24 grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-7 space-y-3 min-w-0">
             <h2 className="text-lg font-bold">Informasi & Pengumuman</h2>
             {INFO_ITEMS.map((info) => (
               <Card key={info.title}>
-                <CardContent className="pt-4 space-y-1">
-                  <div className="text-[11px] font-semibold uppercase text-primary">
+                <CardContent className="pt-4 space-y-1.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-primary break-words">
                     {info.category} • {info.date}
                   </div>
-                  <p className="text-sm font-semibold">{info.title}</p>
-                  <p className="text-xs text-muted-foreground">{info.summary}</p>
+                  <p className="text-sm font-semibold leading-snug break-words">{info.title}</p>
+                  <p className="text-xs leading-relaxed text-muted-foreground break-words">{info.summary}</p>
                 </CardContent>
               </Card>
             ))}
           </div>
 
-          <div className="lg:col-span-5">
+          <div className="lg:col-span-5 min-w-0">
             <Card className="h-full">
               <CardHeader>
                 <CardTitle className="text-base">Kontak Layanan Lab</CardTitle>
-                <CardDescription className="text-xs">
+                <CardDescription className="text-xs leading-relaxed">
                   Bantuan administrasi, jadwal praktikum, dan verifikasi layanan.
                 </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-3 text-xs">
+              <CardContent className="space-y-4 text-xs leading-relaxed">
                 <div className="flex items-start gap-2.5">
                   <MapPin className="h-4 w-4 text-primary shrink-0 mt-0.5" />
-                  <span>Gedung Fakultas Sains dan Teknologi, UIN Sunan Ampel Surabaya</span>
+                  <span className="break-words min-w-0">
+                    Gedung Fakultas Sains dan Teknologi, UIN Sunan Ampel Surabaya
+                  </span>
                 </div>
                 <div className="flex items-start gap-2.5">
                   <Mail className="h-4 w-4 text-primary shrink-0 mt-0.5" />
-                  <span>sinflab@gmail.com / labsifst@gmail.com</span>
+                  <div className="flex flex-col break-all min-w-0">
+                    <span>sinflab@gmail.com</span>
+                    <span>labsifst@gmail.com</span>
+                  </div>
                 </div>
                 <div className="flex items-start gap-2.5">
                   <Phone className="h-4 w-4 text-primary shrink-0 mt-0.5" />
@@ -371,10 +535,11 @@ export default function HomePage() {
         </section>
       </main>
 
-      <footer className="border-t bg-white dark:bg-zinc-950 py-6 text-center text-xs text-muted-foreground">
-        <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>&copy; 2026 Pintas Lab FST — Portal Perizinan dan Administrasi.</span>
-          <div className="flex items-center gap-4">
+      {/* ================= FOOTER ================= */}
+      <footer className="border-t bg-white dark:bg-zinc-950 py-6">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 flex flex-col items-center gap-3 text-center text-xs text-muted-foreground sm:flex-row sm:justify-between sm:text-left">
+          <span className="break-words">&copy; 2026 Pintas Lab FST — Portal Perizinan dan Administrasi.</span>
+          <div className="flex flex-wrap justify-center gap-x-4 gap-y-2">
             <Link to="/tentang-platform" className="hover:text-primary hover:underline">
               Tentang Platform One Gate
             </Link>
@@ -384,6 +549,18 @@ export default function HomePage() {
           </div>
         </div>
       </footer>
+
+      {/* ================= TOMBOL KEMBALI KE ATAS ================= */}
+      <button
+        type="button"
+        onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+        aria-label="Kembali ke atas"
+        className={`fixed bottom-5 right-5 z-40 inline-flex h-11 w-11 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-all duration-300 hover:scale-105 ${
+          showTop ? "opacity-100 translate-y-0" : "pointer-events-none opacity-0 translate-y-4"
+        }`}
+      >
+        <ArrowUp className="h-5 w-5" />
+      </button>
     </div>
   )
 }
