@@ -25,30 +25,107 @@ export function useSystemHealth() {
   })
 }
 
-export function usePublicCalendar(filters?: { room_id?: string; prodi_id?: string }) {
+/** Satu event okupansi ruang di kalender publik. */
+export interface PublicCalendarEvent {
+  id: string
+  /** `booking` = pemakaian ruang, `blocked` = ruang diblokir (libur/perawatan/ujian). */
+  kind: "booking" | "blocked"
+  title: string
+  room_id: string
+  room_code: string
+  room_name: string
+  org_unit_id: string
+  org_unit_name: string | null
+  org_unit_type: string | null
+  /** Warna unit organiser untuk kode warna per prodi. */
+  color_hex: string | null
+  start: string
+  end: string
+  date: string
+  status: string
+  notes?: string | null
+}
+
+export interface PublicCalendarFilters {
+  room_id?: string
+  prodi_id?: string
+  start?: string
+  end?: string
+  [key: string]: unknown
+}
+
+export function usePublicCalendar(filters?: PublicCalendarFilters) {
   return useQuery({
     queryKey: queryKeys.public.calendar(undefined, filters),
     queryFn: async () => {
-      const resp = await apiClient.get<{ data: { events: unknown[]; filters: Record<string, unknown> } }>(
-        "/public/calendar",
-        { params: filters },
-      )
+      const resp = await apiClient.get<{
+        data: { events: PublicCalendarEvent[]; filters: Record<string, unknown> }
+      }>("/public/calendar", { params: filters })
       return resp.data.data
     },
   })
+}
+
+/** Hasil verifikasi keaslian surat dari token QR. */
+export interface LetterVerification {
+  verified: boolean
+  found: boolean
+  revoked: boolean
+  status: string | null
+  qr_token: string
+  letter_no: string | null
+  doc_code: string | null
+  letter_type_code: string | null
+  subject: string | null
+  issued_at: string | null
+  issued_date: string | null
+  issuing_organisation: string | null
+  revoked_at: string | null
+  revocation_reason: string | null
+  verify_url: string | null
+  message: string
 }
 
 export function useVerifyLetterQr(qrToken: string) {
   return useQuery({
     queryKey: queryKeys.public.verifyLetter(qrToken),
     queryFn: async () => {
-      const resp = await apiClient.get<{ data: Record<string, unknown> }>(
+      const resp = await apiClient.get<{ data: LetterVerification }>(
         `/public/letters/verify/${encodeURIComponent(qrToken)}`,
       )
       return resp.data.data
     },
     enabled: Boolean(qrToken),
   })
+}
+
+/**
+ * Ambil token QR dari hasil pemindaian.
+ *
+ * Hasil pindai bisa berupa token mentah (`GyvgCVPZr3Pg...`) maupun URL penuh
+ * yang memuat token di path atau query string. Semua bentuk itu diterjemahkan
+ * menjadi token yang bisa langsung diverifikasi.
+ */
+export function extractQrToken(raw: string): string {
+  const value = raw.trim()
+  if (!value) return ""
+
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      const url = new URL(value)
+      const fromQuery = url.searchParams.get("token") ?? url.searchParams.get("qr_token")
+      if (fromQuery) return fromQuery.trim()
+      const segments = url.pathname.split("/").filter(Boolean)
+      const last = segments[segments.length - 1] ?? ""
+      if (last.startsWith("token=")) return last.slice("token=".length).trim()
+      return decodeURIComponent(last).trim()
+    } catch {
+      return value
+    }
+  }
+
+  if (value.startsWith("token=")) return value.slice("token=".length).trim()
+  return value
 }
 
 export function useOneClickApproval() {

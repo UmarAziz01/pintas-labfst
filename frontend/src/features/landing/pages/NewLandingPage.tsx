@@ -125,7 +125,7 @@ export default function NewLandingPage() {
               <Button size="lg" variant="outline" className="h-11 px-5 text-sm" render={<Link to="/public/calendar" />}>
                 <Calendar className="h-4 w-4 mr-2" /> Kalender Lab Publik
               </Button>
-              <Button size="lg" variant="ghost" className="h-11 px-4 text-sm" render={<Link to="/public/verify/demo" />}>
+              <Button size="lg" variant="ghost" className="h-11 px-4 text-sm" render={<Link to="/verify" />}>
                 <FileCheck2 className="h-4 w-4 mr-2" /> Verifikasi Dokumen QR
               </Button>
             </div>

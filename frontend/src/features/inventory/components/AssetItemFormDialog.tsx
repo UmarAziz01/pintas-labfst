@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { Package } from "lucide-react"
+import { Package, Sparkles } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -13,11 +13,14 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import {
+  POOL_LABEL,
   TRACKING_MODE_LABEL,
   useCreateAssetItem,
+  useGenerateItemCode,
   useUpdateAssetItem,
   type AssetCategory,
   type AssetItem,
+  type StockPool,
   type TrackingMode,
 } from "@/features/inventory/api/useAssets"
 
@@ -30,6 +33,19 @@ interface AssetItemFormDialogProps {
 }
 
 const TRACKING_MODES = Object.keys(TRACKING_MODE_LABEL) as TrackingMode[]
+const POOLS = Object.keys(POOL_LABEL) as StockPool[]
+
+/** Prefix default kode barang dari nama kategori, mis. "Peralatan Lab" → "PERALATAN-LAB". */
+function defaultPrefix(categoryName: string | undefined): string {
+  if (!categoryName) return "ALT"
+  return (
+    categoryName
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 20) || "ALT"
+  )
+}
 
 export function AssetItemFormDialog({
   open,
@@ -39,8 +55,15 @@ export function AssetItemFormDialog({
 }: AssetItemFormDialogProps) {
   const create = useCreateAssetItem()
   const update = useUpdateAssetItem()
+  const generateCode = useGenerateItemCode()
 
   const [categoryId, setCategoryId] = useState(item?.category_id ?? categories[0]?.id ?? "")
+  const [code, setCode] = useState(item?.code ?? "")
+  const [codePrefix, setCodePrefix] = useState(
+    defaultPrefix(
+      categories.find((c) => c.id === (item?.category_id ?? categories[0]?.id))?.name,
+    ),
+  )
   const [name, setName] = useState(item?.name ?? "")
   const [brand, setBrand] = useState(item?.brand ?? "")
   const [model, setModel] = useState(item?.model ?? "")
@@ -48,6 +71,7 @@ export function AssetItemFormDialog({
   const [trackingMode, setTrackingMode] = useState<TrackingMode>(
     item?.tracking_mode ?? "individual",
   )
+  const [pool, setPool] = useState<StockPool>(item?.pool ?? "penelitian")
   const [unitName, setUnitName] = useState(item?.unit_name ?? "")
   const [minStock, setMinStock] = useState(
     item?.min_stock_threshold != null ? String(item.min_stock_threshold) : "",
@@ -73,6 +97,16 @@ export function AssetItemFormDialog({
 
   const needsUnitName = trackingMode === "quantity" || trackingMode === "consumable"
 
+  const handleCategoryChange = (value: string) => {
+    setCategoryId(value)
+    setCodePrefix(defaultPrefix(categories.find((c) => c.id === value)?.name))
+  }
+
+  const handleGenerateCode = async () => {
+    const result = await generateCode.mutateAsync(codePrefix)
+    setCode(result.code)
+  }
+
   const handleSubmit = async () => {
     if (!categoryId || !name.trim()) return
     if (loanRulesError) return
@@ -86,10 +120,12 @@ export function AssetItemFormDialog({
     const payload = {
       category_id: categoryId,
       name: name.trim(),
+      code: code.trim() ? code.trim().toUpperCase() : null,
       brand: brand.trim() || null,
       model: model.trim() || null,
       description: description.trim() || null,
       tracking_mode: trackingMode,
+      pool,
       unit_name: needsUnitName ? unitName.trim() : null,
       min_stock_threshold: minStock.trim() ? Number(minStock) : null,
       is_loanable: isLoanable,
@@ -128,7 +164,7 @@ export function AssetItemFormDialog({
               <select
                 id="asset-item-category"
                 value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
+                onChange={(e) => handleCategoryChange(e.target.value)}
                 className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm"
               >
                 <option value="">— pilih kategori —</option>
@@ -140,6 +176,67 @@ export function AssetItemFormDialog({
               </select>
             </div>
             <div className="space-y-1.5">
+              <Label htmlFor="asset-item-pool">Alokasi Stok</Label>
+              <select
+                id="asset-item-pool"
+                value={pool}
+                onChange={(e) => setPool(e.target.value as StockPool)}
+                className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm"
+              >
+                {POOLS.map((p) => (
+                  <option key={p} value={p}>
+                    {POOL_LABEL[p]}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-muted-foreground">
+                Pisahkan stok untuk kebutuhan praktikum dan penelitian.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="asset-item-code">Kode Barang</Label>
+              <Input
+                id="asset-item-code"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="ALT-MIC-001"
+                maxLength={60}
+              />
+              <p className="text-xs text-muted-foreground">
+                Kode unik per tenant, otomatis diubah menjadi huruf besar.
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="asset-item-code-prefix">Prefix Kode</Label>
+              <div className="flex gap-2">
+                <Input
+                  id="asset-item-code-prefix"
+                  value={codePrefix}
+                  onChange={(e) => setCodePrefix(e.target.value)}
+                  maxLength={40}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleGenerateCode}
+                  disabled={generateCode.isPending || !codePrefix.trim()}
+                  title="Generate kode otomatis"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  Generate
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Kode berikutnya dibuat server, mis. {codePrefix || "ALT"}-001.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
               <Label htmlFor="asset-item-tracking">Mode Pelacakan</Label>
               <select
                 id="asset-item-tracking"
@@ -154,7 +251,6 @@ export function AssetItemFormDialog({
                 ))}
               </select>
             </div>
-          </div>
 
           <div className="space-y-1.5">
             <Label htmlFor="asset-item-name">Nama Item</Label>

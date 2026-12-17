@@ -9,6 +9,7 @@ from app.api.deps import CurrentUser, TenantContext
 from app.common.exceptions import BadRequestError, ConflictError, PermissionDenied, TenantNotFound
 from app.core.security import encrypt_secret, hash_password
 from app.modules.iam.models import Permission, Role, RolePermission, UserRole
+from app.modules.iam.role_templates import ROLE_TEMPLATES, resolve_grants
 from app.modules.org_units.models import OrgUnit
 from app.modules.storage.seed import ensure_tenant_storage
 from app.modules.tenants.models import Tenant, TenantIdentityProvider, TenantSubscription
@@ -60,98 +61,6 @@ PLAN_DEFAULTS: dict[str, dict[str, Any]] = {
     },
 }
 
-DEFAULT_ROLE_TEMPLATES: list[dict[str, Any]] = [
-    {
-        "code": "TENANT_ADMIN",
-        "name": "Administrator Institusi",
-        "description": "Akses penuh mengelola organisasi, departemen/lab, anggota, dan konfigurasi tenant.",
-        "allowed_scope_types": None,
-        "is_system": True,
-        "is_locked": True,
-        "grant_all_tenant_permissions": True,
-    },
-    {
-        "code": "KALAB",
-        "name": "Kepala Laboratorium",
-        "description": "Mengelola operasional lab, persetujuan surat/peminjaman, dan kepengurusan aslab.",
-        "allowed_scope_types": ["laboratory", "department"],
-        "is_system": True,
-        "is_locked": False,
-        "permission_prefixes": ["letter:", "booking:", "room:", "asset:", "practicum:", "approval:", "member:read"],
-        "permission_codes": [
-            "member:self",
-            "storage:browse",
-            "storage:upload",
-            "storage:download",
-            "storage:manage",
-            "storage:share",
-            "storage:publish",
-        ],
-    },
-    {
-        "code": "ASLAB",
-        "name": "Asisten Laboratorium",
-        "description": "Membantu serah terima alat, revisi praktikum, dan verifikasi tahap awal.",
-        "allowed_scope_types": ["laboratory", "department"],
-        "is_system": True,
-        "is_locked": False,
-        "permission_codes": [
-            "member:self",
-            "room:read_public",
-            "booking:read",
-            "booking:checkin",
-            "booking:handover_return",
-            "booking:revise_resources",
-            "asset:stock_adjust",
-            "practicum:manage",
-            "storage:browse",
-            "storage:upload",
-            "storage:download",
-        ],
-    },
-    {
-        "code": "DOSEN",
-        "name": "Dosen / Penanggung Jawab",
-        "description": "Menyetujui pengajuan praktikum/penelitian dan mengajukan peminjaman.",
-        "allowed_scope_types": ["faculty", "study_program", "laboratory"],
-        "is_system": True,
-        "is_locked": False,
-        "permission_codes": [
-            "member:self",
-            "room:read_public",
-            "letter:create",
-            "letter:read",
-            "booking:create",
-            "booking:read",
-            "approval_task:act",
-            "storage:browse",
-            "storage:upload",
-            "storage:download",
-        ],
-    },
-    {
-        "code": "MAHASISWA",
-        "name": "Mahasiswa",
-        "description": "Mengajukan surat laboratorium, peminjaman ruang/alat, dan luaran penelitian.",
-        "allowed_scope_types": ["faculty", "study_program", "laboratory"],
-        "is_system": True,
-        "is_locked": False,
-        "permission_codes": [
-            "member:self",
-            "room:read_public",
-            "letter:create",
-            "letter:read",
-            "booking:create",
-            "booking:read",
-            "role_request:create",
-            "storage:browse",
-            "storage:upload",
-            "storage:download",
-        ],
-    },
-]
-
-
 class TenantService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
@@ -188,9 +97,10 @@ class TenantService:
             .scalars()
             .all()
         )
+        perm_by_code = {p.code: p for p in perms}
 
         created_roles: dict[str, Role] = {}
-        for tpl in DEFAULT_ROLE_TEMPLATES:
+        for tpl in ROLE_TEMPLATES:
             role = Role(
                 tenant_id=tenant_id,
                 code=tpl["code"],
@@ -200,29 +110,16 @@ class TenantService:
                 is_system=tpl["is_system"],
                 is_locked=tpl["is_locked"],
                 is_active=True,
+                idp_role_name=tpl["idp_role_name"],
             )
             self.db.add(role)
             await self.db.flush()
             created_roles[role.code] = role
 
-            matched_perms: list[Permission] = []
-            if tpl.get("grant_all_tenant_permissions"):
-                matched_perms = perms
-            else:
-                prefixes = tuple(tpl.get("permission_prefixes", []))
-                exact_codes = set(tpl.get("permission_codes", []))
-                matched_perms = [
-                    p
-                    for p in perms
-                    if (prefixes and p.code.startswith(prefixes)) or (p.code in exact_codes)
-                ]
-
-            for perm in matched_perms:
-                conditions = (
-                    {"own_only": True}
-                    if role.code in {"MAHASISWA", "DOSEN"} and perm.code.endswith((":read", ":create"))
-                    else None
-                )
+            for perm_code, conditions in resolve_grants(tpl, perms):
+                perm = perm_by_code.get(perm_code)
+                if perm is None:
+                    continue
                 self.db.add(
                     RolePermission(
                         tenant_id=tenant_id,

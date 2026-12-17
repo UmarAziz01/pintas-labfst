@@ -81,6 +81,28 @@ async def resolve_optional_tenant(request: Request) -> TenantContext:
     return TenantContext(tenant_id=parsed_tid, tenant_slug=slug)
 
 
+async def resolve_public_tenant(
+    tenant: Annotated[TenantContext, Depends(resolve_optional_tenant)],
+) -> TenantContext:
+    """Tenant untuk endpoint publik, dengan fallback ke tenant portal.
+
+    Pengunjung anonim tidak selalu membawa header tenant — misalnya membuka
+    portal dari root domain tanpa subdomain, atau memakai slug lama yang
+    tenant-nya sudah dihapus. Tanpa fallback, halaman publik (lacak tiket,
+    form pengajuan) gagal dengan TENANT_NOT_FOUND padahal portal-nya jelas
+    milik satu tenant.
+    """
+    if tenant.tenant_id is not None:
+        return tenant
+    fallback = settings.PUBLIC_PORTAL_TENANT_SLUG.strip()
+    if not fallback:
+        return tenant
+    tenant_id = await _lookup_tenant_id_by_slug(fallback)
+    if tenant_id is None:
+        return tenant
+    return TenantContext(tenant_id=tenant_id, tenant_slug=fallback)
+
+
 async def resolve_tenant(
     tenant: Annotated[TenantContext, Depends(resolve_optional_tenant)],
 ) -> TenantContext:
@@ -166,6 +188,26 @@ def _is_own_record(request: Request, current_user: CurrentUser, path_param: str)
         return uuid.UUID(str(raw)) == uuid.UUID(current_user.user_id)
     except (ValueError, AttributeError, TypeError):
         return False
+
+
+async def user_has_permission(
+    db: AsyncSession,
+    current_user: CurrentUser,
+    tenant_id: str,
+    permission_code: str,
+) -> bool:
+    """Cek apakah user punya sebuah permission tanpa melempar error.
+
+    Dipakai untuk penyaringan data: staf lab yang boleh oversee semua tiket,
+    sedangkan pemohon biasa hanya melihat tiketnya sendiri.
+    """
+    grants = await _resolve_grants(db, current_user, tenant_id)
+    ctx = PolicyContext(
+        user_id=current_user.user_id,
+        tenant_id=tenant_id,
+        is_platform_admin=current_user.is_platform_admin,
+    )
+    return PolicyEngine.evaluate(permission_code, grants, ctx)
 
 
 def require_permission(

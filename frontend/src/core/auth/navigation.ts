@@ -23,6 +23,7 @@ import {
   Building2,
   CalendarClock,
   CheckSquare,
+  ClipboardList,
   CreditCard,
   DoorOpen,
   FilePlus2,
@@ -31,6 +32,7 @@ import {
   GitBranch,
   Globe,
   HardDrive,
+  Hash,
   IdCard,
   Images,
   KeyRound,
@@ -59,7 +61,16 @@ export interface NavItem {
   permissionAll?: string[]
   /** Deskripsi singkat, dipakai sebagai tooltip saat sidebar mini. */
   hint?: string
+  /**
+   * Kunci badge penghitung di samping label. Diisi lewat
+   * {@link NAV_BADGE_COUNTERS} supaya angka pada sidebar selalu mengikuti
+   * data terbaru (mis. jumlah pengajuan layanan per kategori).
+   */
+  badgeKey?: string
 }
+
+/** Sumber angka badge sidebar — diisi dari data API, bukan dari statis. */
+export type NavBadgeCounters = Record<string, number | undefined>
 
 export interface NavGroup {
   /** Kunci stabil — dipakai untuk menyimpan state expand/collapse. */
@@ -138,6 +149,13 @@ export const NAV_GROUPS: NavGroup[] = [
         hint: "Kop surat, pola nomor, dan template surat",
       },
       {
+        label: "Penomoran Surat",
+        path: "/letters/numbering",
+        icon: Hash,
+        permission: ["number_format:manage"],
+        hint: "Atur nomor mulai dan reset penomoran per jenis layanan",
+      },
+      {
         label: "Persetujuan Saya",
         path: "/approvals",
         icon: CheckSquare,
@@ -179,6 +197,37 @@ export const NAV_GROUPS: NavGroup[] = [
         path: "/inventory",
         icon: Boxes,
         permission: ["asset:read", "asset:manage", "asset:stock_adjust", "asset:opname_maintenance"],
+      },
+    ],
+  },
+  {
+    id: "pengajuan-layanan",
+    label: "Pengajuan Layanan",
+    icon: ClipboardList,
+    items: [
+      {
+        label: "Semua Pengajuan",
+        path: "/services",
+        icon: ClipboardList,
+        permission: ["request:list"],
+        badgeKey: "requests.all",
+        hint: "Tracing terpusat seluruh pengajuan layanan internal & eksternal",
+      },
+      {
+        label: "Layanan Internal",
+        path: "/services?category=internal",
+        icon: Building2,
+        permission: ["request:list"],
+        badgeKey: "requests.internal",
+        hint: "Praktikum, penelitian, ruang, alat lapangan, dan lembur",
+      },
+      {
+        label: "Layanan Eksternal",
+        path: "/services?category=external",
+        icon: Globe,
+        permission: ["request:list"],
+        badgeKey: "requests.external",
+        hint: "Praktikum, penelitian, pengujian, dan peminjaman alat eksternal",
       },
     ],
   },

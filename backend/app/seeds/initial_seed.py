@@ -15,6 +15,7 @@ from app.modules.users.service import MemberService
 from app.seeds.permissions_seed import seed_permissions
 from app.seeds.tenant_defaults_seed import (
     seed_tenant_default_roles,
+    sync_default_role_grants,
     sync_default_role_scopes,
 )
 
@@ -337,6 +338,16 @@ async def run_seed() -> None:
     async with async_session_maker() as session:
         synced = await sync_default_role_scopes(session)
     print(f"Synced allowed_scope_types for {synced} system role(s).")
+
+    # Grant permission role sistem ikut diselaraskan untuk seluruh tenant —
+    # permission yang ditambahkan setelah seed (mis. `request:*`) tidak akan
+    # masuk ke tenant lama tanpa langkah ini.
+    async with async_session_maker() as session:
+        perm_map = await seed_permissions(session)
+        await session.commit()
+        granted = await sync_default_role_grants(session, perm_map)
+    print(f"Synced {granted} role permission grant(s) across all tenants.")
+
     print("Initial seed completed successfully.")
 
 if __name__ == "__main__":

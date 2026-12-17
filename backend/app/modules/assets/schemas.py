@@ -11,7 +11,11 @@ TrackingMode = Literal["individual", "quantity", "consumable"]
 LifecycleStatus = Literal[
     "available", "reserved", "borrowed", "in_repair", "disposed", "lost"
 ]
-ConditionStatus = Literal["good", "light_damage", "heavy_damage"]
+ConditionStatus = Literal["good", "light_damage", "heavy_damage", "lost"]
+StockPool = Literal["praktikum", "penelitian"]
+StockStatus = Literal[
+    "available", "partially_borrowed", "low_stock", "out_of_stock", "has_damaged"
+]
 ChangeType = Literal[
     "stock_in",
     "stock_out",
@@ -97,11 +101,13 @@ class ItemCreateRequest(BaseModel):
     """Create a catalogue entry."""
 
     category_id: uuid.UUID
+    code: str | None = Field(default=None, max_length=60)
     name: str = Field(min_length=1, max_length=150)
     brand: str | None = Field(default=None, max_length=100)
     model: str | None = Field(default=None, max_length=100)
     description: str | None = None
     tracking_mode: TrackingMode = "individual"
+    pool: StockPool = "penelitian"
     unit_name: str | None = Field(default=None, max_length=30)
     min_stock_threshold: Decimal | None = Field(default=None, ge=0)
     is_loanable: bool = False
@@ -113,11 +119,13 @@ class ItemUpdateRequest(BaseModel):
     """Update a catalogue entry."""
 
     category_id: uuid.UUID | None = None
+    code: str | None = Field(default=None, max_length=60)
     name: str | None = Field(default=None, min_length=1, max_length=150)
     brand: str | None = Field(default=None, max_length=100)
     model: str | None = Field(default=None, max_length=100)
     description: str | None = None
     tracking_mode: TrackingMode | None = None
+    pool: StockPool | None = None
     unit_name: str | None = Field(default=None, max_length=30)
     min_stock_threshold: Decimal | None = Field(default=None, ge=0)
     is_loanable: bool | None = None
@@ -132,11 +140,13 @@ class ItemOut(BaseModel):
     tenant_id: str
     category_id: str
     category_name: str | None = None
+    code: str | None = None
     name: str
     brand: str | None = None
     model: str | None = None
     description: str | None = None
     tracking_mode: TrackingMode
+    pool: StockPool = "penelitian"
     unit_name: str | None = None
     min_stock_threshold: float | None = None
     is_loanable: bool = False
@@ -144,6 +154,10 @@ class ItemOut(BaseModel):
     is_active: bool = True
     unit_count: int = 0
     stock_quantity: float = 0.0
+    available_qty: float = 0.0
+    borrowed_qty: float = 0.0
+    damaged_qty: float = 0.0
+    stock_status: StockStatus = "available"
     created_at: str | None = None
     updated_at: str | None = None
 
@@ -252,7 +266,7 @@ class StockLogOut(BaseModel):
 
     id: str
     stock_id: str
-    actor_id: str
+    actor_id: str | None
     change_type: ChangeType
     quantity: float
     quantity_after: float

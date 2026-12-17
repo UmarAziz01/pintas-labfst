@@ -43,11 +43,13 @@ import {
   PERSONAL_ITEMS,
   buildNavGroups,
   filterItemsByPermission,
+  type NavBadgeCounters,
   type NavGroup,
   type NavItem,
 } from "@/core/auth/navigation"
 import { useEffectivePermissions } from "@/core/auth/useEffectivePermissions"
 import { useWorkspaces, type WorkspaceTenant } from "@/core/auth/useWorkspaces"
+import { useNavBadgeCounters } from "@/features/service-requests/api/useNavBadgeCounters"
 import { useJoinTenant, useLogout } from "@/features/auth/api/useAuthMutations"
 import { normalizeApiError } from "@/core/api/errorHandler"
 import { Input } from "@/components/ui/input"
@@ -128,6 +130,8 @@ export default function Sidebar() {
   const effectivePermissions = useEffectivePermissions()
   /** Sumber kebenaran apakah daftar permission sudah termuat. */
   const permissionsLoaded = effectivePermissions !== undefined
+  /** Angka badge sidebar (jumlah pengajuan layanan per kategori). */
+  const badgeCounters = useNavBadgeCounters()
 
   const handleLogout = async () => {
     setShowLogoutDialog(false)
@@ -153,9 +157,12 @@ export default function Sidebar() {
   )
 
   // Pencarian menu (saat ini tanpa input di sidebar; dipakai command palette).
-  const matchesQuery = (item: NavItem) =>
-    !searchQuery.trim() ||
-    item.label.toLowerCase().includes(searchQuery.trim().toLowerCase())
+  const matchesQuery = useCallback(
+    (item: NavItem) =>
+      !searchQuery.trim() ||
+      item.label.toLowerCase().includes(searchQuery.trim().toLowerCase()),
+    [searchQuery],
+  )
 
   const filteredPersonal = visiblePersonalItems.filter(matchesQuery)
   const filteredGroups = useMemo(
@@ -163,31 +170,47 @@ export default function Sidebar() {
       visibleGroups
         .map((g) => ({ ...g, items: g.items.filter(matchesQuery) }))
         .filter((g) => g.items.length > 0),
-    [visibleGroups],
+    [visibleGroups, matchesQuery],
   )
 
   /**
    * Hanya satu menu yang boleh aktif. Path yang cocok dipilih yang paling
    * panjang, jadi sub-menu yang lebih spesifik tidak ikut aktif bersamaan
    * dengan induknya.
+   *
+   * Item boleh membawa query string (mis. `/services?category=internal`).
+   * Item dengan query hanya aktif bila seluruh parameternya cocok dengan
+   * URL saat ini; item tanpa query tetap aktif sebagai induknya.
    */
   const activePath = useMemo(() => {
     const paths = [
       ...filteredPersonal.map((item) => item.path),
       ...filteredGroups.flatMap((group) => group.items.map((item) => item.path)),
     ]
+    const currentParams = new URLSearchParams(location.search)
     let best: string | null = null
     for (const path of paths) {
-      const matched =
-        path === "/beranda"
-          ? location.pathname === "/" || location.pathname === path
-          : location.pathname === path || location.pathname.startsWith(path + "/")
-      if (matched && (best === null || path.length > best.length)) {
+      const [base, query = ""] = path.split("?")
+      const baseMatched =
+        base === "/beranda"
+          ? location.pathname === "/" || location.pathname === base
+          : location.pathname === base || location.pathname.startsWith(base + "/")
+      if (!baseMatched) continue
+
+      if (query) {
+        const wanted = new URLSearchParams(query)
+        const paramsMatched = [...wanted.entries()].every(
+          ([key, value]) => currentParams.get(key) === value,
+        )
+        if (!paramsMatched) continue
+      }
+
+      if (best === null || path.length > best.length) {
         best = path
       }
     }
     return best
-  }, [filteredPersonal, filteredGroups, location.pathname])
+  }, [filteredPersonal, filteredGroups, location.pathname, location.search])
 
   const isActive = useCallback((path: string) => path === activePath, [activePath])
 
@@ -555,6 +578,7 @@ const updateCollapsed = useCallback(
               isCollapsed={isCollapsed}
               open={openGroups.includes(group.id) || activeGroupIds.has(group.id)}
               onOpenChange={(open) => toggleGroup(group.id, open)}
+              badges={badgeCounters}
             />
           ))}
 
@@ -771,9 +795,11 @@ const updateCollapsed = useCallback(
 function CollapsedGroupMenu({
   group,
   isActive,
+  badges,
 }: {
   group: NavGroup
   isActive: (path: string) => boolean
+  badges: NavBadgeCounters
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null)
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -853,6 +879,11 @@ function CollapsedGroupMenu({
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" />
                     <span className="truncate">{item.label}</span>
+                    {item.badgeKey && typeof badges[item.badgeKey] === "number" && (
+                      <span className="ml-auto shrink-0 rounded-md bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                        {badges[item.badgeKey]}
+                      </span>
+                    )}
                   </Link>
                 )
               })}
@@ -875,17 +906,19 @@ function NavGroupSection({
   isCollapsed,
   open,
   onOpenChange,
+  badges,
 }: {
   group: NavGroup
   isActive: (path: string) => boolean
   isCollapsed: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
+  badges: NavBadgeCounters
 }) {
   const GroupIcon = group.icon
 
   if (isCollapsed) {
-    return <CollapsedGroupMenu group={group} isActive={isActive} />
+    return <CollapsedGroupMenu group={group} isActive={isActive} badges={badges} />
   }
 
   return (
@@ -910,6 +943,7 @@ function NavGroupSection({
               isActive={isActive}
               isCollapsed={false}
               nested
+              badgeCount={entry.badgeKey ? badges[entry.badgeKey] : undefined}
             />
           ))}
         </div>
@@ -923,11 +957,20 @@ function SidebarLink({
   isActive,
   isCollapsed,
   nested = false,
+  badgeCount,
 }: {
-  entry: { label: string; path: string; icon: ComponentType<{ className?: string }>; hint?: string }
+  entry: {
+    label: string
+    path: string
+    icon: ComponentType<{ className?: string }>
+    hint?: string
+    badgeKey?: string
+  }
   isActive: (path: string) => boolean
   isCollapsed: boolean
   nested?: boolean
+  /** Angka badge untuk item ini (undefined = sembunyikan). */
+  badgeCount?: number
 }) {
   const Icon = entry.icon
   const active = isActive(entry.path)
@@ -943,6 +986,17 @@ function SidebarLink({
     >
       <Icon className="h-4 w-4 shrink-0" />
       {!isCollapsed && <span className="truncate">{entry.label}</span>}
+      {!isCollapsed && typeof badgeCount === "number" && (
+        <span
+          className={`ml-auto shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+            active
+              ? "bg-primary/20 text-primary"
+              : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
+          }`}
+        >
+          {badgeCount}
+        </span>
+      )}
     </Link>
   )
 }

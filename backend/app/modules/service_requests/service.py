@@ -1,0 +1,1745 @@
+"""Business logic for laboratory service requests (tiket pengajuan layanan).
+
+Satu tiket = satu pengajuan layanan. Saat tiket dibuat, nomor surat terbit
+melalui :class:`~app.modules.lettering.service.LetteringService` sehingga
+nomor tiket (``REQ-2026-081``) dan nomor surat (``081/Lab-FST/P/2026``)
+berasal dari satu angka urut yang sama.
+
+Semua transisi status menulis baris timeline di dalam transaksi yang sama —
+timeline adalah sumber tracing tunggal untuk admin maupun pemohon.
+"""
+
+import logging
+import secrets
+import uuid
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import CurrentUser
+from app.common.exceptions import BadRequestError, ConflictError, NotFoundError, ScheduleConflict
+from app.modules.assets.models import (
+    LIFECYCLE_RESERVED,
+    TRACKING_CONSUMABLE,
+    TRACKING_QUANTITY,
+)
+from app.modules.assets.service import AssetService
+from app.modules.lettering.service import LetteringService
+from app.modules.notifications.mailer import public_base_url
+from app.modules.notifications.service import NotificationService
+from app.modules.service_requests.models import (
+    APPROVAL_APPROVED,
+    APPROVAL_CANCELLED,
+    APPROVAL_PENDING,
+    APPROVAL_REJECTED,
+    ITEM_RELEASED,
+    ITEM_REQUESTED,
+    ITEM_RETURNED,
+    LIABILITY_COMPLETE,
+    LIABILITY_NONE,
+    LIABILITY_PENDING,
+    PICKUP_NOT_REQUIRED,
+    PICKUP_NOT_TAKEN,
+    PICKUP_TAKEN,
+    RETURN_COMPLETE,
+    RETURN_INCOMPLETE,
+    RETURN_NOT_RETURNED,
+    STATUS_APPROVED,
+    STATUS_CANCELLED,
+    STATUS_CLOSED,
+    STATUS_PENDING_APPROVAL,
+    STATUS_PICKED_UP,
+    STATUS_REJECTED,
+    STATUS_RETURNED,
+    STATUS_SUBMITTED,
+    TIMELINE_INTERNAL,
+    TIMELINE_PUBLIC,
+    ServiceRequest,
+    ServiceRequestAssignee,
+    ServiceRequestItem,
+    ServiceRequestMember,
+    ServiceRequestTimeline,
+    ServiceType,
+    serialize_assignee,
+    serialize_member,
+    serialize_request,
+    serialize_request_item,
+    serialize_service_type,
+    serialize_timeline,
+)
+from app.modules.service_requests.repository import ServiceRequestRepository
+
+logger = logging.getLogger(__name__)
+
+#: Katalog jenis layanan bawaan (isi dropdown form pengajuan).
+#: Kode di sini juga menjadi segmen penomoran surat, jadi harus sama dengan
+#: daftar segmen pada halaman "Penomoran Surat".
+DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
+    {
+        "category": "internal",
+        "code": "P",
+        "sub_type": None,
+        "label": "Praktikum",
+        "pool": "praktikum",
+        "needs_approval": True,
+        "requires_tools": True,
+        "requires_room": True,
+        "requires_members": False,
+    },
+    {
+        "category": "internal",
+        "code": "PM",
+        "sub_type": None,
+        "label": "Penelitian Mahasiswa",
+        "pool": "penelitian",
+        "needs_approval": True,
+        "requires_tools": True,
+        "requires_room": True,
+        "requires_members": False,
+    },
+    {
+        "category": "internal",
+        "code": "PD",
+        "sub_type": None,
+        "label": "Penelitian Dosen",
+        "pool": "penelitian",
+        "needs_approval": True,
+        "requires_tools": True,
+        "requires_room": True,
+        "requires_members": False,
+    },
+    {
+        "category": "internal",
+        "code": "K",
+        "sub_type": None,
+        "label": "Peminjaman Ruang & Fasilitas Non-Praktikum",
+        "pool": "penelitian",
+        "needs_approval": False,
+        "requires_tools": False,
+        "requires_room": True,
+        "requires_members": False,
+    },
+    {
+        "category": "internal",
+        "code": "PAL",
+        "sub_type": None,
+        "label": "Peminjaman Alat ke Lapangan",
+        "pool": "penelitian",
+        "needs_approval": True,
+        "requires_tools": True,
+        "requires_room": True,
+        "requires_members": False,
+    },
+    {
+        "category": "internal",
+        "code": "L",
+        "sub_type": "Individu",
+        "label": "Izin Lembur - Individu",
+        "pool": None,
+        "needs_approval": True,
+        "requires_tools": False,
+        "requires_room": True,
+        "requires_members": False,
+    },
+    {
+        "category": "internal",
+        "code": "L",
+        "sub_type": "Kolektif",
+        "label": "Izin Lembur - Kolektif",
+        "pool": None,
+        "needs_approval": True,
+        "requires_tools": False,
+        "requires_room": True,
+        "requires_members": True,
+    },
+    {
+        "category": "external",
+        "code": "P-EKS",
+        "sub_type": None,
+        "label": "Praktikum Eksternal",
+        "pool": "praktikum",
+        "needs_approval": True,
+        "requires_tools": True,
+        "requires_room": True,
+        "requires_members": False,
+    },
+    {
+        "category": "external",
+        "code": "PM-EKS",
+        "sub_type": None,
+        "label": "Penelitian Eksternal",
+        "pool": "penelitian",
+        "needs_approval": True,
+        "requires_tools": True,
+        "requires_room": True,
+        "requires_members": False,
+    },
+    {
+        "category": "external",
+        "code": "UJI",
+        "sub_type": None,
+        "label": "Pengujian",
+        "pool": "penelitian",
+        "needs_approval": True,
+        "requires_tools": True,
+        "requires_room": True,
+        "requires_members": False,
+    },
+    {
+        "category": "external",
+        "code": "PAL-EKS",
+        "sub_type": None,
+        "label": "Peminjaman Alat Eksternal",
+        "pool": "penelitian",
+        "needs_approval": True,
+        "requires_tools": True,
+        "requires_room": True,
+        "requires_members": False,
+    },
+]
+
+#: Segmen penomoran khusus nomor tiket pengajuan (bukan nomor surat).
+#: Nomor tiket kini memakai angka urut yang sama dengan nomor surat
+#: (segmen = kode jenis layanan), sehingga "REQ-2026-081" berpasangan dengan
+#: "081/Lab-FST/P/2026".
+TICKET_SEGMENT = "REQ"
+
+#: Kode jenis layanan yang merupakan praktikum (internal maupun eksternal).
+PRACTICUM_SERVICE_CODES = frozenset({"P", "P-EKS"})
+
+#: Masa berlaku token persetujuan satu-klik (jam).
+APPROVAL_TOKEN_TTL_HOURS = 72
+
+#: Label status pengajuan untuk ditampilkan pada respons.
+APPROVAL_LABEL = {
+    APPROVAL_PENDING: "Menunggu Persetujuan",
+    APPROVAL_APPROVED: "Disetujui",
+    APPROVAL_REJECTED: "Ditolak",
+    APPROVAL_CANCELLED: "Dibatalkan",
+}
+
+PICKUP_LABEL = {
+    PICKUP_NOT_TAKEN: "Belum Diambil",
+    PICKUP_TAKEN: "Sudah Diambil",
+    PICKUP_NOT_REQUIRED: "Tanpa Alat",
+}
+
+RETURN_LABEL = {
+    RETURN_NOT_RETURNED: "Belum Dikembalikan",
+    RETURN_COMPLETE: "Dikembalikan Lengkap",
+    RETURN_INCOMPLETE: "Dikembalikan Belum Lengkap",
+}
+
+LIABILITY_LABEL = {
+    LIABILITY_NONE: "Belum ada tanggungan",
+    LIABILITY_PENDING: "Tidak Komplit",
+    LIABILITY_COMPLETE: "Komplit",
+}
+
+#: Label event timeline (dipakai admin & pemohon).
+TIMELINE_TITLE = {
+    "submitted": "Pengajuan diterima",
+    "pending_approval": "Menunggu verifikasi",
+    "approved": "Disetujui",
+    "rejected": "Ditolak",
+    "picked_up": "Alat diserahkan",
+    "returned": "Alat dikembalikan",
+    "returned_incomplete": "Pengembalian belum lengkap",
+    "liability_settled": "Tanggungan diselesaikan",
+    "practicum_completed": "Praktikum selesai",
+    "cancelled": "Tiket dibatalkan",
+    "note": "Catatan",
+}
+
+
+class ServiceRequestService:
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+        self.repo = ServiceRequestRepository(db)
+        self.lettering = LetteringService(db)
+        self.notifications = NotificationService(db)
+        self.assets = AssetService(db)
+
+    # ------------------------------------------------------- service types
+
+    async def list_service_types(
+        self, tenant_id: uuid.UUID, *, category: str | None = None
+    ) -> list[dict[str, Any]]:
+        await self.ensure_default_service_types(tenant_id)
+        rows = await self.repo.list_service_types(tenant_id, category=category)
+        return [serialize_service_type(row) for row in rows]
+
+    async def ensure_default_service_types(self, tenant_id: uuid.UUID) -> None:
+        """Isi katalog jenis layanan bila tenant belum punya satu pun."""
+        existing = await self.repo.list_service_types(tenant_id, is_active=None)
+        if existing:
+            return
+        from app.modules.service_requests.models import ServiceType
+
+        for definition in DEFAULT_SERVICE_TYPES:
+            self.db.add(ServiceType(tenant_id=tenant_id, **definition))
+        await self.db.flush()
+
+    async def get_service_type(
+        self, tenant_id: uuid.UUID, service_type_id: uuid.UUID
+    ) -> dict[str, Any]:
+        row = await self.repo.get_service_type(tenant_id, service_type_id)
+        if row is None:
+            raise NotFoundError("Jenis layanan tidak ditemukan.")
+        return serialize_service_type(row)
+
+    async def create_service_type(
+        self, tenant_id: uuid.UUID, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        code = payload["code"].strip().upper()
+        sub_type = payload.get("sub_type") or None
+        existing = await self.repo.get_service_type_by_code(tenant_id, code, sub_type)
+        if existing is not None:
+            raise ConflictError(
+                f"Jenis layanan dengan kode '{code}' sudah ada untuk kategori ini."
+            )
+        from app.modules.service_requests.models import ServiceType
+
+        row = ServiceType(
+            tenant_id=tenant_id,
+            category=payload.get("category") or "internal",
+            code=code,
+            sub_type=sub_type,
+            label=payload["label"].strip(),
+            pool=payload.get("pool") or None,
+            needs_approval=payload.get("needs_approval", True),
+            requires_tools=payload.get("requires_tools", False),
+            requires_room=payload.get("requires_room", True),
+            requires_members=payload.get("requires_members", False),
+            is_active=payload.get("is_active", True),
+        )
+        self.db.add(row)
+        await self.db.flush()
+        return serialize_service_type(row)
+
+    async def update_service_type(
+        self, tenant_id: uuid.UUID, service_type_id: uuid.UUID, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        row = await self.repo.get_service_type(tenant_id, service_type_id)
+        if row is None:
+            raise NotFoundError("Jenis layanan tidak ditemukan.")
+        for field in (
+            "category",
+            "code",
+            "sub_type",
+            "label",
+            "pool",
+            "needs_approval",
+            "requires_tools",
+            "requires_room",
+            "requires_members",
+            "is_active",
+        ):
+            if field in payload and payload[field] is not None:
+                value = payload[field]
+                if field == "code":
+                    value = str(value).strip().upper()
+                setattr(row, field, value)
+        await self.db.flush()
+        return serialize_service_type(row)
+
+    async def delete_service_type(
+        self, tenant_id: uuid.UUID, service_type_id: uuid.UUID
+    ) -> None:
+        row = await self.repo.get_service_type(tenant_id, service_type_id)
+        if row is None:
+            raise NotFoundError("Jenis layanan tidak ditemukan.")
+        row.deleted_at = datetime.now(UTC)
+        await self.db.flush()
+
+    # ------------------------------------------------------------ requests
+
+    async def list_requests(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        category: str | None = None,
+        status: str | None = None,
+        service_code: str | None = None,
+        search: str | None = None,
+        date_from: date | None = None,
+        date_to: date | None = None,
+        requester_user_id: uuid.UUID | None = None,
+        view: str | None = None,
+        tool_status: str | None = None,
+        page: int = 1,
+        per_page: int = 20,
+    ) -> tuple[list[dict[str, Any]], int]:
+        rows, total = await self.repo.list_requests(
+            tenant_id,
+            category=category,
+            status=status,
+            service_code=service_code,
+            search=search,
+            date_from=date_from,
+            date_to=date_to,
+            requester_user_id=requester_user_id,
+            view=view,
+            tool_status=tool_status,
+            limit=per_page,
+            offset=(page - 1) * per_page,
+        )
+        if not rows:
+            return [], total
+
+        request_ids = [request.id for request, _ in rows]
+        items_by_request = await self.repo.list_requests_with_items(tenant_id, request_ids)
+
+        serialized = []
+        for request, room_name in rows:
+            serialized.append(
+                serialize_request(
+                    request,
+                    items=[
+                        serialize_request_item(item)
+                        for item in items_by_request.get(request.id, [])
+                    ],
+                    room_name=room_name,
+                )
+            )
+        return serialized, total
+
+    async def get_request(
+        self, tenant_id: uuid.UUID, request_id: uuid.UUID
+    ) -> dict[str, Any]:
+        row = await self.repo.get_request(tenant_id, request_id)
+        if row is None:
+            raise NotFoundError("Tiket pengajuan tidak ditemukan.")
+        request, room_name = row
+        return await self._serialize_detail(request, room_name)
+
+    async def _serialize_detail(
+        self, request: ServiceRequest, room_name: str | None
+    ) -> dict[str, Any]:
+        tenant_id = request.tenant_id
+        items = await self.repo.list_items(tenant_id, request.id)
+        assignees = await self.repo.list_assignees(tenant_id, request.id)
+        members = await self.repo.list_members(tenant_id, request.id)
+        timeline = await self.repo.list_timeline(tenant_id, request.id)
+        return serialize_request(
+            request,
+            items=[serialize_request_item(item) for item in items],
+            assignees=[serialize_assignee(item) for item in assignees],
+            members=[serialize_member(item) for item in members],
+            timeline=[serialize_timeline(item) for item in timeline],
+            room_name=room_name,
+        )
+
+    async def create_request(
+        self,
+        tenant_id: uuid.UUID,
+        payload: dict[str, Any],
+        *,
+        current_user: CurrentUser | None = None,
+        include_tracking_token: bool = False,
+    ) -> dict[str, Any]:
+        """Buat tiket pengajuan baru dan terbitkan nomor surat."""
+        service_type = await self.repo.get_service_type(
+            tenant_id, payload["service_type_id"]
+        )
+        if service_type is None:
+            raise NotFoundError("Jenis layanan tidak ditemukan.")
+        if not service_type.is_active:
+            raise BadRequestError("Jenis layanan ini sedang tidak aktif.")
+
+        year = datetime.now(UTC).year
+        items_payload = list(payload.get("items") or [])
+        members_payload = list(payload.get("members") or [])
+
+        self._validate_members(service_type, members_payload)
+        self._validate_item_pools(service_type, items_payload)
+
+        # Anti-bentrok: ruang lab tidak boleh dipakai dua tiket pada jam sama.
+        await self._assert_room_available(
+            tenant_id,
+            room_id=payload.get("room_id"),
+            scheduled_date=payload["scheduled_date"],
+            scheduled_start=payload.get("scheduled_start"),
+            scheduled_end=payload.get("scheduled_end"),
+        )
+
+        # Nomor tiket dan nomor surat berasal dari SATU alokasi penomoran:
+        # segmen penomoran adalah kode jenis layanan, sehingga
+        # "REQ-2026-081" berpasangan dengan "081/Lab-FST/P/2026".
+        seq, letter_no = await self.lettering.allocate_next_number(
+            tenant_id, service_type.code, year
+        )
+        ticket_code = f"REQ-{year}-{seq:03d}"
+        # Nomor tiket unik per tenant; bila segmen lain memakai angka urut
+        # yang sama, alokasi diulang sampai nomor unik ditemukan.
+        for _ in range(100):
+            if not await self.repo.ticket_code_exists(tenant_id, ticket_code):
+                break
+            seq, letter_no = await self.lettering.allocate_next_number(
+                tenant_id, service_type.code, year
+            )
+            ticket_code = f"REQ-{year}-{seq:03d}"
+        else:
+            raise ConflictError("Nomor tiket tidak dapat diterbitkan, silakan coba lagi.")
+
+        requires_tools = bool(service_type.requires_tools)
+        pickup_status = (
+            PICKUP_NOT_TAKEN if (requires_tools and items_payload) else PICKUP_NOT_REQUIRED
+        )
+
+        request = ServiceRequest(
+            tenant_id=tenant_id,
+            ticket_code=ticket_code,
+            letter_no=letter_no,
+            letter_year=year,
+            service_type_id=service_type.id,
+            category=service_type.category,
+            service_code=service_type.code,
+            service_label=service_type.label,
+            title=payload["title"].strip(),
+            applicant_name=payload["applicant_name"].strip(),
+            applicant_id=payload["applicant_id"].strip(),
+            applicant_batch=payload.get("applicant_batch") or None,
+            applicant_email=payload.get("applicant_email") or None,
+            applicant_phone=payload.get("applicant_phone") or None,
+            applicant_org=payload.get("applicant_org") or None,
+            requester_user_id=uuid.UUID(current_user.user_id) if current_user else None,
+            org_unit_id=payload.get("org_unit_id"),
+            room_id=payload.get("room_id"),
+            scheduled_date=payload["scheduled_date"],
+            scheduled_start=payload.get("scheduled_start"),
+            scheduled_end=payload.get("scheduled_end"),
+            verifier_name=payload.get("verifier_name") or None,
+            verifier_email=payload.get("verifier_email") or None,
+            nomor_surat_pengantar=payload.get("nomor_surat_pengantar") or None,
+            approval_status=APPROVAL_PENDING,
+            pickup_status=pickup_status,
+            return_status=RETURN_NOT_RETURNED,
+            liability_status=LIABILITY_NONE,
+            is_practicum=service_type.code in PRACTICUM_SERVICE_CODES,
+            status=(
+                STATUS_PENDING_APPROVAL
+                if service_type.needs_approval
+                else STATUS_APPROVED
+            ),
+            tracking_token=secrets.token_urlsafe(32),
+            submitted_at=datetime.now(UTC),
+            created_by=uuid.UUID(current_user.user_id) if current_user else None,
+        )
+        if not service_type.needs_approval:
+            request.approved_at = datetime.now(UTC)
+        self.db.add(request)
+        await self.db.flush()
+
+        for item in items_payload:
+            self.db.add(self._build_item(tenant_id, request.id, item))
+        for assignee in payload.get("assignees") or []:
+            self.db.add(
+                ServiceRequestAssignee(
+                    tenant_id=tenant_id,
+                    request_id=request.id,
+                    user_id=assignee.get("user_id"),
+                    name=assignee["name"].strip(),
+                    student_id=assignee.get("student_id") or None,
+                    subject=assignee.get("subject") or None,
+                )
+            )
+        for member in members_payload:
+            self.db.add(
+                ServiceRequestMember(
+                    tenant_id=tenant_id,
+                    request_id=request.id,
+                    name=member["name"].strip(),
+                    member_id=member.get("member_id") or None,
+                    is_leader=bool(member.get("is_leader")),
+                )
+            )
+
+        self._add_timeline(
+            tenant_id,
+            request.id,
+            event_code="submitted",
+            title=TIMELINE_TITLE["submitted"],
+            description=f"Bukti pengajuan & nomor surat {letter_no} diterbitkan.",
+            to_status=request.status,
+            visibility=TIMELINE_PUBLIC,
+            actor_name="Sistem",
+        )
+        if service_type.needs_approval:
+            self._add_timeline(
+                tenant_id,
+                request.id,
+                event_code="pending_approval",
+                title=TIMELINE_TITLE["pending_approval"],
+                description=(
+                    "Menunggu verifikasi "
+                    + (request.verifier_name or "dosen/kalab")
+                    + "."
+                ),
+                to_status=request.status,
+                visibility=TIMELINE_PUBLIC,
+                actor_name="Sistem",
+            )
+        await self.db.flush()
+        data = await self._serialize_detail(request, None)
+        if include_tracking_token:
+            # Token pelacakan hanya diberikan sekali, saat tiket dibuat —
+            # detail tiket tidak pernah membocorkannya.
+            data["tracking_token"] = request.tracking_token
+        await self._notify_new_request(tenant_id, request, data)
+        return data
+
+    # -------------------------------------------------------- validation
+
+    @staticmethod
+    def _validate_members(
+        service_type: ServiceType, members: list[dict[str, Any]]
+    ) -> None:
+        """Jenis layanan yang mewajibkan anggota tim harus punya anggota."""
+        if service_type.requires_members and not members:
+            raise BadRequestError(
+                "Izin lembur kolektif wajib mencantumkan minimal satu anggota tim."
+            )
+
+    @staticmethod
+    def _validate_item_pools(
+        service_type: ServiceType, items: list[dict[str, Any]]
+    ) -> None:
+        """Alokasi stok item harus sama dengan alokasi jenis layanan."""
+        expected = (service_type.pool or "").strip().lower() or None
+        for item in items:
+            pool = (item.get("pool") or "").strip().lower() or None
+            name = item.get("item_name") or "barang"
+            if expected is None:
+                if pool is not None:
+                    raise BadRequestError(
+                        f"Jenis layanan '{service_type.label}' tidak memakai alokasi stok alat."
+                    )
+                continue
+            if pool is None:
+                item["pool"] = expected
+                continue
+            if pool != expected:
+                raise BadRequestError(
+                    f"Alokasi stok '{pool}' pada item '{name}' tidak sesuai jenis layanan "
+                    f"'{service_type.label}' yang memakai alokasi '{expected}'."
+                )
+
+    async def _assert_room_available(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        room_id: uuid.UUID | None,
+        scheduled_date: date,
+        scheduled_start: time | None = None,
+        scheduled_end: time | None = None,
+        exclude_request_id: uuid.UUID | None = None,
+        conflict_error: type[ConflictError] = ConflictError,
+    ) -> None:
+        """Pastikan ruang lab bebas pada jadwal tersebut (anti-bentrok)."""
+        if room_id is None:
+            return
+        conflicts = await self.repo.find_room_conflicts(
+            tenant_id,
+            room_id=room_id,
+            scheduled_date=scheduled_date,
+            scheduled_start=scheduled_start,
+            scheduled_end=scheduled_end,
+            exclude_request_id=exclude_request_id,
+        )
+        if conflicts:
+            other = conflicts[0]
+            raise conflict_error(
+                f"Ruang lab sudah dipakai pada jadwal tersebut oleh tiket {other.ticket_code}."
+            )
+        blocks = await self.repo.find_room_blocks(
+            tenant_id,
+            room_id=room_id,
+            scheduled_date=scheduled_date,
+            scheduled_start=scheduled_start,
+            scheduled_end=scheduled_end,
+        )
+        if blocks:
+            block = blocks[0]
+            reason = f" ({block.reason})" if block.reason else ""
+            raise conflict_error(f"Ruang lab sedang diblokir{reason} pada jadwal tersebut.")
+
+    async def _notify_status_change(
+        self,
+        tenant_id: uuid.UUID,
+        request: ServiceRequest,
+        room_name: str | None,
+        status_label: str,
+        note: str | None = None,
+    ) -> None:
+        """Kirim email perubahan status ke pemohon (bila emailnya diisi)."""
+        recipient = (request.applicant_email or "").strip()
+        if not recipient:
+            return
+        base_url = await public_base_url(tenant_id)
+        payload = await self._email_payload(request, room_name)
+        payload["status_label"] = status_label
+        payload["note"] = note
+        try:
+            await self.notifications.send_status_update(
+                tenant_id,
+                recipient=recipient,
+                request_data=payload,
+                track_url=f"{base_url}/public/track?kode={request.ticket_code}",
+            )
+        except Exception:  # noqa: BLE001 - notifikasi tidak boleh fatal
+            logger.warning(
+                "Gagal mengirim email status untuk tiket %s", request.ticket_code
+            )
+
+    async def _notify_new_request(
+        self, tenant_id: uuid.UUID, request: ServiceRequest, data: dict[str, Any]
+    ) -> None:
+        """Kirim email yang menyertaini tiket baru.
+
+        Kegagalan email tidak pernah menggagalkan pembuatan tiket — hasilnya
+        hanya tercatat di ``email_logs``.
+        """
+        if request.verifier_email and request.approval_status == APPROVAL_PENDING:
+            try:
+                await self.send_approval_email(tenant_id, request.id)
+            except Exception:  # noqa: BLE001 - notifikasi tidak boleh fatal
+                logger.warning(
+                    "Gagal mengirim email verifikasi untuk tiket %s", request.ticket_code
+                )
+        if request.applicant_email:
+            try:
+                await self.send_ticket_issued_email(tenant_id, request.id)
+            except Exception:  # noqa: BLE001 - notifikasi tidak boleh fatal
+                logger.warning(
+                    "Gagal mengirim email bukti pengajuan untuk tiket %s",
+                    request.ticket_code,
+                )
+
+    # ------------------------------------------- email & approval one-click
+
+    async def _email_payload(
+        self, request: ServiceRequest, room_name: str | None
+    ) -> dict[str, Any]:
+        """Data ringkas yang dipakai template email."""
+        items = await self.repo.list_items(request.tenant_id, request.id)
+        scheduled_time = ""
+        if request.scheduled_start and request.scheduled_end:
+            scheduled_time = (
+                f"{request.scheduled_start.strftime('%H:%M')} - "
+                f"{request.scheduled_end.strftime('%H:%M')}"
+            )
+        elif request.scheduled_start:
+            scheduled_time = request.scheduled_start.strftime("%H:%M")
+        items_summary = ", ".join(
+            f"{item.item_name} x{float(item.quantity):g}" for item in items
+        )
+        return {
+            "ticket_code": request.ticket_code,
+            "letter_no": request.letter_no,
+            "service_label": request.service_label,
+            "applicant_name": request.applicant_name,
+            "applicant_id": request.applicant_id,
+            "applicant_org": request.applicant_org,
+            "title": request.title,
+            "room_name": room_name,
+            "scheduled_date": (
+                request.scheduled_date.isoformat() if request.scheduled_date else None
+            ),
+            "scheduled_time": scheduled_time or None,
+            "items_summary": items_summary or None,
+            "verifier_name": request.verifier_name,
+        }
+
+    async def issue_approval_tokens(
+        self,
+        tenant_id: uuid.UUID,
+        request_id: uuid.UUID,
+        *,
+        ttl_hours: int = APPROVAL_TOKEN_TTL_HOURS,
+    ) -> dict[str, str]:
+        """Terbitkan dua token sekali-pakai (setujui & tolak) untuk satu tiket."""
+        expires_at = datetime.now(UTC) + timedelta(hours=ttl_hours)
+        tokens: dict[str, str] = {}
+        for action in ("approve", "reject"):
+            token = secrets.token_urlsafe(32)
+            await self.repo.add_approval_token(
+                tenant_id,
+                request_id,
+                token=token,
+                action=action,
+                expires_at=expires_at,
+            )
+            tokens[action] = token
+        return tokens
+
+    async def send_approval_email(
+        self,
+        tenant_id: uuid.UUID,
+        request_id: uuid.UUID,
+        *,
+        recipient: str | None = None,
+    ) -> bool:
+        """Kirim (atau kirim ulang) email verifikasi ke dosen/kalab.
+
+        Mengembalikan True bila email benar-benar terkirim.
+        """
+        row = await self.repo.get_request(tenant_id, request_id)
+        if row is None:
+            raise NotFoundError("Tiket pengajuan tidak ditemukan.")
+        request, room_name = row
+        target = (recipient or request.verifier_email or "").strip()
+        if not target:
+            raise BadRequestError("Email verifikator belum tersedia pada tiket ini.")
+
+        tokens = await self.issue_approval_tokens(tenant_id, request.id)
+        base_url = await public_base_url(tenant_id)
+        payload = await self._email_payload(request, room_name)
+        return await self.notifications.send_approval_request(
+            tenant_id,
+            recipient=target,
+            request_data=payload,
+            approve_url=(
+                f"{base_url}/public/approvals/one-click?token={tokens['approve']}&action=approve"
+            ),
+            reject_url=(
+                f"{base_url}/public/approvals/one-click?token={tokens['reject']}&action=reject"
+            ),
+        )
+
+    async def send_ticket_issued_email(self, tenant_id: uuid.UUID, request_id: uuid.UUID) -> bool:
+        """Kirim bukti pengajuan kepada pemohon (bila emailnya diisi)."""
+        row = await self.repo.get_request(tenant_id, request_id)
+        if row is None:
+            raise NotFoundError("Tiket pengajuan tidak ditemukan.")
+        request, room_name = row
+        recipient = (request.applicant_email or "").strip()
+        if not recipient:
+            return False
+        base_url = await public_base_url(tenant_id)
+        payload = await self._email_payload(request, room_name)
+        return await self.notifications.send_ticket_issued(
+            tenant_id,
+            recipient=recipient,
+            request_data=payload,
+            track_url=f"{base_url}/public/track?kode={request.ticket_code}",
+        )
+
+    async def approval_token_info(
+        self, tenant_id: uuid.UUID, token: str
+    ) -> dict[str, Any]:
+        """Ringkasan tiket untuk halaman konfirmasi persetujuan satu-klik."""
+        row = await self.repo.get_approval_token(tenant_id, token)
+        if row is None:
+            raise NotFoundError("Tautan persetujuan tidak ditemukan atau sudah tidak berlaku.")
+        if row.used_at is not None:
+            raise BadRequestError("Tautan persetujuan ini sudah pernah digunakan.")
+        if row.expires_at <= datetime.now(UTC):
+            raise BadRequestError("Tautan persetujuan ini sudah kedaluwarsa.")
+
+        request_row = await self.repo.get_request(tenant_id, row.request_id)
+        if request_row is None:
+            raise NotFoundError("Tiket pengajuan tidak ditemukan.")
+        request, room_name = request_row
+        payload = await self._email_payload(request, room_name)
+        return {
+            "action": row.action,
+            "expires_at": row.expires_at.isoformat(),
+            "ticket_code": request.ticket_code,
+            "letter_no": request.letter_no,
+            "service_label": request.service_label,
+            "applicant_name": request.applicant_name,
+            "title": request.title,
+            "scheduled_date": payload["scheduled_date"],
+            "scheduled_time": payload["scheduled_time"],
+            "room_name": room_name,
+            "items_summary": payload["items_summary"],
+            "approval_status": request.approval_status,
+        }
+
+    async def apply_one_click(
+        self,
+        tenant_id: uuid.UUID,
+        token: str,
+        action: str,
+        note: str | None = None,
+    ) -> dict[str, Any]:
+        """Terapkan aksi setujui/tolak dari tautan email (tanpa login)."""
+        if action not in ("approve", "reject"):
+            raise BadRequestError("Aksi persetujuan tidak dikenal.")
+        row = await self.repo.get_approval_token(tenant_id, token)
+        if row is None:
+            raise NotFoundError("Tautan persetujuan tidak ditemukan atau sudah tidak berlaku.")
+        if row.used_at is not None:
+            raise BadRequestError("Tautan persetujuan ini sudah pernah digunakan.")
+        if row.expires_at <= datetime.now(UTC):
+            raise BadRequestError("Tautan persetujuan ini sudah kedaluwarsa.")
+        if row.action != action:
+            raise BadRequestError(
+                "Tautan persetujuan tidak cocok dengan aksi yang diminta."
+            )
+
+        if action == "approve":
+            await self.approve_request(tenant_id, row.request_id, note)
+        else:
+            await self.reject_request(tenant_id, row.request_id, note or "Ditolak via email.")
+
+        row.used_at = datetime.now(UTC)
+        await self.db.flush()
+        return await self.get_request(tenant_id, row.request_id)
+
+    def _build_item(
+        self, tenant_id: uuid.UUID, request_id: uuid.UUID, item: dict[str, Any]
+    ) -> ServiceRequestItem:
+        return ServiceRequestItem(
+            tenant_id=tenant_id,
+            request_id=request_id,
+            asset_item_id=item.get("asset_item_id"),
+            asset_unit_id=item.get("asset_unit_id"),
+            item_code=item.get("item_code") or None,
+            item_name=item["item_name"].strip(),
+            item_type=item.get("item_type") or "Alat",
+            pool=item.get("pool") or None,
+            quantity=Decimal(str(item.get("quantity") or 1)),
+            unit=item.get("unit") or "unit",
+            condition_required=item.get("condition_required") or "good",
+        )
+
+    async def update_request(
+        self,
+        tenant_id: uuid.UUID,
+        request_id: uuid.UUID,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        row = await self.repo.get_request(tenant_id, request_id)
+        if row is None:
+            raise NotFoundError("Tiket pengajuan tidak ditemukan.")
+        request, room_name = row
+        if request.status in (STATUS_CLOSED, STATUS_CANCELLED, STATUS_REJECTED):
+            raise BadRequestError("Tiket yang sudah ditutup tidak dapat diubah.")
+
+        for field in (
+            "title",
+            "room_id",
+            "scheduled_date",
+            "scheduled_start",
+            "scheduled_end",
+            "verifier_name",
+            "verifier_email",
+            "applicant_email",
+            "applicant_phone",
+            "nomor_surat_pengantar",
+        ):
+            if field in payload and payload[field] is not None:
+                setattr(request, field, payload[field])
+        await self.db.flush()
+        return await self._serialize_detail(request, room_name)
+
+    async def add_item(
+        self, tenant_id: uuid.UUID, request_id: uuid.UUID, item: dict[str, Any]
+    ) -> dict[str, Any]:
+        row = await self.repo.get_request(tenant_id, request_id)
+        if row is None:
+            raise NotFoundError("Tiket pengajuan tidak ditemukan.")
+        request, room_name = row
+        if request.pickup_status == PICKUP_TAKEN:
+            raise BadRequestError(
+                "Bahan susulan hanya bisa ditambahkan sebelum alat diserahkan."
+            )
+        service_type = await self.repo.get_service_type(tenant_id, request.service_type_id)
+        if service_type is not None:
+            self._validate_item_pools(service_type, [item])
+        self.db.add(self._build_item(tenant_id, request.id, item))
+        request.liability_status = LIABILITY_PENDING
+        await self.db.flush()
+        return await self._serialize_detail(request, room_name)
+
+    async def delete_item(
+        self, tenant_id: uuid.UUID, request_id: uuid.UUID, item_id: uuid.UUID
+    ) -> dict[str, Any]:
+        row = await self.repo.get_request(tenant_id, request_id)
+        if row is None:
+            raise NotFoundError("Tiket pengajuan tidak ditemukan.")
+        request, room_name = row
+        item = await self.repo.get_item(tenant_id, request.id, item_id)
+        if item is None:
+            raise NotFoundError("Item tidak ditemukan pada tiket ini.")
+        if item.status != ITEM_REQUESTED:
+            raise BadRequestError("Item yang sudah diserahkan tidak dapat dihapus.")
+        await self.db.delete(item)
+        await self.db.flush()
+        return await self._serialize_detail(request, room_name)
+
+    # --------------------------------------------- reservasi alat & stok
+
+    async def _reserve_request_assets(
+        self,
+        tenant_id: uuid.UUID,
+        request: ServiceRequest,
+        items: list[ServiceRequestItem],
+    ) -> dict[str, int]:
+        """Kunci unit fisik dan stok untuk tiket yang disetujui."""
+        summary = {"units": 0, "stocks": 0}
+        actor_id = request.requester_user_id or request.created_by
+        for item in items:
+            if item.asset_unit_id:
+                await self.assets.reserve_unit(tenant_id, item.asset_unit_id)
+                summary["units"] += 1
+                continue
+            if not item.asset_item_id:
+                continue
+            tracking_mode = await self.assets.get_item_tracking_mode(
+                tenant_id, item.asset_item_id
+            )
+            if tracking_mode not in (TRACKING_QUANTITY, TRACKING_CONSUMABLE):
+                # Barang bertracking individual: yang dikunci adalah unit fisiknya.
+                continue
+            stock_id = await self.assets.reserve_item_stock(
+                tenant_id,
+                item.asset_item_id,
+                item.quantity,
+                actor_id=actor_id,
+                ref_id=request.id,
+                notes=f"Reservasi tiket {request.ticket_code}",
+            )
+            item.asset_stock_id = stock_id
+            summary["stocks"] += 1
+        return summary
+
+    async def _release_request_assets(
+        self,
+        tenant_id: uuid.UUID,
+        request: ServiceRequest,
+        items: list[ServiceRequestItem],
+    ) -> dict[str, int]:
+        """Lepas kunci unit & stok (tiket ditolak/dibatalkan)."""
+        summary = {"units": 0, "stocks": 0}
+        actor_id = request.requester_user_id or request.created_by
+        for item in items:
+            if item.asset_unit_id:
+                unit = await self.assets.get_unit(tenant_id, item.asset_unit_id)
+                if unit is not None and unit.lifecycle_status == LIFECYCLE_RESERVED:
+                    await self.assets.release_unit(tenant_id, item.asset_unit_id)
+                    summary["units"] += 1
+                continue
+            if item.asset_stock_id:
+                await self.assets.release_item_stock(
+                    tenant_id,
+                    item.asset_stock_id,
+                    item.quantity,
+                    actor_id=actor_id,
+                    ref_id=request.id,
+                    notes=f"Pelepasan reservasi tiket {request.ticket_code}",
+                )
+                item.asset_stock_id = None
+                summary["stocks"] += 1
+        return summary
+
+    @staticmethod
+    def _reservation_description(
+        reserved: dict[str, int], request: ServiceRequest
+    ) -> str:
+        """Deskripsi timeline yang menyatakan apa yang benar-benar dikunci."""
+        parts: list[str] = []
+        if request.room_id:
+            parts.append("jadwal ruang dikunci")
+        if reserved.get("units"):
+            parts.append(f"{reserved['units']} unit alat dikunci")
+        if reserved.get("stocks"):
+            parts.append(f"{reserved['stocks']} stok bahan dikunci")
+        if not parts:
+            return "Disetujui tanpa reservasi alat."
+        return "Disetujui. " + ", ".join(parts) + "."
+
+    async def approve_request(
+        self, tenant_id: uuid.UUID, request_id: uuid.UUID, note: str | None = None
+    ) -> dict[str, Any]:
+        row = await self.repo.get_request(tenant_id, request_id)
+        if row is None:
+            raise NotFoundError("Tiket pengajuan tidak ditemukan.")
+        request, room_name = row
+        if request.approval_status != APPROVAL_PENDING:
+            raise BadRequestError("Tiket ini sudah diproses.")
+
+        # Anti-bentrok: jadwal ruang dicek ulang tepat sebelum persetujuan,
+        # karena tiket lain bisa saja disetujui setelah tiket ini dibuat.
+        await self._assert_room_available(
+            tenant_id,
+            room_id=request.room_id,
+            scheduled_date=request.scheduled_date,
+            scheduled_start=request.scheduled_start,
+            scheduled_end=request.scheduled_end,
+            exclude_request_id=request.id,
+            conflict_error=ScheduleConflict,
+        )
+
+        items = await self.repo.list_items(tenant_id, request.id)
+        reserved = await self._reserve_request_assets(tenant_id, request, items)
+
+        request.approval_status = APPROVAL_APPROVED
+        request.approved_at = datetime.now(UTC)
+        request.rejection_reason = None
+        request.status = STATUS_APPROVED
+        self._add_timeline(
+            tenant_id,
+            request.id,
+            event_code="approved",
+            title=TIMELINE_TITLE["approved"],
+            description=note or self._reservation_description(reserved, request),
+            from_status=STATUS_PENDING_APPROVAL,
+            to_status=STATUS_APPROVED,
+            visibility=TIMELINE_PUBLIC,
+            actor_name="Verifikator",
+        )
+        await self.db.flush()
+        await self._notify_status_change(tenant_id, request, room_name, "Disetujui")
+        return await self._serialize_detail(request, room_name)
+
+    async def reject_request(
+        self, tenant_id: uuid.UUID, request_id: uuid.UUID, reason: str
+    ) -> dict[str, Any]:
+        row = await self.repo.get_request(tenant_id, request_id)
+        if row is None:
+            raise NotFoundError("Tiket pengajuan tidak ditemukan.")
+        request, room_name = row
+        if request.approval_status != APPROVAL_PENDING:
+            raise BadRequestError("Tiket ini sudah diproses.")
+        items = await self.repo.list_items(tenant_id, request.id)
+        released = await self._release_request_assets(tenant_id, request, items)
+        request.approval_status = APPROVAL_REJECTED
+        request.rejection_reason = reason.strip()
+        request.rejected_at = datetime.now(UTC)
+        request.status = STATUS_REJECTED
+        request.closed_at = datetime.now(UTC)
+        self._add_timeline(
+            tenant_id,
+            request.id,
+            event_code="rejected",
+            title=TIMELINE_TITLE["rejected"],
+            description=request.rejection_reason,
+            from_status=STATUS_PENDING_APPROVAL,
+            to_status=STATUS_REJECTED,
+            visibility=TIMELINE_PUBLIC,
+            actor_name="Verifikator",
+        )
+        if released["units"] or released["stocks"]:
+            self._add_timeline(
+                tenant_id,
+                request.id,
+                event_code="note",
+                title=TIMELINE_TITLE["note"],
+                description=(
+                    f"Reservasi dilepas: {released['units']} unit alat, "
+                    f"{released['stocks']} stok bahan."
+                ),
+                to_status=STATUS_REJECTED,
+                visibility=TIMELINE_PUBLIC,
+                actor_name="Sistem",
+            )
+        await self.db.flush()
+        await self._notify_status_change(
+            tenant_id, request, room_name, "Ditolak", request.rejection_reason
+        )
+        return await self._serialize_detail(request, room_name)
+
+    async def cancel_request(
+        self, tenant_id: uuid.UUID, request_id: uuid.UUID, reason: str | None = None
+    ) -> dict[str, Any]:
+        row = await self.repo.get_request(tenant_id, request_id)
+        if row is None:
+            raise NotFoundError("Tiket pengajuan tidak ditemukan.")
+        request, room_name = row
+        if request.status in (STATUS_CLOSED, STATUS_CANCELLED):
+            raise BadRequestError("Tiket sudah dibatalkan atau ditutup.")
+        items = await self.repo.list_items(tenant_id, request.id)
+        released = await self._release_request_assets(tenant_id, request, items)
+        previous_status = request.status
+        request.approval_status = APPROVAL_CANCELLED
+        request.status = STATUS_CANCELLED
+        request.closed_at = datetime.now(UTC)
+        self._add_timeline(
+            tenant_id,
+            request.id,
+            event_code="cancelled",
+            title=TIMELINE_TITLE["cancelled"],
+            description=reason or "Tiket dibatalkan (ganti jadwal/ruang).",
+            from_status=previous_status,
+            to_status=STATUS_CANCELLED,
+            visibility=TIMELINE_PUBLIC,
+            actor_name="Verifikator",
+        )
+        if released["units"] or released["stocks"]:
+            self._add_timeline(
+                tenant_id,
+                request.id,
+                event_code="note",
+                title=TIMELINE_TITLE["note"],
+                description=(
+                    f"Jadwal ruang dilepas, {released['units']} unit alat dan "
+                    f"{released['stocks']} stok bahan dikembalikan ke posisi tersedia."
+                ),
+                to_status=STATUS_CANCELLED,
+                visibility=TIMELINE_PUBLIC,
+                actor_name="Sistem",
+            )
+        await self.db.flush()
+        return await self._serialize_detail(request, room_name)
+
+    async def pickup_request(
+        self,
+        tenant_id: uuid.UUID,
+        request_id: uuid.UUID,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        row = await self.repo.get_request(tenant_id, request_id)
+        if row is None:
+            raise NotFoundError("Tiket pengajuan tidak ditemukan.")
+        request, room_name = row
+        if request.approval_status != APPROVAL_APPROVED:
+            raise BadRequestError("Tiket harus disetujui sebelum serah terima.")
+        if request.pickup_status == PICKUP_TAKEN:
+            raise BadRequestError("Alat sudah diserahkan.")
+
+        items = await self.repo.list_items(tenant_id, request.id)
+        requested_pickup_status = payload.get("pickup_status")
+        if requested_pickup_status == PICKUP_NOT_REQUIRED:
+            # Petugas menandai pengajuan ini sebagai pengajuan tanpa alat.
+            request.pickup_status = PICKUP_NOT_REQUIRED
+            request.picked_up_at = None
+            request.pickup_note = payload.get("note") or None
+            request.liability_status = LIABILITY_NONE
+            self._add_timeline(
+                tenant_id,
+                request.id,
+                event_code="note",
+                title=TIMELINE_TITLE["note"],
+                description="Pengajuan ditandai tanpa alat (tidak ada serah terima).",
+                to_status=request.status,
+                visibility=TIMELINE_PUBLIC,
+                actor_name="Aslab",
+            )
+            await self.db.flush()
+            return await self._serialize_detail(request, room_name)
+
+        if not items:
+            # Tidak ada alat yang diserahkan — status "Tanpa Alat".
+            request.pickup_status = PICKUP_NOT_REQUIRED
+            request.picked_up_at = None
+            request.pickup_note = payload.get("note") or None
+            request.liability_status = LIABILITY_NONE
+            self._add_timeline(
+                tenant_id,
+                request.id,
+                event_code="note",
+                title=TIMELINE_TITLE["note"],
+                description="Pengajuan tanpa alat (status: Tanpa Alat).",
+                to_status=request.status,
+                visibility=TIMELINE_PUBLIC,
+                actor_name="Aslab",
+            )
+            await self.db.flush()
+            return await self._serialize_detail(request, room_name)
+
+        for item in items:
+            item.status = ITEM_RELEASED
+            item.released_qty = item.quantity
+            if item.asset_unit_id:
+                await self.assets.mark_unit_borrowed(tenant_id, item.asset_unit_id)
+
+        request.pickup_status = PICKUP_TAKEN
+        request.picked_up_at = datetime.now(UTC)
+        request.pickup_note = payload.get("note") or None
+        request.liability_status = LIABILITY_PENDING
+        request.status = STATUS_PICKED_UP
+        self._add_timeline(
+            tenant_id,
+            request.id,
+            event_code="picked_up",
+            title=TIMELINE_TITLE["picked_up"],
+            description=payload.get("note")
+            or "Alat diserahkan ke pemohon (status: Sudah Diambil).",
+            from_status=STATUS_APPROVED,
+            to_status=STATUS_PICKED_UP,
+            visibility=TIMELINE_PUBLIC,
+            actor_name="Aslab",
+        )
+        await self.db.flush()
+        return await self._serialize_detail(request, room_name)
+
+    async def return_request(
+        self,
+        tenant_id: uuid.UUID,
+        request_id: uuid.UUID,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        row = await self.repo.get_request(tenant_id, request_id)
+        if row is None:
+            raise NotFoundError("Tiket pengajuan tidak ditemukan.")
+        request, room_name = row
+        if request.pickup_status != PICKUP_TAKEN:
+            raise BadRequestError("Alat belum diserahkan ke pemohon.")
+
+        items = await self.repo.list_items(tenant_id, request.id)
+        if not items:
+            raise BadRequestError("Tiket ini tidak memiliki alat untuk dikembalikan.")
+
+        fallback_condition = payload.get("condition") or "good"
+        claimed_completeness = payload.get("completeness") or RETURN_COMPLETE
+        payload_items = list(payload.get("items") or [])
+        entries: dict[str, dict[str, Any]] = {
+            str(entry.get("item_id")): entry for entry in payload_items
+        }
+
+        # Rencana pengembalian dihitung lebih dulu supaya ketidaksesuaian
+        # jumlah tidak meninggalkan perubahan setengah jadi.
+        plan: list[tuple[ServiceRequestItem, Decimal, str]] = []
+        incomplete = False
+        for item in items:
+            entry = entries.get(str(item.id))
+            quantity = Decimal(str(item.quantity))
+            if entry is None:
+                # Tidak ada rincian per item: seluruh item dianggap kembali
+                # dengan kondisi pada level tiket (kompatibilitas lama).
+                returned_qty = Decimal("0") if payload_items else quantity
+                condition = fallback_condition
+            else:
+                returned_qty = Decimal(str(entry.get("returned_qty") or 0))
+                condition = entry.get("condition") or fallback_condition
+                if returned_qty > quantity:
+                    raise BadRequestError(
+                        "Jumlah yang dikembalikan melebihi jumlah alat yang dipinjam."
+                    )
+            if returned_qty < quantity:
+                incomplete = True
+            plan.append((item, returned_qty, condition))
+
+        derived_completeness = RETURN_INCOMPLETE if incomplete else RETURN_COMPLETE
+        if claimed_completeness == RETURN_COMPLETE and derived_completeness == RETURN_INCOMPLETE:
+            raise BadRequestError(
+                "Jumlah alat yang kembali tidak lengkap; kelengkapan tidak dapat "
+                "dinyatakan lengkap."
+            )
+        completeness = derived_completeness
+
+        all_good = all(condition == "good" for _, _, condition in plan)
+        for item, returned_qty, condition in plan:
+            item.status = ITEM_RETURNED if returned_qty > 0 else ITEM_RELEASED
+            item.returned_qty = returned_qty
+            item.unit_condition = condition
+            if item.asset_unit_id and returned_qty > 0:
+                await self.assets.apply_returned_condition(
+                    tenant_id, item.asset_unit_id, condition
+                )
+            if item.asset_stock_id and returned_qty > 0:
+                await self.assets.release_item_stock(
+                    tenant_id,
+                    item.asset_stock_id,
+                    returned_qty,
+                    actor_id=request.requester_user_id or request.created_by,
+                    ref_id=request.id,
+                    notes=f"Pengembalian tiket {request.ticket_code}",
+                )
+
+        request.return_status = completeness
+        request.returned_at = datetime.now(UTC)
+        request.return_note = payload.get("note") or None
+        request.liability_status = (
+            LIABILITY_COMPLETE
+            if completeness == RETURN_COMPLETE and all_good
+            else LIABILITY_PENDING
+        )
+        request.status = STATUS_RETURNED
+        self._add_timeline(
+            tenant_id,
+            request.id,
+            event_code=(
+                "returned" if completeness == RETURN_COMPLETE else "returned_incomplete"
+            ),
+            title=TIMELINE_TITLE[
+                "returned" if completeness == RETURN_COMPLETE else "returned_incomplete"
+            ],
+            description=payload.get("note") or RETURN_LABEL[completeness],
+            from_status=STATUS_PICKED_UP,
+            to_status=STATUS_RETURNED,
+            visibility=TIMELINE_PUBLIC,
+            actor_name="Aslab",
+        )
+        if request.liability_status == LIABILITY_COMPLETE:
+            self._add_timeline(
+                tenant_id,
+                request.id,
+                event_code="liability_settled",
+                title=TIMELINE_TITLE["liability_settled"],
+                description="Tanggungan pemohon dinyatakan komplit.",
+                to_status=STATUS_RETURNED,
+                visibility=TIMELINE_PUBLIC,
+                actor_name="Aslab",
+            )
+        else:
+            damaged = [
+                condition for _, _, condition in plan if condition != "good"
+            ]
+            detail = (
+                "Sebagian alat belum kembali"
+                if completeness == RETURN_INCOMPLETE
+                else "Ada alat yang kembali dalam kondisi rusak/hilang"
+            )
+            self._add_timeline(
+                tenant_id,
+                request.id,
+                event_code="note",
+                title=TIMELINE_TITLE["note"],
+                description=(
+                    f"{detail} ({', '.join(sorted(set(damaged)))}). "
+                    "Tanggungan pemohon belum komplit."
+                ),
+                to_status=STATUS_RETURNED,
+                visibility=TIMELINE_PUBLIC,
+                actor_name="Aslab",
+            )
+        await self.db.flush()
+        return await self._serialize_detail(request, room_name)
+
+    async def complete_practicum(
+        self, tenant_id: uuid.UUID, request_id: uuid.UUID
+    ) -> dict[str, Any]:
+        row = await self.repo.get_request(tenant_id, request_id)
+        if row is None:
+            raise NotFoundError("Tiket pengajuan tidak ditemukan.")
+        request, room_name = row
+        request.practicum_completed = True
+        request.liability_status = LIABILITY_COMPLETE
+        request.status = STATUS_CLOSED
+        request.closed_at = datetime.now(UTC)
+        self._add_timeline(
+            tenant_id,
+            request.id,
+            event_code="practicum_completed",
+            title=TIMELINE_TITLE["practicum_completed"],
+            description="Praktikum selesai dikonfirmasi; tanggungan komplit.",
+            from_status=request.status,
+            to_status=STATUS_CLOSED,
+            visibility=TIMELINE_PUBLIC,
+            actor_name="Aslab",
+        )
+        await self.db.flush()
+        return await self._serialize_detail(request, room_name)
+
+    async def add_timeline_note(
+        self,
+        tenant_id: uuid.UUID,
+        request_id: uuid.UUID,
+        payload: dict[str, Any],
+        *,
+        actor_name: str | None = None,
+    ) -> dict[str, Any]:
+        row = await self.repo.get_request(tenant_id, request_id)
+        if row is None:
+            raise NotFoundError("Tiket pengajuan tidak ditemukan.")
+        request, room_name = row
+        self._add_timeline(
+            tenant_id,
+            request.id,
+            event_code="note",
+            title=payload.get("title") or TIMELINE_TITLE["note"],
+            description=payload.get("description"),
+            to_status=request.status,
+            visibility=payload.get("visibility") or TIMELINE_INTERNAL,
+            actor_name=actor_name or "Petugas Lab",
+        )
+        await self.db.flush()
+        return await self._serialize_detail(request, room_name)
+
+    # --------------------------------------------------------------- stats
+
+    async def summary(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        requester_user_id: uuid.UUID | None = None,
+        category: str | None = None,
+    ) -> dict[str, Any]:
+        counts = await self.repo.count_tickets_by_category(tenant_id, requester_user_id)
+        by_status = await self.repo.count_requests_by_status(tenant_id, requester_user_id)
+        by_view = await self.repo.count_requests_by_view(
+            tenant_id, category=category, requester_user_id=requester_user_id
+        )
+        return {
+            "all": counts.get("all", 0),
+            "internal": counts.get("internal", 0),
+            "external": counts.get("external", 0),
+            "by_status": by_status,
+            "by_view": by_view,
+        }
+
+    # ------------------------------------------------------- public helpers
+
+    async def track_public(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        ticket_code: str,
+        letter_no: str | None,
+        applicant_id: str | None,
+    ) -> dict[str, Any]:
+        """Lacak tiket secara publik dengan anti-enumerasi.
+
+        Wajib kombinasi nomor tiket + (nomor surat atau NIM/ID pemohon).
+        """
+        request = await self.repo.get_request_by_ticket(tenant_id, ticket_code)
+        if request is None:
+            raise NotFoundError("Tiket tidak ditemukan.")
+
+        matched = False
+        if letter_no and letter_no.strip().lower() == request.letter_no.lower():
+            matched = True
+        if applicant_id and applicant_id.strip().lower() == request.applicant_id.lower():
+            matched = True
+        if not matched:
+            raise NotFoundError("Tiket tidak ditemukan.")
+
+        items = await self.repo.list_items(tenant_id, request.id)
+        timeline = await self.repo.list_timeline(tenant_id, request.id, public_only=True)
+        data = serialize_request(
+            request,
+            items=[serialize_request_item(item) for item in items],
+            timeline=[serialize_timeline(item) for item in timeline],
+        )
+        # Data pribadi kontak tidak pernah dikembalikan ke endpoint publik.
+        data.pop("applicant_email", None)
+        data.pop("applicant_phone", None)
+        data.pop("tracking_token", None)
+        data["approval_status_label"] = APPROVAL_LABEL.get(
+            request.approval_status, request.approval_status
+        )
+        data["pickup_status_label"] = PICKUP_LABEL.get(
+            request.pickup_status, request.pickup_status
+        )
+        data["return_status_label"] = RETURN_LABEL.get(
+            request.return_status, request.return_status
+        )
+        data["liability_status_label"] = LIABILITY_LABEL.get(
+            request.liability_status, request.liability_status
+        )
+        return data
+
+    async def prefill_public(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        ticket_code: str,
+        applicant_id: str,
+    ) -> dict[str, Any]:
+        """Data siap salin untuk "Ajukan Ulang" (butuh NIM/ID yang cocok)."""
+        request = await self.repo.get_request_by_ticket(tenant_id, ticket_code)
+        if request is None:
+            raise NotFoundError("Tiket tidak ditemukan.")
+        if request.applicant_id.strip().lower() != applicant_id.strip().lower():
+            raise NotFoundError("Tiket tidak ditemukan.")
+        items = await self.repo.list_items(tenant_id, request.id)
+        members = await self.repo.list_members(tenant_id, request.id)
+        assignees = await self.repo.list_assignees(tenant_id, request.id)
+        return {
+            "ticket_code": request.ticket_code,
+            "service_type_id": str(request.service_type_id),
+            "category": request.category,
+            "service_code": request.service_code,
+            "service_label": request.service_label,
+            "title": request.title,
+            "applicant_name": request.applicant_name,
+            "applicant_id": request.applicant_id,
+            "applicant_batch": request.applicant_batch,
+            "applicant_org": request.applicant_org,
+            "room_id": str(request.room_id) if request.room_id else None,
+            "scheduled_date": request.scheduled_date.isoformat(),
+            "scheduled_start": (
+                request.scheduled_start.strftime("%H:%M") if request.scheduled_start else None
+            ),
+            "scheduled_end": (
+                request.scheduled_end.strftime("%H:%M") if request.scheduled_end else None
+            ),
+            "verifier_name": request.verifier_name,
+            "verifier_email": request.verifier_email,
+            "items": [serialize_request_item(item) for item in items],
+            "members": [serialize_member(member) for member in members],
+            "assignees": [serialize_assignee(item) for item in assignees],
+        }
+
+    # ----------------------------------------------------- aksi mandiri
+
+    @staticmethod
+    def _matches_owner(
+        request: ServiceRequest, tracking_token: str, applicant_id: str
+    ) -> bool:
+        """Cocokkan tiket dengan token pelacakan + NIM/ID pemohon."""
+        token_ok = secrets.compare_digest(
+            request.tracking_token or "", (tracking_token or "").strip()
+        )
+        id_ok = request.applicant_id.strip().lower() == (applicant_id or "").strip().lower()
+        return token_ok and id_ok
+
+    async def cancel_public(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        ticket_code: str,
+        tracking_token: str,
+        applicant_id: str,
+        reason: str | None = None,
+    ) -> dict[str, Any]:
+        """Pemohon membatalkan tiketnya sendiri tanpa login.
+
+        Hanya boleh selama tiket belum diproses (diajukan/menunggu/disetujui)
+        dan alat belum diserahkan. Reservasi ruang dan stok dilepas.
+        """
+        request = await self.repo.get_request_by_ticket(tenant_id, ticket_code)
+        if request is None:
+            raise NotFoundError("Tiket tidak ditemukan.")
+        if not self._matches_owner(request, tracking_token, applicant_id):
+            raise NotFoundError("Tiket tidak ditemukan.")
+        if request.status not in (
+            STATUS_SUBMITTED,
+            STATUS_PENDING_APPROVAL,
+            STATUS_APPROVED,
+        ):
+            raise BadRequestError("Tiket tidak dapat dibatalkan pada tahap ini.")
+        if request.pickup_status == PICKUP_TAKEN:
+            raise BadRequestError(
+                "Alat sudah diserahkan; pembatalan dan pengembalian diproses petugas."
+            )
+
+        items = await self.repo.list_items(tenant_id, request.id)
+        released = await self._release_request_assets(tenant_id, request, items)
+        previous_status = request.status
+        request.approval_status = APPROVAL_CANCELLED
+        request.status = STATUS_CANCELLED
+        request.closed_at = datetime.now(UTC)
+        self._add_timeline(
+            tenant_id,
+            request.id,
+            event_code="cancelled",
+            title=TIMELINE_TITLE["cancelled"],
+            description=reason or "Tiket dibatalkan oleh pemohon.",
+            from_status=previous_status,
+            to_status=STATUS_CANCELLED,
+            visibility=TIMELINE_PUBLIC,
+            actor_name="Pemohon",
+        )
+        if released["units"] or released["stocks"]:
+            self._add_timeline(
+                tenant_id,
+                request.id,
+                event_code="note",
+                title=TIMELINE_TITLE["note"],
+                description=(
+                    f"Jadwal ruang dilepas, {released['units']} unit alat dan "
+                    f"{released['stocks']} stok bahan dikembalikan ke posisi tersedia."
+                ),
+                to_status=STATUS_CANCELLED,
+                visibility=TIMELINE_PUBLIC,
+                actor_name="Sistem",
+            )
+        await self.db.flush()
+        return {
+            "ticket_code": request.ticket_code,
+            "status": request.status,
+            "approval_status": request.approval_status,
+            "released_units": released["units"],
+            "released_stocks": released["stocks"],
+        }
+
+    async def practicum_complete_public(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        ticket_code: str,
+        tracking_token: str,
+        applicant_id: str,
+    ) -> dict[str, Any]:
+        """Pemohon mengonfirmasi praktikum tanpa alat sudah selesai.
+
+        Tombbol ini yang melepas tanggungan pemohon untuk praktikum yang
+        tidak meminjam alat (spesifikasi §G.4).
+        """
+        request = await self.repo.get_request_by_ticket(tenant_id, ticket_code)
+        if request is None:
+            raise NotFoundError("Tiket tidak ditemukan.")
+        if not self._matches_owner(request, tracking_token, applicant_id):
+            raise NotFoundError("Tiket tidak ditemukan.")
+        if request.status in (STATUS_CANCELLED, STATUS_REJECTED):
+            raise BadRequestError("Tiket ini tidak aktif.")
+
+        items = await self.repo.list_items(tenant_id, request.id)
+        service_type = await self.repo.get_service_type(tenant_id, request.service_type_id)
+        requires_tools = bool(service_type.requires_tools) if service_type else True
+        if requires_tools and items:
+            raise BadRequestError(
+                "Konfirmasi praktikum selesai hanya untuk praktikum tanpa alat."
+            )
+        if not request.is_practicum:
+            raise BadRequestError("Tiket ini bukan pengajuan praktikum.")
+
+        if not request.practicum_completed:
+            request.practicum_completed = True
+            request.liability_status = LIABILITY_COMPLETE
+            request.status = STATUS_CLOSED
+            request.closed_at = datetime.now(UTC)
+            self._add_timeline(
+                tenant_id,
+                request.id,
+                event_code="practicum_completed",
+                title=TIMELINE_TITLE["practicum_completed"],
+                description=(
+                    "Praktikum selesai dikonfirmasi oleh pemohon; tanggungan komplit."
+                ),
+                to_status=STATUS_CLOSED,
+                visibility=TIMELINE_PUBLIC,
+                actor_name="Pemohon",
+            )
+            await self.db.flush()
+        return {
+            "ticket_code": request.ticket_code,
+            "status": request.status,
+            "practicum_completed": request.practicum_completed,
+            "liability_status": request.liability_status,
+        }
+
+    async def list_selectable_units(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        item_id: uuid.UUID | None = None,
+    ) -> list[dict[str, Any]]:
+        """Unit fisik yang boleh dipilih pemohon (mis. PAL)."""
+        return await self.assets.list_available_units(tenant_id, item_id=item_id)
+
+    # ------------------------------------------------------------ timeline
+
+    def _add_timeline(
+        self,
+        tenant_id: uuid.UUID,
+        request_id: uuid.UUID,
+        *,
+        event_code: str,
+        title: str,
+        description: str | None,
+        from_status: str | None = None,
+        to_status: str | None = None,
+        visibility: str = TIMELINE_PUBLIC,
+        actor_name: str | None = None,
+    ) -> ServiceRequestTimeline:
+        event = ServiceRequestTimeline(
+            tenant_id=tenant_id,
+            request_id=request_id,
+            event_code=event_code,
+            title=title,
+            description=description,
+            from_status=from_status,
+            to_status=to_status,
+            actor_name=actor_name,
+            visibility=visibility,
+        )
+        self.db.add(event)
+        return event

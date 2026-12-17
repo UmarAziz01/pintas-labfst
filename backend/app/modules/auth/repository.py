@@ -4,7 +4,12 @@ from datetime import UTC, datetime
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.auth.models import LoginHistory, Session
+from app.modules.auth.models import (
+    LoginHistory,
+    MFA,
+    PasswordResetToken,
+    Session,
+)
 from app.modules.org_units.models import OrgUnit
 from app.modules.tenants.models import Tenant, TenantIdentityProvider
 from app.modules.users.models import PlatformAdmin, TenantMember, User, UserIdentity
@@ -237,6 +242,7 @@ class AuthRepository:
             user_agent=user_agent,
             idp_session_id=idp_session_id,
             idp_refresh_token_enc=idp_refresh_token_enc,
+            last_used_at=datetime.now(UTC),
         )
         self.db.add(session)
         await self.db.flush()
@@ -292,3 +298,110 @@ class AuthRepository:
         self.db.add(entry)
         await self.db.flush()
         return entry
+
+    # ------------------------------------------------------------- sessions
+
+    async def list_active_sessions(self, user_id: uuid.UUID) -> list[Session]:
+        """Sesi yang masih aktif (belum dicabut dan belum kedaluwarsa)."""
+        now = datetime.now(UTC)
+        stmt = (
+            select(Session)
+            .where(
+                Session.user_id == user_id,
+                Session.revoked_at.is_(None),
+                Session.expires_at > now,
+            )
+            .order_by(Session.created_at.desc())
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
+
+    async def get_session_by_id(self, session_id: uuid.UUID) -> Session | None:
+        stmt = select(Session).where(Session.id == session_id)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def touch_session(self, session_id: uuid.UUID) -> None:
+        """Tandai sesi baru saja dipakai."""
+        stmt = (
+            update(Session)
+            .where(Session.id == session_id)
+            .values(last_used_at=datetime.now(UTC))
+        )
+        await self.db.execute(stmt)
+
+    async def list_login_history(
+        self, user_id: uuid.UUID, *, limit: int = 20
+    ) -> list[LoginHistory]:
+        stmt = (
+            select(LoginHistory)
+            .where(LoginHistory.user_id == user_id)
+            .order_by(LoginHistory.login_at.desc())
+            .limit(limit)
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
+
+    # ------------------------------------------------------ password reset
+
+    async def create_password_reset_token(
+        self,
+        *,
+        user_id: uuid.UUID,
+        token_hash: str,
+        expires_at: datetime,
+        requested_ip: str | None = None,
+    ) -> PasswordResetToken:
+        token = PasswordResetToken(
+            user_id=user_id,
+            token_hash=token_hash,
+            expires_at=expires_at,
+            requested_ip=requested_ip,
+        )
+        self.db.add(token)
+        await self.db.flush()
+        return token
+
+    async def get_password_reset_token_by_hash(
+        self, token_hash: str
+    ) -> PasswordResetToken | None:
+        stmt = select(PasswordResetToken).where(
+            PasswordResetToken.token_hash == token_hash
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def invalidate_user_reset_tokens(self, user_id: uuid.UUID) -> None:
+        """Cabut semua token pemulihan yang masih aktif milik satu user."""
+        now = datetime.now(UTC)
+        stmt = (
+            update(PasswordResetToken)
+            .where(
+                PasswordResetToken.user_id == user_id,
+                PasswordResetToken.used_at.is_(None),
+            )
+            .values(used_at=now)
+        )
+        await self.db.execute(stmt)
+
+    # ----------------------------------------------------------------- MFA
+
+    async def get_mfa(self, user_id: uuid.UUID) -> MFA | None:
+        stmt = select(MFA).where(MFA.user_id == user_id)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def upsert_mfa(
+        self,
+        *,
+        user_id: uuid.UUID,
+        totp_secret: str | None,
+        is_enabled: bool,
+        backup_codes: list[str],
+        enabled_at: datetime | None = None,
+    ) -> MFA:
+        mfa = await self.get_mfa(user_id)
+        if mfa is None:
+            mfa = MFA(user_id=user_id)
+            self.db.add(mfa)
+        mfa.totp_secret = totp_secret
+        mfa.is_enabled = is_enabled
+        mfa.backup_codes = backup_codes
+        mfa.enabled_at = enabled_at
+        await self.db.flush()
+        return mfa

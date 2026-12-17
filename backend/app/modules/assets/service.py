@@ -16,6 +16,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import CurrentUser
 from app.common.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.modules.assets.models import (
+    CHANGE_LOAN_OUT,
+    CHANGE_LOAN_RETURN,
+    CONDITION_GOOD,
+    CONDITION_HEAVY_DAMAGE,
+    CONDITION_LIGHT_DAMAGE,
+    CONDITION_LOST,
+    LIFECYCLE_AVAILABLE,
+    LIFECYCLE_BORROWED,
+    LIFECYCLE_IN_REPAIR,
+    LIFECYCLE_LOST,
+    LIFECYCLE_RESERVED,
+    POOL_RESEARCH,
+    POOLS,
     AssetCategory,
     AssetItem,
     AssetStock,
@@ -229,6 +242,7 @@ class AssetService:
         tracking_mode: str | None = None,
         is_active: bool | None = None,
         is_loanable: bool | None = None,
+        pool: str | None = None,
         search: str | None = None,
         page: int = 1,
         per_page: int = 20,
@@ -239,25 +253,78 @@ class AssetService:
             tracking_mode=tracking_mode,
             is_active=is_active,
             is_loanable=is_loanable,
+            pool=pool,
             search=search,
             limit=per_page,
             offset=(page - 1) * per_page,
         )
         return [
             serialize_item(
-                item,
-                category_name=category_name,
-                unit_count=unit_count,
-                stock_quantity=stock_quantity,
+                row["item"],
+                category_name=row["category_name"],
+                unit_count=row["unit_count"],
+                stock_quantity=row["stock_quantity"],
+                available_qty=row["available_qty"],
+                borrowed_qty=row["borrowed_qty"],
+                damaged_qty=row["damaged_qty"],
             )
-            for item, category_name, unit_count, stock_quantity in rows
+            for row in rows
         ], total
 
     async def get_item(self, tenant_id: uuid.UUID, item_id: uuid.UUID) -> dict[str, Any]:
         item = await self.repo.get_item(tenant_id, item_id)
         if item is None:
             raise NotFoundError("Item tidak ditemukan.")
-        return serialize_item(item, category_name=await self.repo.get_category_name(tenant_id, item.category_id))
+        return serialize_item(
+            item,
+            category_name=await self.repo.get_category_name(tenant_id, item.category_id),
+        )
+
+    async def get_item_tracking_mode(
+        self, tenant_id: uuid.UUID, item_id: uuid.UUID
+    ) -> str | None:
+        """Mode pelacakan suatu barang (individual/quantity/consumable)."""
+        item = await self.repo.get_item(tenant_id, item_id)
+        return item.tracking_mode if item is not None else None
+
+    async def get_unit(self, tenant_id: uuid.UUID, unit_id: uuid.UUID) -> AssetUnit | None:
+        """Satu unit fisik (bisa None bila tidak ada / sudah dihapus)."""
+        return await self.repo.get_unit(tenant_id, unit_id)
+
+    async def list_item_borrowers(
+        self, tenant_id: uuid.UUID, item_id: uuid.UUID
+    ) -> list[dict[str, Any]]:
+        """Daftar peminjam aktif untuk satu barang (unit yang sedang dipinjam)."""
+        item = await self.repo.get_item(tenant_id, item_id)
+        if item is None:
+            raise NotFoundError("Item tidak ditemukan.")
+        rows = await self.repo.list_borrowers(tenant_id, item_id)
+        return [
+            {
+                **serialize_unit(
+                    row["unit"],
+                    item_name=item.name,
+                    location_name=row["location_name"],
+                ),
+                "loaned_at": row["unit"].updated_at.isoformat()
+                if row["unit"].updated_at
+                else None,
+            }
+            for row in rows
+        ]
+
+    async def inventory_summary(self, tenant_id: uuid.UUID) -> dict[str, Any]:
+        """Ringkasan KPI inventaris untuk dasbor status barang."""
+        return await self.repo.inventory_summary(tenant_id)
+
+    async def next_item_code(self, tenant_id: uuid.UUID, prefix: str) -> str:
+        """Saran kode barang berikutnya untuk form inventaris."""
+        cleaned = "".join(
+            ch for ch in prefix.strip().upper() if ch.isalnum() or ch in "-_"
+        )
+        if not cleaned:
+            raise BadRequestError("Prefix kode barang wajib diisi.")
+        return await self.repo.next_item_code(tenant_id, cleaned)
 
     async def create_item(
         self, tenant_id: uuid.UUID, payload: dict[str, Any]
@@ -271,14 +338,26 @@ class AssetService:
         if tracking_mode in ("quantity", "consumable") and not unit_name:
             raise BadRequestError("Satuan wajib diisi untuk mode quantity atau consumable.")
 
+        pool = payload.get("pool") or POOL_RESEARCH
+        if pool not in POOLS:
+            raise BadRequestError("Alokasi stok harus 'praktikum' atau 'penelitian'.")
+
+        code = payload.get("code")
+        if code:
+            code = code.strip().upper()
+            if await self.repo.count_item_code(tenant_id, code):
+                raise ConflictError(f"Kode barang {code} sudah dipakai.")
+
         item = AssetItem(
             tenant_id=tenant_id,
             category_id=category_id,
+            code=code or None,
             name=payload["name"].strip(),
             brand=payload.get("brand") or None,
             model=payload.get("model") or None,
             description=payload.get("description") or None,
             tracking_mode=tracking_mode,
+            pool=pool,
             unit_name=unit_name or None,
             min_stock_threshold=payload.get("min_stock_threshold"),
             is_loanable=payload.get("is_loanable", False),
@@ -306,6 +385,18 @@ class AssetService:
 
         if payload.get("name") is not None:
             item.name = payload["name"].strip()
+        if "code" in payload:
+            code = (payload.get("code") or "").strip().upper()
+            if code:
+                if await self.repo.count_item_code(tenant_id, code, exclude_id=item.id):
+                    raise ConflictError(f"Kode barang {code} sudah dipakai.")
+                item.code = code
+            else:
+                item.code = None
+        if payload.get("pool") is not None:
+            if payload["pool"] not in POOLS:
+                raise BadRequestError("Alokasi stok harus 'praktikum' atau 'penelitian'.")
+            item.pool = payload["pool"]
         if "brand" in payload:
             item.brand = payload["brand"] or None
         if "model" in payload:
@@ -391,14 +482,22 @@ class AssetService:
         if asset_code and await self.repo.get_unit_by_asset_code(tenant_id, asset_code) is not None:
             raise ConflictError(f"Kode aset '{asset_code}' sudah dipakai.")
 
+        condition_status = payload.get("condition_status") or CONDITION_GOOD
+        lifecycle_status = payload.get("lifecycle_status") or LIFECYCLE_AVAILABLE
+        if condition_status == CONDITION_HEAVY_DAMAGE and lifecycle_status in (
+            LIFECYCLE_AVAILABLE,
+            LIFECYCLE_RESERVED,
+        ):
+            lifecycle_status = LIFECYCLE_IN_REPAIR
+
         unit = AssetUnit(
             tenant_id=tenant_id,
             item_id=item_id,
             location_id=location_id,
             asset_code=asset_code,
             serial_number=(payload.get("serial_number") or "").strip() or None,
-            lifecycle_status=payload.get("lifecycle_status") or "available",
-            condition_status=payload.get("condition_status") or "good",
+            lifecycle_status=lifecycle_status,
+            condition_status=condition_status,
             purchase_date=payload.get("purchase_date"),
             purchase_price=payload.get("purchase_price"),
             supplier=payload.get("supplier") or None,
@@ -446,6 +545,15 @@ class AssetService:
             unit.lifecycle_status = payload["lifecycle_status"]
         if payload.get("condition_status") is not None:
             unit.condition_status = payload["condition_status"]
+            # Unit rusak berat otomatis dikunci dari daftar stok yang bisa dipinjam.
+            if unit.condition_status == CONDITION_HEAVY_DAMAGE:
+                if unit.lifecycle_status in (LIFECYCLE_AVAILABLE, LIFECYCLE_RESERVED):
+                    unit.lifecycle_status = LIFECYCLE_IN_REPAIR
+            elif (
+                unit.condition_status == CONDITION_GOOD
+                and unit.lifecycle_status == LIFECYCLE_IN_REPAIR
+            ):
+                unit.lifecycle_status = LIFECYCLE_AVAILABLE
         if "purchase_date" in payload:
             unit.purchase_date = payload["purchase_date"]
         if "purchase_price" in payload:
@@ -477,6 +585,143 @@ class AssetService:
         unit.deleted_at = datetime.now(UTC)
         await self.db.flush()
         return {"id": str(unit.id), "deleted": True}
+
+    # ------------------------------------------- siklus hidup unit & stok
+    #
+    # Metode di bawah dipakai modul lain (mis. pengajuan layanan) untuk
+    # mengunci dan melepas unit/stok tanpa menduplikasi aturan inventaris.
+
+    async def list_available_units(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        item_id: uuid.UUID | None = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        """Unit yang masih boleh dipilih (belum terkunci pengajuan lain)."""
+        rows = await self.repo.list_available_units(tenant_id, item_id=item_id, limit=limit)
+        return [
+            serialize_unit(unit, item_name=item_name, location_name=location_name)
+            for unit, item_name, location_name in rows
+        ]
+
+    async def reserve_unit(self, tenant_id: uuid.UUID, unit_id: uuid.UUID) -> AssetUnit:
+        """Kunci satu unit fisik untuk pengajuan yang disetujui."""
+        unit = await self.repo.get_unit(tenant_id, unit_id)
+        if unit is None:
+            raise NotFoundError("Unit tidak ditemukan.")
+        if unit.lifecycle_status == LIFECYCLE_RESERVED:
+            return unit
+        if unit.lifecycle_status != LIFECYCLE_AVAILABLE:
+            raise ConflictError("Unit alat sedang tidak tersedia untuk dipinjam.")
+        unit.lifecycle_status = LIFECYCLE_RESERVED
+        await self.db.flush()
+        return unit
+
+    async def release_unit(self, tenant_id: uuid.UUID, unit_id: uuid.UUID) -> AssetUnit:
+        """Lepas kunci unit fisik (pengajuan ditolak/dibatalkan)."""
+        unit = await self.repo.get_unit(tenant_id, unit_id)
+        if unit is None:
+            raise NotFoundError("Unit tidak ditemukan.")
+        if unit.lifecycle_status == LIFECYCLE_RESERVED:
+            unit.lifecycle_status = LIFECYCLE_AVAILABLE
+            await self.db.flush()
+        return unit
+
+    async def mark_unit_borrowed(self, tenant_id: uuid.UUID, unit_id: uuid.UUID) -> AssetUnit:
+        """Tandai unit sudah diserahkan ke pemohon."""
+        unit = await self.repo.get_unit(tenant_id, unit_id)
+        if unit is None:
+            raise NotFoundError("Unit tidak ditemukan.")
+        if unit.lifecycle_status in (LIFECYCLE_AVAILABLE, LIFECYCLE_RESERVED):
+            unit.lifecycle_status = LIFECYCLE_BORROWED
+            await self.db.flush()
+        return unit
+
+    async def apply_returned_condition(
+        self, tenant_id: uuid.UUID, unit_id: uuid.UUID, condition: str
+    ) -> AssetUnit:
+        """Terapkan kondisi fisik hasil pemeriksaan pengembalian.
+
+        ``good`` → kembali tersedia, ``light_damage`` → masih tersedia dengan
+        catatan rusak ringan, ``heavy_damage`` → terkunci di perbaikan,
+        ``lost`` → ditandai hilang.
+        """
+        unit = await self.repo.get_unit(tenant_id, unit_id)
+        if unit is None:
+            raise NotFoundError("Unit tidak ditemukan.")
+        condition = condition or CONDITION_GOOD
+        unit.condition_status = condition
+        if condition == CONDITION_HEAVY_DAMAGE:
+            unit.lifecycle_status = LIFECYCLE_IN_REPAIR
+        elif condition == CONDITION_LOST:
+            unit.lifecycle_status = LIFECYCLE_LOST
+        elif condition == CONDITION_LIGHT_DAMAGE:
+            if unit.lifecycle_status in (LIFECYCLE_BORROWED, LIFECYCLE_RESERVED):
+                unit.lifecycle_status = LIFECYCLE_AVAILABLE
+        elif condition == CONDITION_GOOD and unit.lifecycle_status == LIFECYCLE_IN_REPAIR:
+            unit.lifecycle_status = LIFECYCLE_AVAILABLE
+        await self.db.flush()
+        return unit
+
+    async def reserve_item_stock(
+        self,
+        tenant_id: uuid.UUID,
+        item_id: uuid.UUID,
+        quantity: Decimal,
+        *,
+        actor_id: uuid.UUID | None = None,
+        ref_id: uuid.UUID | None = None,
+        notes: str | None = None,
+    ) -> uuid.UUID:
+        """Kunci stok (mode kuantitas/consumable) untuk satu pengajuan."""
+        amount = Decimal(str(quantity))
+        if amount <= 0:
+            raise BadRequestError("Jumlah stok yang dikunci harus lebih dari nol.")
+        rows, _ = await self.repo.list_stocks(tenant_id, item_id=item_id, limit=50)
+        candidates = [stock for stock, *_ in rows if stock.quantity > 0]
+        if not candidates:
+            raise ConflictError("Stok barang ini sedang kosong.")
+        stock = max(candidates, key=lambda row: row.quantity)
+        if stock.quantity < amount:
+            raise ConflictError("Stok barang tidak mencukupi untuk pengajuan ini.")
+        await self._apply_stock_change(
+            stock,
+            change_type=CHANGE_LOAN_OUT,
+            quantity=amount,
+            actor_id=actor_id,
+            ref_type="service_request",
+            ref_id=ref_id,
+            notes=notes,
+        )
+        return stock.id
+
+    async def release_item_stock(
+        self,
+        tenant_id: uuid.UUID,
+        stock_id: uuid.UUID,
+        quantity: Decimal,
+        *,
+        actor_id: uuid.UUID | None = None,
+        ref_id: uuid.UUID | None = None,
+        notes: str | None = None,
+    ) -> None:
+        """Kembalikan stok yang sebelumnya dikunci pengajuan."""
+        stock = await self.repo.get_stock(tenant_id, stock_id)
+        if stock is None:
+            return
+        amount = Decimal(str(quantity))
+        if amount <= 0:
+            return
+        await self._apply_stock_change(
+            stock,
+            change_type=CHANGE_LOAN_RETURN,
+            quantity=amount,
+            actor_id=actor_id,
+            ref_type="service_request",
+            ref_id=ref_id,
+            notes=notes,
+        )
 
     # ----------------------------------------------------------------- stocks
 
@@ -571,31 +816,14 @@ class AssetService:
         change_type = payload.get("change_type") or "adjustment"
         delta = Decimal(str(payload["quantity"]))
 
-        if change_type in INBOUND_CHANGES:
-            effective = abs(delta)
-        elif change_type in OUTBOUND_CHANGES:
-            effective = -abs(delta)
-        else:
-            # `adjustment` carries the absolute target quantity.
-            effective = delta - stock.quantity
-
-        new_quantity = stock.quantity + effective
-        if new_quantity < 0:
-            raise BadRequestError("Stok tidak boleh menjadi negatif.")
-
-        stock.quantity = new_quantity
-        log = AssetStockLog(
-            tenant_id=tenant_id,
-            stock_id=stock.id,
-            actor_id=uuid.UUID(current_user.user_id),
+        await self._apply_stock_change(
+            stock,
             change_type=change_type,
-            quantity=effective,
-            quantity_after=new_quantity,
+            quantity=delta,
+            actor_id=uuid.UUID(current_user.user_id),
             ref_type="manual",
             notes=payload.get("notes"),
         )
-        await self.repo.add_stock_log(log)
-        await self.db.flush()
 
         item = await self.repo.get_item(tenant_id, stock.item_id)
         return serialize_stock(
@@ -605,6 +833,50 @@ class AssetService:
             location_name=await self._location_name(tenant_id, stock.location_id),
             min_stock_threshold=item.min_stock_threshold if item else None,
         )
+
+    async def _apply_stock_change(
+        self,
+        stock: AssetStock,
+        *,
+        change_type: str,
+        quantity: Decimal,
+        actor_id: uuid.UUID | None,
+        ref_type: str | None = "manual",
+        ref_id: uuid.UUID | None = None,
+        notes: str | None = None,
+    ) -> Decimal:
+        """Terapkan satu mutasi stok dan catat di ledger.
+
+        Dipakai bersama oleh penyesuaian manual maupun mutasi yang dipicu
+        modul lain (mis. pengajuan layanan).
+        """
+        if change_type in INBOUND_CHANGES:
+            effective = abs(quantity)
+        elif change_type in OUTBOUND_CHANGES:
+            effective = -abs(quantity)
+        else:
+            # `adjustment` carries the absolute target quantity.
+            effective = quantity - stock.quantity
+
+        new_quantity = stock.quantity + effective
+        if new_quantity < 0:
+            raise BadRequestError("Stok tidak boleh menjadi negatif.")
+
+        stock.quantity = new_quantity
+        log = AssetStockLog(
+            tenant_id=stock.tenant_id,
+            stock_id=stock.id,
+            actor_id=actor_id,
+            change_type=change_type,
+            quantity=effective,
+            quantity_after=new_quantity,
+            ref_type=ref_type,
+            ref_id=ref_id,
+            notes=notes,
+        )
+        await self.repo.add_stock_log(log)
+        await self.db.flush()
+        return new_quantity
 
     async def list_stock_logs(
         self, tenant_id: uuid.UUID, stock_id: uuid.UUID, *, limit: int = 50

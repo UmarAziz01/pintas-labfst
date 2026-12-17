@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { Boxes, FolderTree, MapPin, Package, ScanLine } from "lucide-react"
+import { Activity, Boxes, FolderTree, MapPin, Package, ScanLine } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { PageHeader } from "@/components/PageHeader"
 import { useEffectivePermissions } from "@/core/auth/useEffectivePermissions"
@@ -18,13 +18,21 @@ import { UnitsPanel } from "@/features/inventory/components/UnitsPanel"
 import { StocksPanel } from "@/features/inventory/components/StocksPanel"
 import { CategoriesPanel } from "@/features/inventory/components/CategoriesPanel"
 import { LocationsPanel } from "@/features/inventory/components/LocationsPanel"
+import { InventoryStatusPanel } from "@/features/inventory/components/InventoryStatusPanel"
 import { useDocumentTitle } from "@/hooks/useDocumentTitle"
 import { cn } from "cn"
 
-type InventoryTab = "items" | "units" | "stocks" | "categories" | "locations"
+type InventoryTab =
+  | "items"
+  | "status"
+  | "units"
+  | "stocks"
+  | "categories"
+  | "locations"
 
 const TABS: { key: InventoryTab; label: string; icon: typeof Package }[] = [
   { key: "items", label: "Katalog Item", icon: Package },
+  { key: "status", label: "Status Barang", icon: Activity },
   { key: "units", label: "Unit Fisik", icon: ScanLine },
   { key: "stocks", label: "Stok & Mutasi", icon: Boxes },
   { key: "categories", label: "Kategori", icon: FolderTree },
@@ -112,6 +120,7 @@ export default function InventoryCatalogPage() {
           {tab === "items" ? (
             <ItemsPanel categories={categories} canManage={canManage} />
           ) : null}
+          {tab === "status" ? <InventoryStatusPanel /> : null}
           {tab === "units" ? (
             <UnitsPanel
               items={items}

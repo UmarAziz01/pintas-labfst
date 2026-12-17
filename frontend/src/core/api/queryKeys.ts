@@ -10,6 +10,13 @@ export const queryKeys = {
       ["public", tenantSlug, "calendar", filters ?? {}] as const,
     verifyLetter: (qrToken: string) => ["public", "verify", "letter", qrToken] as const,
     verifyBooking: (qrToken: string) => ["public", "verify", "booking", qrToken] as const,
+    rooms: (tenantSlug = getActiveTenantSlug()) => ["public", tenantSlug, "rooms"] as const,
+    assetItems: (pool?: string | null, tenantSlug = getActiveTenantSlug()) =>
+      ["public", tenantSlug, "assetItems", pool ?? "all"] as const,
+    verifiers: (tenantSlug = getActiveTenantSlug()) =>
+      ["public", tenantSlug, "verifiers"] as const,
+    approvalInfo: (token: string | null) =>
+      ["public", "approval", token ?? "none"] as const,
   },
   approvals: {
     inbox: (tenantSlug = getActiveTenantSlug()) => ["approvals", tenantSlug, "inbox"] as const,
@@ -32,6 +39,11 @@ export const queryKeys = {
   practicums: {
     list: (tenantSlug = getActiveTenantSlug()) => ["practicums", tenantSlug, "list"] as const,
   },
+  lettering: {
+    all: (tenantSlug = getActiveTenantSlug()) => ["lettering", tenantSlug] as const,
+    sequences: (year?: number, tenantSlug = getActiveTenantSlug()) =>
+      ["lettering", tenantSlug, "sequences", year ?? "all"] as const,
+  },
   inventory: {
     all: (tenantSlug = getActiveTenantSlug()) => ["inventory", tenantSlug] as const,
     categories: (tenantSlug = getActiveTenantSlug()) =>
@@ -46,6 +58,10 @@ export const queryKeys = {
       ["inventory", tenantSlug, "stocks", filters ?? {}] as const,
     stockLogs: (stockId: string | null, tenantSlug = getActiveTenantSlug()) =>
       ["inventory", tenantSlug, "stockLogs", stockId] as const,
+    summary: (tenantSlug = getActiveTenantSlug()) =>
+      ["inventory", tenantSlug, "summary"] as const,
+    borrowers: (itemId: string | null, tenantSlug = getActiveTenantSlug()) =>
+      ["inventory", tenantSlug, "borrowers", itemId] as const,
   },
   bookings: {
     list: (tenantSlug = getActiveTenantSlug()) => ["bookings", tenantSlug, "list"] as const,
@@ -62,6 +78,17 @@ export const queryKeys = {
   },
   portal: {
     apps: (tenantSlug = getActiveTenantSlug()) => ["portal", tenantSlug, "apps"] as const,
+  },
+  serviceRequests: {
+    all: (tenantSlug = getActiveTenantSlug()) => ["serviceRequests", tenantSlug] as const,
+    list: (filters?: unknown, tenantSlug = getActiveTenantSlug()) =>
+      ["serviceRequests", tenantSlug, "list", filters ?? {}] as const,
+    detail: (id: string | null, tenantSlug = getActiveTenantSlug()) =>
+      ["serviceRequests", tenantSlug, "detail", id] as const,
+    summary: (category?: string | null, tenantSlug = getActiveTenantSlug()) =>
+      ["serviceRequests", tenantSlug, "summary", category ?? "all"] as const,
+    serviceTypes: (category?: string | null, tenantSlug = getActiveTenantSlug()) =>
+      ["serviceRequests", tenantSlug, "serviceTypes", category ?? "all"] as const,
   },
   storage: {
     all: () => ["storage"] as const,

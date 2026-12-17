@@ -169,6 +169,7 @@ async def list_items(
     tracking_mode: Annotated[str | None, Query()] = None,
     is_active: Annotated[bool | None, Query()] = None,
     is_loanable: Annotated[bool | None, Query()] = None,
+    pool: Annotated[str | None, Query()] = None,
     search: Annotated[str | None, Query(max_length=150)] = None,
 ) -> dict:
     """List the tenant's catalogue of materials and equipment."""
@@ -178,6 +179,7 @@ async def list_items(
         tracking_mode=tracking_mode,
         is_active=is_active,
         is_loanable=is_loanable,
+        pool=pool,
         search=search,
         page=pagination.page,
         per_page=pagination.per_page,
@@ -186,6 +188,18 @@ async def list_items(
         page=pagination.page, per_page=pagination.per_page, total=total
     )
     return success_response(data=rows, message="Asset items retrieved.", meta=meta.model_dump())
+
+
+@router.get("/items/next-code")
+async def suggest_item_code(
+    _: Annotated[CurrentUser, Depends(require_permission("asset:read"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    prefix: Annotated[str, Query(min_length=1, max_length=40)] = "ALT",
+) -> dict:
+    """Suggest the next custom item code for a given prefix."""
+    data = await _service(db).next_item_code(_tenant_id(tenant_ctx), prefix)
+    return success_response(data={"code": data}, message="Item code suggestion generated.")
 
 
 @router.get("/items/{item_id}")
@@ -240,6 +254,29 @@ async def delete_item(
     result = await _service(db).delete_item(_tenant_id(tenant_ctx), item_id)
     await db.commit()
     return success_response(data=result, message="Asset item deleted.")
+
+
+@router.get("/items/{item_id}/borrowers")
+async def list_item_borrowers(
+    item_id: uuid.UUID,
+    _: Annotated[CurrentUser, Depends(require_permission("asset:read"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """List units of one item that are currently borrowed."""
+    rows = await _service(db).list_item_borrowers(_tenant_id(tenant_ctx), item_id)
+    return success_response(data=rows, message="Active borrowers retrieved.")
+
+
+@router.get("/summary")
+async def inventory_summary(
+    _: Annotated[CurrentUser, Depends(require_permission("asset:read"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Return inventory KPI counters for the dashboard."""
+    data = await _service(db).inventory_summary(_tenant_id(tenant_ctx))
+    return success_response(data=data, message="Inventory summary retrieved.")
 
 
 # -------------------------------------------------------------------- units

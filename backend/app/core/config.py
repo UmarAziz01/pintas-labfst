@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     PORT: int = 8001
     API_V1_PREFIX: str = "/api/v1"
     ROOT_DOMAIN: str = "sinflab.my.id"
+    # Tenant milik portal publik. Dipakai sebagai fallback untuk pengunjung
+    # anonim yang membuka landing page tanpa header tenant.
+    PUBLIC_PORTAL_TENANT_SLUG: str = ""
     FRONTEND_BASE_URL: str = "https://sinflab.my.id"
     CORS_ORIGINS: list[str] = Field(
         default_factory=lambda: [

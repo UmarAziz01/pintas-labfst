@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { Loader2, Pencil, Plus, Search, Trash2 } from "lucide-react"
+import { Loader2, Pencil, Plus, Search, Trash2, Users } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
@@ -12,14 +12,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import {
+  POOL_LABEL,
+  STOCK_STATUS_LABEL,
   TRACKING_MODE_LABEL,
   useAssetItems,
   useDeleteAssetItem,
   type AssetCategory,
   type AssetItem,
+  type StockPool,
+  type StockStatus,
   type TrackingMode,
 } from "@/features/inventory/api/useAssets"
 import { AssetItemFormDialog } from "@/features/inventory/components/AssetItemFormDialog"
+import { ItemBorrowersDialog } from "@/features/inventory/components/ItemBorrowersDialog"
 
 interface ItemsPanelProps {
   categories: AssetCategory[]
@@ -27,28 +32,53 @@ interface ItemsPanelProps {
 }
 
 const TRACKING_MODES = Object.keys(TRACKING_MODE_LABEL) as TrackingMode[]
+const POOLS = Object.keys(POOL_LABEL) as StockPool[]
+const STOCK_STATUSES = Object.keys(STOCK_STATUS_LABEL) as StockStatus[]
+
+/** Warna badge status stok. */
+const STATUS_VARIANT: Record<
+  StockStatus,
+  "default" | "secondary" | "outline" | "destructive"
+> = {
+  available: "default",
+  partially_borrowed: "outline",
+  low_stock: "secondary",
+  out_of_stock: "destructive",
+  has_damaged: "destructive",
+}
 
 export function ItemsPanel({ categories, canManage }: ItemsPanelProps) {
   const [search, setSearch] = useState("")
   const [categoryId, setCategoryId] = useState("")
   const [trackingMode, setTrackingMode] = useState<TrackingMode | "">("")
+  const [pool, setPool] = useState<StockPool | "">("")
+  const [stockStatus, setStockStatus] = useState<StockStatus | "">("")
   const [isActive, setIsActive] = useState<"active" | "all" | "inactive">("all")
 
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<AssetItem | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<AssetItem | null>(null)
   const [formSession, setFormSession] = useState(0)
+  const [borrowersItem, setBorrowersItem] = useState<AssetItem | null>(null)
 
   const itemsQ = useAssetItems({
     search: search.trim() || undefined,
     categoryId: categoryId || null,
     trackingMode: trackingMode || null,
+    pool: pool || null,
     isActive: isActive === "all" ? null : isActive === "active",
     perPage: 100,
   })
   const deleteItem = useDeleteAssetItem()
 
-  const items = useMemo(() => itemsQ.data?.items ?? [], [itemsQ.data])
+  const allItems = useMemo(() => itemsQ.data?.items ?? [], [itemsQ.data])
+  const items = useMemo(
+    () =>
+      stockStatus
+        ? allItems.filter((item) => item.stock_status === stockStatus)
+        : allItems,
+    [allItems, stockStatus],
+  )
   const total = itemsQ.data?.meta?.total ?? 0
 
   const openCreate = () => {
@@ -77,7 +107,7 @@ export function ItemsPanel({ categories, canManage }: ItemsPanelProps) {
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari nama, merek, atau model..."
+            placeholder="Cari nama, kode, merek, atau model..."
             className="h-8 max-w-xs pl-7"
           />
         </div>
@@ -106,6 +136,30 @@ export function ItemsPanel({ categories, canManage }: ItemsPanelProps) {
           ))}
         </select>
         <select
+          value={pool}
+          onChange={(e) => setPool(e.target.value as StockPool | "")}
+          className="h-8 rounded-md border border-input bg-background px-2.5 text-sm"
+        >
+          <option value="">Semua alokasi stok</option>
+          {POOLS.map((p) => (
+            <option key={p} value={p}>
+              {POOL_LABEL[p]}
+            </option>
+          ))}
+        </select>
+        <select
+          value={stockStatus}
+          onChange={(e) => setStockStatus(e.target.value as StockStatus | "")}
+          className="h-8 rounded-md border border-input bg-background px-2.5 text-sm"
+        >
+          <option value="">Semua status barang</option>
+          {STOCK_STATUSES.map((s) => (
+            <option key={s} value={s}>
+              {STOCK_STATUS_LABEL[s]}
+            </option>
+          ))}
+        </select>
+        <select
           value={isActive}
           onChange={(e) => setIsActive(e.target.value as "active" | "all" | "inactive")}
           className="h-8 rounded-md border border-input bg-background px-2.5 text-sm"
@@ -122,7 +176,10 @@ export function ItemsPanel({ categories, canManage }: ItemsPanelProps) {
         )}
       </div>
 
-      <p className="text-xs text-muted-foreground">{total} item dalam katalog.</p>
+      <p className="text-xs text-muted-foreground">
+        {total} item dalam katalog
+        {stockStatus ? ` · difilter status: ${STOCK_STATUS_LABEL[stockStatus]}` : ""}.
+      </p>
 
       {itemsQ.isLoading ? (
         <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
@@ -135,23 +192,25 @@ export function ItemsPanel({ categories, canManage }: ItemsPanelProps) {
         </p>
       ) : (
         <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full min-w-[54rem] text-sm">
+          <table className="w-full min-w-[68rem] text-sm">
             <thead className="bg-muted/50">
               <tr className="text-left">
+                <th className="px-3 py-2 font-medium">Kode Barang</th>
                 <th className="px-3 py-2 font-medium">Nama Item</th>
                 <th className="px-3 py-2 font-medium">Kategori</th>
-                <th className="px-3 py-2 font-medium">Merek / Model</th>
+                <th className="px-3 py-2 font-medium">Alokasi Stok</th>
                 <th className="px-3 py-2 font-medium">Mode</th>
-                <th className="px-3 py-2 text-right font-medium">Unit</th>
-                <th className="px-3 py-2 text-right font-medium">Stok</th>
-                <th className="px-3 py-2 text-right font-medium">Min. Stok</th>
-                <th className="px-3 py-2 font-medium">Status</th>
+                <th className="px-3 py-2 text-right font-medium">Tersedia</th>
+                <th className="px-3 py-2 text-right font-medium">Dipinjam</th>
+                <th className="px-3 py-2 text-right font-medium">Rusak</th>
+                <th className="px-3 py-2 font-medium">Status Barang</th>
                 {canManage && <th className="px-3 py-2 text-right font-medium">Aksi</th>}
               </tr>
             </thead>
             <tbody>
               {items.map((item) => (
                 <tr key={item.id} className="border-t">
+                  <td className="px-3 py-2 font-mono text-xs">{item.code ?? "—"}</td>
                   <td className="px-3 py-2">
                     <div className="font-medium">{item.name}</div>
                     {item.description ? (
@@ -163,37 +222,39 @@ export function ItemsPanel({ categories, canManage }: ItemsPanelProps) {
                   <td className="px-3 py-2 text-muted-foreground">
                     {item.category_name ?? "—"}
                   </td>
-                  <td className="px-3 py-2 text-muted-foreground">
-                    {[item.brand, item.model].filter(Boolean).join(" — ") || "—"}
+                  <td className="px-3 py-2">
+                    <Badge variant="outline">{POOL_LABEL[item.pool] ?? item.pool}</Badge>
                   </td>
                   <td className="px-3 py-2">
                     <Badge variant="outline">
                       {TRACKING_MODE_LABEL[item.tracking_mode] ?? item.tracking_mode}
                     </Badge>
                   </td>
-                  <td className="px-3 py-2 text-right font-mono">{item.unit_count}</td>
                   <td className="px-3 py-2 text-right font-mono">
-                    {item.stock_quantity}
+                    {item.available_qty}
                     {item.unit_name ? ` ${item.unit_name}` : ""}
                   </td>
-                  <td className="px-3 py-2 text-right font-mono text-muted-foreground">
-                    {item.min_stock_threshold != null
-                      ? item.min_stock_threshold
-                      : "—"}
-                  </td>
+                  <td className="px-3 py-2 text-right font-mono">{item.borrowed_qty}</td>
+                  <td className="px-3 py-2 text-right font-mono">{item.damaged_qty}</td>
                   <td className="px-3 py-2">
                     <div className="flex flex-wrap gap-1">
-                      <Badge variant={item.is_active ? "default" : "secondary"}>
-                        {item.is_active ? "Aktif" : "Nonaktif"}
+                      <Badge variant={STATUS_VARIANT[item.stock_status] ?? "outline"}>
+                        {STOCK_STATUS_LABEL[item.stock_status] ?? item.stock_status}
                       </Badge>
-                      {item.is_loanable ? (
-                        <Badge variant="outline">Dapat dipinjam</Badge>
-                      ) : null}
+                      {item.is_active ? null : <Badge variant="secondary">Nonaktif</Badge>}
                     </div>
                   </td>
                   {canManage && (
                     <td className="px-3 py-2">
                       <div className="flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setBorrowersItem(item)}
+                          title="Peminjam aktif"
+                        >
+                          <Users className="h-4 w-4" />
+                        </Button>
                         <Button
                           variant="ghost"
                           size="sm"
@@ -226,6 +287,12 @@ export function ItemsPanel({ categories, canManage }: ItemsPanelProps) {
         onOpenChange={setFormOpen}
         item={editing}
         categories={categories}
+      />
+
+      <ItemBorrowersDialog
+        open={Boolean(borrowersItem)}
+        onOpenChange={(open) => !open && setBorrowersItem(null)}
+        item={borrowersItem}
       />
 
       <Dialog

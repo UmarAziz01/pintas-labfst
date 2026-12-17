@@ -72,7 +72,33 @@ LIFECYCLE_STATUSES = (
 CONDITION_GOOD = "good"
 CONDITION_LIGHT_DAMAGE = "light_damage"
 CONDITION_HEAVY_DAMAGE = "heavy_damage"
-CONDITION_STATUSES = (CONDITION_GOOD, CONDITION_LIGHT_DAMAGE, CONDITION_HEAVY_DAMAGE)
+#: Unit hilang (tidak kembali sama sekali) — dipakai saat pengembalian alat.
+CONDITION_LOST = "lost"
+CONDITION_STATUSES = (
+    CONDITION_GOOD,
+    CONDITION_LIGHT_DAMAGE,
+    CONDITION_HEAVY_DAMAGE,
+    CONDITION_LOST,
+)
+
+#: Stock pool — pemisahan stok antara kebutuhan Praktikum dan Penelitian.
+POOL_PRACTICUM = "praktikum"
+POOL_RESEARCH = "penelitian"
+POOLS = (POOL_PRACTICUM, POOL_RESEARCH)
+
+#: Status barang turunan dari kombinasi stok & unit fisik.
+STATUS_AVAILABLE = "available"
+STATUS_PARTIALLY_BORROWED = "partially_borrowed"
+STATUS_LOW_STOCK = "low_stock"
+STATUS_OUT_OF_STOCK = "out_of_stock"
+STATUS_HAS_DAMAGED = "has_damaged"
+STOCK_STATUSES = (
+    STATUS_AVAILABLE,
+    STATUS_PARTIALLY_BORROWED,
+    STATUS_LOW_STOCK,
+    STATUS_OUT_OF_STOCK,
+    STATUS_HAS_DAMAGED,
+)
 
 #: Stock mutation kinds recorded in the ledger.
 CHANGE_STOCK_IN = "stock_in"
@@ -160,6 +186,15 @@ class AssetItem(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixin):
         Index("ix_asset_items_tenant_category", "tenant_id", "category_id"),
         Index("ix_asset_items_tenant_name", "tenant_id", "name"),
         Index("ix_asset_items_tenant_tracking_mode", "tenant_id", "tracking_mode"),
+        Index("ix_asset_items_tenant_pool", "tenant_id", "pool"),
+        # Partial so a soft-deleted item releases its code for reuse.
+        Index(
+            "uq_asset_items_tenant_code",
+            "tenant_id",
+            "code",
+            unique=True,
+            postgresql_where=text("code IS NOT NULL AND deleted_at IS NULL"),
+        ),
     )
 
     category_id: Mapped[uuid.UUID] = mapped_column(
@@ -167,6 +202,7 @@ class AssetItem(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixin):
         ForeignKey("asset_categories.id", ondelete="RESTRICT"),
         nullable=False,
     )
+    code: Mapped[str | None] = mapped_column(String(60), nullable=True)
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     brand: Mapped[str | None] = mapped_column(String(100), nullable=True)
     model: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -176,6 +212,12 @@ class AssetItem(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixin):
         nullable=False,
         default=TRACKING_INDIVIDUAL,
         server_default=text("'individual'"),
+    )
+    pool: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=POOL_RESEARCH,
+        server_default=text("'penelitian'"),
     )
     unit_name: Mapped[str | None] = mapped_column(String(30), nullable=True)
     min_stock_threshold: Mapped[Decimal | None] = mapped_column(
@@ -197,7 +239,12 @@ class AssetUnit(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixin):
     __table_args__ = (
         UniqueConstraint("tenant_id", "id", name="uq_asset_units_tenant_id"),
         Index("ix_asset_units_tenant_item", "tenant_id", "item_id"),
-        Index("ix_asset_units_tenant_location_status", "tenant_id", "location_id", "lifecycle_status"),
+        Index(
+            "ix_asset_units_tenant_location_status",
+            "tenant_id",
+            "location_id",
+            "lifecycle_status",
+        ),
         Index("ix_asset_units_tenant_serial", "tenant_id", "serial_number"),
         # Partial: only labelled units compete for the asset code.
         Index(
@@ -289,10 +336,12 @@ class AssetStockLog(Base, UUIDMixin, TenantMixin):
         ForeignKey("asset_stocks.id", ondelete="CASCADE"),
         nullable=False,
     )
-    actor_id: Mapped[uuid.UUID] = mapped_column(
+    #: Pelaku perubahan. Nullable karena mutasi stok yang dipicu sistem
+    #: (mis. pengajuan layanan) tidak selalu memiliki	user pemohon.
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="RESTRICT"),
-        nullable=False,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
     )
     change_type: Mapped[str] = mapped_column(String(20), nullable=False)
     quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False)
@@ -349,26 +398,51 @@ def serialize_item(
     category_name: str | None = None,
     unit_count: int = 0,
     stock_quantity: Decimal = Decimal("0"),
+    available_qty: Decimal = Decimal("0"),
+    borrowed_qty: Decimal = Decimal("0"),
+    damaged_qty: Decimal = Decimal("0"),
 ) -> dict[str, Any]:
+    threshold = (
+        float(item.min_stock_threshold) if item.min_stock_threshold is not None else None
+    )
+    available = float(available_qty)
+    borrowed = float(borrowed_qty)
+    damaged = float(damaged_qty)
+
+    if damaged > 0:
+        status = STATUS_HAS_DAMAGED
+    elif available <= 0 and borrowed > 0:
+        status = STATUS_OUT_OF_STOCK
+    elif borrowed > 0:
+        status = STATUS_PARTIALLY_BORROWED
+    elif threshold is not None and available < threshold:
+        status = STATUS_LOW_STOCK
+    else:
+        status = STATUS_AVAILABLE
+
     return {
         "id": str(item.id),
         "tenant_id": str(item.tenant_id),
         "category_id": str(item.category_id),
         "category_name": category_name,
+        "code": item.code,
         "name": item.name,
         "brand": item.brand,
         "model": item.model,
         "description": item.description,
         "tracking_mode": item.tracking_mode,
+        "pool": item.pool,
         "unit_name": item.unit_name,
-        "min_stock_threshold": (
-            float(item.min_stock_threshold) if item.min_stock_threshold is not None else None
-        ),
+        "min_stock_threshold": threshold,
         "is_loanable": item.is_loanable,
         "loan_rules": item.loan_rules or {},
         "is_active": item.is_active,
         "unit_count": unit_count,
         "stock_quantity": float(stock_quantity),
+        "available_qty": available,
+        "borrowed_qty": borrowed,
+        "damaged_qty": damaged,
+        "stock_status": status,
         "created_at": item.created_at.isoformat() if item.created_at else None,
         "updated_at": item.updated_at.isoformat() if item.updated_at else None,
     }
@@ -434,7 +508,7 @@ def serialize_stock_log(log: AssetStockLog) -> dict[str, Any]:
     return {
         "id": str(log.id),
         "stock_id": str(log.stock_id),
-        "actor_id": str(log.actor_id),
+        "actor_id": str(log.actor_id) if log.actor_id else None,
         "change_type": log.change_type,
         "quantity": float(log.quantity),
         "quantity_after": float(log.quantity_after),

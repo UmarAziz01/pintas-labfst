@@ -10,6 +10,13 @@ import { apiClient } from "@/core/api/client"
 import { queryKeys } from "@/core/api/queryKeys"
 
 export type TrackingMode = "individual" | "quantity" | "consumable"
+export type StockPool = "praktikum" | "penelitian"
+export type StockStatus =
+  | "available"
+  | "partially_borrowed"
+  | "low_stock"
+  | "out_of_stock"
+  | "has_damaged"
 export type LifecycleStatus =
   | "available"
   | "reserved"
@@ -32,6 +39,20 @@ export const TRACKING_MODE_LABEL: Record<TrackingMode, string> = {
   individual: "Individual (per unit)",
   quantity: "Kuantitas (per lokasi)",
   consumable: "Habis Pakai",
+}
+
+/** Alokasi stok: kebutuhan praktikum versus penelitian. */
+export const POOL_LABEL: Record<StockPool, string> = {
+  praktikum: "Praktikum",
+  penelitian: "Penelitian",
+}
+
+export const STOCK_STATUS_LABEL: Record<StockStatus, string> = {
+  available: "Tersedia",
+  partially_borrowed: "Sebagian Dipinjam",
+  low_stock: "Stok Menipis",
+  out_of_stock: "Habus / Dipinjam Semua",
+  has_damaged: "Ada Unit Rusak-Terkunci",
 }
 
 export const LIFECYCLE_LABEL: Record<LifecycleStatus, string> = {
@@ -87,11 +108,13 @@ export interface AssetItem {
   tenant_id: string
   category_id: string
   category_name: string | null
+  code: string | null
   name: string
   brand: string | null
   model: string | null
   description: string | null
   tracking_mode: TrackingMode
+  pool: StockPool
   unit_name: string | null
   min_stock_threshold: number | null
   is_loanable: boolean
@@ -99,8 +122,26 @@ export interface AssetItem {
   is_active: boolean
   unit_count: number
   stock_quantity: number
+  available_qty: number
+  borrowed_qty: number
+  damaged_qty: number
+  stock_status: StockStatus
   created_at: string | null
   updated_at: string | null
+}
+
+/** Unit fisik yang sedang dipinjam beserta konteks peminjaman terakhir. */
+export interface AssetBorrower extends AssetUnit {
+  loaned_at: string | null
+}
+
+/** Ringkasan KPI inventaris untuk tab Status Barang. */
+export interface InventorySummary {
+  total_items: number
+  available_units: number
+  borrowed_units: number
+  damaged_units: number
+  stock_quantity: number
 }
 
 export interface AssetUnit {
@@ -162,6 +203,7 @@ export interface AssetListMeta {
 export interface ItemFilters {
   categoryId?: string | null
   trackingMode?: TrackingMode | null
+  pool?: StockPool | null
   isActive?: boolean | null
   isLoanable?: boolean | null
   search?: string
@@ -205,10 +247,12 @@ export interface LocationInput {
 export interface ItemInput {
   category_id: string
   name: string
+  code?: string | null
   brand?: string | null
   model?: string | null
   description?: string | null
   tracking_mode: TrackingMode
+  pool?: StockPool
   unit_name?: string | null
   min_stock_threshold?: number | null
   is_loanable?: boolean
@@ -275,6 +319,7 @@ export function useAssetItems(filters: ItemFilters = {}) {
   const params: Record<string, string | number | boolean> = {}
   if (filters.categoryId) params.category_id = filters.categoryId
   if (filters.trackingMode) params.tracking_mode = filters.trackingMode
+  if (filters.pool) params.pool = filters.pool
   if (filters.isActive !== undefined && filters.isActive !== null) {
     params.is_active = filters.isActive
   }
@@ -337,6 +382,38 @@ export function useAssetStockLogs(stockId: string | null) {
     queryFn: async () =>
       unwrap<AssetStockLog[]>(await apiClient.get(`/assets/stocks/${stockId}/logs`)),
     enabled: Boolean(stockId),
+  })
+}
+
+/** Ringkasan KPI inventaris: total item, unit tersedia, dipinjam, dan terkunci. */
+export function useInventorySummary(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.inventory.summary(),
+    queryFn: async () =>
+      unwrap<InventorySummary>(await apiClient.get("/assets/summary")),
+    enabled,
+  })
+}
+
+/** Daftar peminjam aktif untuk satu item (unit berstatus dipinjam). */
+export function useItemBorrowers(itemId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.inventory.borrowers(itemId),
+    queryFn: async () =>
+      unwrap<AssetBorrower[]>(
+        await apiClient.get(`/assets/items/${itemId}/borrowers`),
+      ),
+    enabled: Boolean(itemId),
+  })
+}
+
+/** Minta kode barang berikutnya dari server (tombol "Generate Kode Otomatis"). */
+export function useGenerateItemCode() {
+  return useMutation({
+    mutationFn: async (prefix: string) =>
+      unwrap<{ code: string }>(
+        await apiClient.get("/assets/items/next-code", { params: { prefix } }),
+      ),
   })
 }
 

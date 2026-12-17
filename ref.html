@@ -1,0 +1,2403 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SINF Lab Portal — Sistem Manajemen & Tracing Layanan FST</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 font-sans antialiased selection:bg-emerald-700 selection:text-white">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Main App Wrapper -->
+  <div class="min-h-screen flex flex-col md:flex-row">
+
+    <!-- Mobile Top Header -->
+    <div class="md:hidden flex items-center justify-between bg-white border-b border-slate-200 px-4 py-3 sticky top-0 z-30">
+      <div class="flex items-center gap-2.5">
+        <div class="w-7 h-7 rounded-lg bg-emerald-700 text-white flex items-center justify-center font-bold text-xs tracking-tight">SL</div>
+        <span class="font-semibold text-sm tracking-tight text-slate-900">SINF Lab Portal</span>
+      </div>
+      <button onclick="toggleMobileSidebar()" class="p-2 rounded-lg text-slate-600 hover:bg-slate-100">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+    </div>
+
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebar-backdrop" onclick="toggleMobileSidebar()" class="fixed inset-0 bg-slate-900/30 z-30 hidden md:hidden"></div>
+
+    <!-- Sidebar Navigation -->
+    <aside id="sidebar" class="fixed md:sticky top-0 left-0 z-40 h-screen w-64 bg-white border-r border-slate-200 flex flex-col justify-between transition-transform duration-200 -translate-x-full md:translate-x-0 shrink-0">
+      <div class="p-4 overflow-y-auto">
+        <!-- Brand -->
+        <div class="flex items-center gap-2.5 px-2 py-1.5 mb-6">
+          <div class="w-8 h-8 rounded-lg bg-emerald-700 text-white flex items-center justify-center font-bold text-xs tracking-tight">SL</div>
+          <div>
+            <h1 class="font-semibold text-sm tracking-tight text-slate-900 leading-none">SINF Lab Portal</h1>
+            <p class="text-[11px] text-slate-500 mt-1">Lab Terpadu FST • Aslab</p>
+          </div>
+        </div>
+
+        <!-- Menu Group 1: Pengajuan Layanan -->
+        <div class="mb-6">
+          <div class="px-2 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Pengajuan Layanan
+          </div>
+          <nav class="space-y-1">
+            <button onclick="navigateView('tracing', 'ALL')" id="nav-tracing-ALL" class="nav-item w-full flex items-center justify-between px-2.5 py-2 text-sm font-medium rounded-lg transition-colors bg-emerald-50/80 text-emerald-900 border border-emerald-200/70">
+              <span class="flex items-center gap-2.5">
+                <svg class="w-4 h-4 text-emerald-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+                Semua Pengajuan
+              </span>
+              <span id="badge-all" class="text-xs font-semibold px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800">0</span>
+            </button>
+
+            <button onclick="navigateView('tracing', 'INTERNAL')" id="nav-tracing-INTERNAL" class="nav-item w-full flex items-center justify-between px-2.5 py-2 text-sm font-medium rounded-lg transition-colors text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+              <span class="flex items-center gap-2.5">
+                <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+                Layanan Internal
+              </span>
+              <span id="badge-internal" class="text-xs font-medium px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">0</span>
+            </button>
+
+            <button onclick="navigateView('tracing', 'EKSTERNAL')" id="nav-tracing-EKSTERNAL" class="nav-item w-full flex items-center justify-between px-2.5 py-2 text-sm font-medium rounded-lg transition-colors text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+              <span class="flex items-center gap-2.5">
+                <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"/></svg>
+                Layanan Eksternal
+              </span>
+              <span id="badge-eksternal" class="text-xs font-medium px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">0</span>
+            </button>
+          </nav>
+        </div>
+
+        <!-- Menu Group 2: Operasional Lab -->
+        <div>
+          <div class="px-2 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Operasional Lab
+          </div>
+          <nav class="space-y-1">
+            <button onclick="navigateView('inventaris')" id="nav-inventaris" class="nav-item w-full flex items-center justify-between px-2.5 py-2 text-sm font-medium rounded-lg transition-colors text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+              <span class="flex items-center gap-2.5">
+                <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
+                Inventaris Alat &amp; Bahan
+              </span>
+            </button>
+
+            <button onclick="navigateView('jadwal')" id="nav-jadwal" class="nav-item w-full flex items-center justify-between px-2.5 py-2 text-sm font-medium rounded-lg transition-colors text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+              <span class="flex items-center gap-2.5">
+                <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                Jadwal &amp; Ruang Lab
+              </span>
+            </button>
+
+            <button onclick="navigateView('asprak')" id="nav-asprak" class="nav-item w-full flex items-center justify-between px-2.5 py-2 text-sm font-medium rounded-lg transition-colors text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+              <span class="flex items-center gap-2.5">
+                <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                Data Asprak (Kaprodi)
+              </span>
+            </button>
+          </nav>
+        </div>
+      </div>
+
+      <!-- Sidebar Footer -->
+      <div class="p-4 border-t border-slate-200 bg-slate-50">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-full bg-teal-100 border border-teal-200 flex items-center justify-center text-xs font-semibold text-teal-800">AL</div>
+          <div class="min-w-0 flex-1">
+            <p class="text-xs font-medium text-slate-900 truncate">Aslab Koordinator FST</p>
+            <p class="text-[11px] text-slate-500 truncate">Format: .../Lab-FST/KODE/2026</p>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 min-w-0 flex flex-col">
+
+      <!-- =========================================================
+           VIEW 1: DASHBOARD TRACING PENGAJUAN
+           ========================================================= -->
+      <div id="view-tracing" class="p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-5">
+        
+        <!-- Header & Quick Action Buttons -->
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-2 text-xs text-slate-500 mb-1">
+              <span>Pengajuan Layanan</span>
+              <span>/</span>
+              <span id="breadcrumb-category" class="font-medium text-emerald-700">Semua Pengajuan</span>
+            </div>
+            <h2 id="page-title" class="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">Semua Pengajuan Layanan</h2>
+            <p id="page-subtitle" class="text-sm text-slate-500 mt-0.5">Tracing terpusat seluruh pengajuan layanan internal &amp; eksternal Lab-FST.</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button onclick="openPublicTrackerModal()" class="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-lg bg-white text-slate-800 border border-slate-300 hover:bg-slate-100 transition-colors cursor-pointer">
+              <svg class="w-4 h-4 text-teal-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+              <span>Cek Status Tiket (Tampilan Pemohon)</span>
+            </button>
+            <button onclick="openPublicFormModal()" class="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 transition-colors cursor-pointer">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+              <span>Form Pengajuan Publik (Tanpa Login)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Quick Status Tabs -->
+        <div class="border-b border-slate-200 overflow-x-auto">
+          <div class="flex items-center gap-1 min-w-max pb-px" id="status-tabs"></div>
+        </div>
+
+        <!-- Multi-Criteria Filter Bar -->
+        <div class="bg-white border border-slate-200 rounded-xl p-3.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+            <!-- Search Bar -->
+            <div class="lg:col-span-5 relative">
+              <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+              <input type="text" id="filter-search" oninput="renderTracingTable()" placeholder="Cari No. Tiket, No. Surat (/Lab-FST/...), Nama, NIM/NIP, Judul/MK..." class="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-emerald-600 transition-colors" />
+            </div>
+
+            <!-- Filter Jenis Layanan -->
+            <div class="lg:col-span-4">
+              <select id="filter-service" onchange="renderTracingTable()" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-emerald-600 text-slate-700"></select>
+            </div>
+
+            <!-- Filter Status Alat + Reset -->
+            <div class="lg:col-span-3 flex items-center gap-2">
+              <select id="filter-tool-status" onchange="renderTracingTable()" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-emerald-600 text-slate-700">
+                <option value="ALL">Semua Status Alat</option>
+                <option value="Belum Diambil">Belum Diambil</option>
+                <option value="Sudah Diambil">Sudah Diambil</option>
+                <option value="Belum Dikembalikan">Belum Dikembalikan</option>
+                <option value="Dikembalikan Belum Lengkap">Kembali Tidak Lengkap</option>
+                <option value="Dikembalikan Lengkap">Dikembalikan Lengkap</option>
+                <option value="Tanpa Alat">Tanpa Alat</option>
+              </select>
+              <button onclick="resetFilters()" title="Reset Filter" class="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors shrink-0">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tracing Table -->
+        <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th class="py-3 px-4">Nomor Tiket &amp; Nomor Surat</th>
+                  <th class="py-3 px-4">Pemohon &amp; Layanan</th>
+                  <th class="py-3 px-4">Jadwal &amp; Ruang</th>
+                  <th class="py-3 px-4">Status Pengajuan</th>
+                  <th class="py-3 px-4">Status Alat &amp; Tanggungan</th>
+                  <th class="py-3 px-4 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="tracing-table-body" class="divide-y divide-slate-200 text-sm"></tbody>
+            </table>
+          </div>
+          <div id="tracing-empty-state" class="hidden py-12 px-4 text-center">
+            <p class="text-sm font-medium text-slate-900">Tidak ada pengajuan ditemukan</p>
+            <p class="text-xs text-slate-500 mt-1">Ubah filter pencarian atau pilih tab status lainnya.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- =========================================================
+           VIEW 2: INVENTARIS ALAT & BAHAN (TERPISAH PRAKTIKUM VS PENELITIAN)
+           ========================================================= -->
+      <div id="view-inventaris" class="hidden p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h2 class="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">Inventaris Alat &amp; Bahan</h2>
+            <p class="text-sm text-slate-500 mt-0.5">Kelola kode custom barang, pemisahan stok <strong>Praktikum</strong> &amp; <strong>Penelitian</strong>, serta pelacakan unit yang sedang dipinjam.</p>
+          </div>
+          <button onclick="openInventoryFormModal()" class="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 transition-colors cursor-pointer">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            <span>Tambah Alat / Bahan</span>
+          </button>
+        </div>
+
+        <!-- Summary KPI Cards -->
+        <div id="inventory-kpi-grid" class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"></div>
+
+        <!-- Filter & Tabs Bar -->
+        <div class="bg-white border border-slate-200 rounded-xl p-3.5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="setInvPoolTab('ALL')" id="inv-pool-ALL" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white transition-colors">
+                Semua Alokasi
+              </button>
+              <button onclick="setInvPoolTab('Praktikum')" id="inv-pool-Praktikum" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 transition-colors">
+                Stok Praktikum
+              </button>
+              <button onclick="setInvPoolTab('Penelitian')" id="inv-pool-Penelitian" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 transition-colors">
+                Stok Penelitian
+              </button>
+            </div>
+            <span class="text-[11px] text-slate-500">Klik badge <strong>Sedang Dipinjam</strong> untuk melacak tiket peminjam aktif.</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div class="sm:col-span-6 relative">
+              <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+              <input type="text" id="inv-filter-search" oninput="renderInventoryTable()" placeholder="Cari Kode Barang (ALT-..., BHN-...) atau Nama Alat / Bahan..." class="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-emerald-600 transition-colors" />
+            </div>
+            <div class="sm:col-span-3">
+              <select id="inv-filter-type" onchange="renderInventoryTable()" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-emerald-600 text-slate-700">
+                <option value="ALL">Semua Jenis (Alat &amp; Bahan)</option>
+                <option value="Alat">Alat</option>
+                <option value="Bahan">Bahan Habis Pakai</option>
+              </select>
+            </div>
+            <div class="sm:col-span-3">
+              <select id="inv-filter-status" onchange="renderInventoryTable()" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-emerald-600 text-slate-700">
+                <option value="ALL">Semua Status Barang</option>
+                <option value="Tersedia">Tersedia</option>
+                <option value="Sebagian Dipinjam">Sebagian Dipinjam</option>
+                <option value="Stok Menipis">Stok Menipis</option>
+                <option value="Habis / Dipinjam Semua">Habis / Dipinjam Semua</option>
+                <option value="HAS_DAMAGED">Ada Unit Rusak / Terkunci</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Inventory Table -->
+        <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th class="py-3 px-4">Kode Custom &amp; Nama Barang</th>
+                  <th class="py-3 px-4">Jenis &amp; Alokasi</th>
+                  <th class="py-3 px-4">Status Barang</th>
+                  <th class="py-3 px-4">Stok Tersedia</th>
+                  <th class="py-3 px-4">Sedang Dipinjam</th>
+                  <th class="py-3 px-4">Rusak (Terkunci)</th>
+                  <th class="py-3 px-4 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="inventory-table-body" class="divide-y divide-slate-200 text-sm"></tbody>
+            </table>
+          </div>
+          <div id="inventory-empty-state" class="hidden py-10 px-4 text-center">
+            <p class="text-sm font-medium text-slate-900">Tidak ada barang ditemukan</p>
+            <p class="text-xs text-slate-500 mt-1">Ubah kata kunci pencarian kode/nama barang atau reset filter status.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- =========================================================
+           VIEW 3: JADWAL & RUANG LAB
+           ========================================================= -->
+      <div id="view-jadwal" class="hidden p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-6">
+        <div>
+          <h2 class="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">Jadwal &amp; Ruang Lab</h2>
+          <p class="text-sm text-slate-500 mt-0.5">Daftar kegiatan terkonfirmasi (<strong>Approved</strong>) untuk pemantauan piket Aslab.</p>
+        </div>
+        <div id="schedule-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </div>
+
+      <!-- =========================================================
+           VIEW 4: DATA ASPRAK (PENGAJUAN KE KAPRODI)
+           ========================================================= -->
+      <div id="view-asprak" class="hidden p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-6">
+        <div>
+          <h2 class="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">Data Asprak (Pengajuan Kaprodi)</h2>
+          <p class="text-sm text-slate-500 mt-0.5">Daftar asisten praktikum resmi yang diajukan ke Kaprodi untuk penugasan layanan Praktikum (P).</p>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th class="py-3 px-4">Nama Asprak</th>
+                  <th class="py-3 px-4">NIM &amp; Angkatan</th>
+                  <th class="py-3 px-4">Mata Kuliah Diampu</th>
+                  <th class="py-3 px-4">Status Pengajuan Kaprodi</th>
+                </tr>
+              </thead>
+              <tbody id="asprak-table-body" class="divide-y divide-slate-200 text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </main>
+  </div>
+
+  <!-- =========================================================
+       SLIDE-OVER DETAIL TRACING DRAWER
+       ========================================================= -->
+  <div id="drawer-backdrop" onclick="closeDetailDrawer()" class="fixed inset-0 bg-slate-900/35 z-40 hidden"></div>
+  <aside id="detail-drawer" class="fixed top-0 right-0 z-50 h-screen w-full max-w-xl bg-white border-l border-slate-200 flex flex-col transition-transform duration-200 translate-x-full">
+    <div class="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-4 bg-slate-50">
+      <div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="drawer-ticket-id" class="font-mono text-xs font-bold text-slate-900">REQ-2026-081</span>
+          <span id="drawer-letter-no" class="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">081/Lab-FST/P/2026</span>
+          <span id="drawer-category-badge" class="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">INTERNAL</span>
+        </div>
+        <h3 id="drawer-service-name" class="text-base font-semibold text-slate-900 mt-1.5">Detail Layanan</h3>
+      </div>
+      <button onclick="closeDetailDrawer()" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 hover:text-slate-900">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <div id="drawer-content" class="flex-1 overflow-y-auto p-5 space-y-6 text-sm"></div>
+  </aside>
+
+  <!-- =========================================================
+       MODAL: FORM PENGAJUAN PUBLIK (TANPA LOGIN)
+       ========================================================= -->
+  <div id="public-modal-backdrop" class="fixed inset-0 bg-slate-900/40 z-50 hidden flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl overflow-hidden my-auto">
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div>
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">Akses Publik Tanpa Login</span>
+          <h3 class="text-base font-semibold text-slate-900 mt-1">Form Pengajuan Layanan Lab-FST</h3>
+        </div>
+        <button onclick="closePublicFormModal()" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 hover:text-slate-900">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <form id="public-submission-form" onsubmit="handlePublicFormSubmit(event)" class="p-6 space-y-4 max-h-[80vh] overflow-y-auto text-sm">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Kategori Pemohon *</label>
+            <select id="form-category" onchange="updateFormServiceOptions()" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-emerald-600">
+              <option value="INTERNAL">Internal (Mahasiswa / Dosen FST)</option>
+              <option value="EKSTERNAL">Eksternal (Mitra / Instansi Luar)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Jenis Layanan &amp; Kode Surat *</label>
+            <select id="form-service-type" onchange="toggleFormDynamicFields()" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-emerald-600"></select>
+          </div>
+        </div>
+
+        <!-- Preview Nomor Surat Otomatis -->
+        <div class="px-3.5 py-2.5 rounded-lg bg-teal-50/70 border border-teal-200 flex items-center justify-between text-xs">
+          <span class="text-teal-900 font-medium">Preview Format Surat Otomatis:</span>
+          <span id="preview-letter-code" class="font-mono font-bold text-teal-900">Nomor Surat: 089/Lab-FST/P/2026</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label id="label-applicant-name" class="block text-xs font-medium text-slate-700 mb-1">Nama Pemohon *</label>
+            <input type="text" id="form-applicant-name" required placeholder="Nama lengkap..." class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">NIM / NIP / ID Mitra *</label>
+            <input type="text" id="form-applicant-id" required placeholder="Contoh: 23051204011" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Angkatan / Instansi *</label>
+            <input type="text" id="form-applicant-batch" required placeholder="2023 / PT. Mitra" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600" />
+          </div>
+        </div>
+
+        <!-- Dynamic Field: Anggota Lembur Kolektif -->
+        <div id="field-collective-wrapper" class="hidden p-3.5 rounded-xl bg-teal-50/50 border border-teal-200 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <label class="text-xs font-semibold text-teal-950">Daftar Anggota Tim Lembur Kolektif *</label>
+            <button type="button" onclick="addCollectiveMemberRow()" class="px-2.5 py-1 text-[11px] font-semibold rounded-md bg-teal-700 text-white hover:bg-teal-800">
+              + Tambah Anggota
+            </button>
+          </div>
+          <div id="collective-members-container" class="space-y-2"></div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Mata Kuliah / Judul Acara / Penelitian *</label>
+            <input type="text" id="form-title" required placeholder="Judul praktikum, riset, atau kegiatan..." class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Dosen Pengampu / Pembimbing / Kalab *</label>
+            <select id="form-dosen" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-emerald-600">
+              <option value="Dr. Eng. Hendra Wijaya, M.Kom">Dr. Eng. Hendra Wijaya, M.Kom</option>
+              <option value="Prof. Dr. Ir. Siti Aminah, M.T.">Prof. Dr. Ir. Siti Aminah, M.T.</option>
+              <option value="Ir. Teguh Prasetyo, M.T.">Ir. Teguh Prasetyo, M.T.</option>
+              <option value="Rina Kusuma, S.Kom., M.Cs.">Rina Kusuma, S.Kom., M.Cs.</option>
+              <option value="Kepala Laboratorium FST">Kepala Laboratorium FST</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Dynamic Field: Asprak (Khusus Praktikum) -->
+        <div id="field-asprak-wrapper" class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+          <label class="block text-xs font-semibold text-slate-800">Pilih Asprak Bertugas (Data Pengajuan Kaprodi)</label>
+          <div id="form-asprak-checkboxes" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Ruang Lab / Lokasi *</label>
+            <select id="form-room" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-emerald-600">
+              <option value="Lab Komputasi & Jaringan">Lab Komputasi &amp; Jaringan</option>
+              <option value="Lab Elektronika & IoT">Lab Elektronika &amp; IoT</option>
+              <option value="Lab Biologi & Lingkungan">Lab Biologi &amp; Lingkungan</option>
+              <option value="Lab Rekayasa Perangkat Lunak">Lab Rekayasa Perangkat Lunak</option>
+              <option value="Lapangan (Outdoor)">Lapangan (Outdoor)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Tanggal Kegiatan *</label>
+            <input type="date" id="form-date" required class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Jam Kegiatan *</label>
+            <input type="text" id="form-time" required value="09:00 - 12:00 WIB" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600" />
+          </div>
+        </div>
+
+        <!-- Dynamic Field: Alat & Bahan -->
+        <div id="field-tools-wrapper" class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <label class="text-xs font-semibold text-slate-800">Pilih Alat &amp; Bahan (Opsional untuk Praktikum)</label>
+            <span id="stock-pool-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Alokasi Stok: Praktikum</span>
+          </div>
+          <div id="form-tools-list" class="space-y-2 max-h-44 overflow-y-auto pr-1"></div>
+        </div>
+
+        <div class="pt-2 flex items-center justify-end gap-2.5 border-t border-slate-200">
+          <button type="button" onclick="closePublicFormModal()" class="px-4 py-2 text-xs font-medium rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50">Batal</button>
+          <button type="submit" class="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800">Kirim Pengajuan &amp; Terbitkan Bukti</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL: PORTAL TRACKING TIKET PEMOHON (CEK STATUS & AJUKAN ULANG)
+       ========================================================= -->
+  <div id="tracker-modal-backdrop" class="fixed inset-0 bg-slate-900/40 z-50 hidden flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl overflow-hidden my-auto">
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div>
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-teal-800 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded">Portal Publik Pemohon</span>
+          <h3 class="text-base font-semibold text-slate-900 mt-1">Cek Status Pengajuan &amp; Bukti Tiket</h3>
+        </div>
+        <button onclick="closePublicTrackerModal()" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 hover:text-slate-900">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+        <div class="flex gap-2">
+          <input type="text" id="tracker-ticket-input" placeholder="Masukkan Nomor Tiket (misal: REQ-2026-084) atau Nomor Surat..." class="flex-1 px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-teal-600 font-mono" />
+          <button onclick="searchPublicTicket()" class="px-4 py-2 text-sm font-medium rounded-lg bg-teal-700 text-white hover:bg-teal-800 shrink-0">Lacak Tiket</button>
+        </div>
+
+        <div id="tracker-quick-chips" class="flex flex-wrap items-center gap-1.5"></div>
+        <div id="tracker-result-container"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL: TAMBAH / EDIT ALAT & BAHAN (KODE CUSTOM)
+       ========================================================= -->
+  <div id="inv-modal-backdrop" class="fixed inset-0 bg-slate-900/40 z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white border border-slate-200 rounded-2xl w-full max-w-lg overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div>
+          <span class="text-[10px] font-semibold uppercase tracking-wider text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">Master Inventaris Lab-FST</span>
+          <h3 id="inv-modal-title" class="text-sm font-semibold text-slate-900 mt-1">Tambah Alat / Bahan Baru</h3>
+        </div>
+        <button onclick="closeInventoryFormModal()" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 hover:text-slate-900">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form onsubmit="handleSaveInventoryItem(event)" class="p-5 space-y-4 text-sm">
+        <input type="hidden" id="inv-edit-original-code" value="" />
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="block text-xs font-medium text-slate-700">Kode Barang / Alat (Custom) *</label>
+            <button type="button" onclick="generateCustomItemCode()" class="text-[11px] font-semibold text-teal-700 hover:text-teal-900 underline">
+              Generate Kode Otomatis
+            </button>
+          </div>
+          <input type="text" id="inv-form-code" required placeholder="Contoh: ALT-MIC-001, INV-FST-024, BHN-KIM-09" class="w-full px-3 py-2 font-mono text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600 uppercase" />
+          <p class="text-[11px] text-slate-400 mt-1">Mendukung format kode inventaris custom (huruf, angka, tanda hubung/garis miring).</p>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-700 mb-1">Nama Alat / Bahan *</label>
+          <input type="text" id="inv-form-name" required placeholder="Contoh: Mikroskop Binokuler Olympus CX23" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600" />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Jenis *</label>
+            <select id="inv-form-type" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-emerald-600">
+              <option value="Alat">Alat</option>
+              <option value="Bahan">Bahan Habis Pakai</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Alokasi Stok *</label>
+            <select id="inv-form-pool" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-emerald-600">
+              <option value="Praktikum">Praktikum</option>
+              <option value="Penelitian">Penelitian</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Satuan *</label>
+            <select id="inv-form-unit" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-emerald-600">
+              <option value="unit">unit</option>
+              <option value="set">set</option>
+              <option value="pcs">pcs</option>
+              <option value="botol">botol</option>
+              <option value="pack">pack</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
+          <div>
+            <label class="block text-[11px] font-medium text-slate-700 mb-1">Stok Tersedia *</label>
+            <input type="number" id="inv-form-good" min="0" value="5" required class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium text-slate-700 mb-1">Sedang Dipinjam</label>
+            <input type="number" id="inv-form-borrowed" min="0" value="0" required class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium text-slate-700 mb-1">Rusak (Terkunci)</label>
+            <input type="number" id="inv-form-damaged" min="0" value="0" required class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg" />
+          </div>
+        </div>
+
+        <div class="pt-2 flex justify-end gap-2 border-t border-slate-200">
+          <button type="button" onclick="closeInventoryFormModal()" class="px-3.5 py-2 text-xs font-medium border border-slate-300 rounded-lg hover:bg-slate-50">Batal</button>
+          <button type="submit" class="px-4 py-2 text-xs font-medium bg-emerald-700 text-white rounded-lg hover:bg-emerald-800">Simpan Barang</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL: PELACAKAN PEMINJAM AKTIF PER BARANG
+       ========================================================= -->
+  <div id="inv-borrowers-backdrop" class="fixed inset-0 bg-slate-900/40 z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white border border-slate-200 rounded-2xl w-full max-w-lg overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div>
+          <span id="borrowers-modal-code" class="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-slate-900 text-white">ALT-MIC-001</span>
+          <h3 id="borrowers-modal-title" class="text-sm font-semibold text-slate-900 mt-1">Daftar Peminjam Aktif</h3>
+        </div>
+        <button onclick="closeBorrowersModal()" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div id="borrowers-modal-body" class="p-5 max-h-[65vh] overflow-y-auto space-y-3 text-xs"></div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================
+    // 1. KONFIGURASI LAYANAN & KODE SURAT LAB-FST
+    // =========================================================
+    const SERVICE_DEFINITIONS = {
+      INTERNAL: [
+        { label: 'Praktikum', code: 'P', subType: null, pool: 'Praktikum', needsApproval: true },
+        { label: 'Penelitian Mahasiswa', code: 'PM', subType: null, pool: 'Penelitian', needsApproval: true },
+        { label: 'Penelitian Dosen', code: 'PD', subType: null, pool: 'Penelitian', needsApproval: true },
+        { label: 'Peminjaman Ruang & Fasilitas Non-Praktikum', code: 'K', subType: null, pool: 'Penelitian', needsApproval: false },
+        { label: 'Peminjaman Alat ke Lapangan', code: 'PAL', subType: null, pool: 'Penelitian', needsApproval: true },
+        { label: 'Izin Lembur - Individu', code: 'L', subType: 'Individu', pool: null, needsApproval: true },
+        { label: 'Izin Lembur - Kolektif', code: 'L', subType: 'Kolektif', pool: null, needsApproval: true }
+      ],
+      EKSTERNAL: [
+        { label: 'Praktikum Eksternal', code: 'PE', subType: null, pool: 'Praktikum', needsApproval: true },
+        { label: 'Penelitian Eksternal', code: 'PNE', subType: null, pool: 'Penelitian', needsApproval: true },
+        { label: 'Pengujian', code: 'PG', subType: null, pool: 'Penelitian', needsApproval: true },
+        { label: 'Peminjaman Alat Eksternal', code: 'PAE', subType: null, pool: 'Penelitian', needsApproval: true }
+      ]
+    };
+
+    const REJECTION_QUICK_CHIPS = [
+      'Jadwal / Ruang Bentrok',
+      'Alat / Bahan Tidak Tersedia',
+      'Nomor / Format Surat Tidak Valid',
+      'Judul / Proposal Perlu Revisi'
+    ];
+
+    const ASPRAK_LIST = [
+      { id: 'ASP-01', name: 'Nadia Putri Maharani', nim: '22051204018', angkatan: '2022', mk: 'Jaringan Komputer & Keamanan Siber', status: 'Disetujui Kaprodi' },
+      { id: 'ASP-02', name: 'Dimas Arya Saputra', nim: '22051204045', angkatan: '2022', mk: 'Jaringan Komputer & Sistem Operasi', status: 'Disetujui Kaprodi' },
+      { id: 'ASP-03', name: 'Fajar Nugroho', nim: '23051204009', angkatan: '2023', mk: 'Mikrokontroler & IoT', status: 'Disetujui Kaprodi' },
+      { id: 'ASP-04', name: 'Salsabila Rahma', nim: '23051204031', angkatan: '2023', mk: 'Basis Data Lanjut', status: 'Disetujui Kaprodi' }
+    ];
+
+    // Inventaris Terpisah: Praktikum vs Penelitian dengan Kode Custom & Sedang Dipinjam
+    let inventoryItems = [
+      { kode: 'ALT-NET-001', nama: 'Mikrotik RouterBOARD RB951Ui', jenis: 'Alat', alokasi: 'Praktikum', stok_tersedia: 14, sedang_dipinjam: 0, stok_rusak: 2, satuan: 'unit' },
+      { kode: 'ALT-NET-002', nama: 'Crimping Tool & LAN Tester Kit', jenis: 'Alat', alokasi: 'Praktikum', stok_tersedia: 20, sedang_dipinjam: 0, stok_rusak: 0, satuan: 'set' },
+      { kode: 'BHN-NET-010', nama: 'Konektor RJ45 Cat6 (Isi 50)', jenis: 'Bahan', alokasi: 'Praktikum', stok_tersedia: 12, sedang_dipinjam: 0, stok_rusak: 0, satuan: 'pack' },
+      { kode: 'ALT-IOT-005', nama: 'Arduino Uno R3 Starter Kit', jenis: 'Alat', alokasi: 'Praktikum', stok_tersedia: 2, sedang_dipinjam: 0, stok_rusak: 1, satuan: 'set' },
+      { kode: 'ALT-MIC-001', nama: 'Mikroskop Binokuler Olympus CX23', jenis: 'Alat', alokasi: 'Penelitian', stok_tersedia: 4, sedang_dipinjam: 2, stok_rusak: 0, satuan: 'unit' },
+      { kode: 'ALT-GPS-004', nama: 'GPS Handheld Garmin Montana 700', jenis: 'Alat', alokasi: 'Penelitian', stok_tersedia: 1, sedang_dipinjam: 3, stok_rusak: 1, satuan: 'unit' },
+      { kode: 'ALT-DRN-002', nama: 'Drone Multispectral Mapping', jenis: 'Alat', alokasi: 'Penelitian', stok_tersedia: 0, sedang_dipinjam: 2, stok_rusak: 0, satuan: 'unit' },
+      { kode: 'ALT-WTR-003', nama: 'Sensor Kualitas Air Multiparameter', jenis: 'Alat', alokasi: 'Penelitian', stok_tersedia: 3, sedang_dipinjam: 1, stok_rusak: 1, satuan: 'unit' },
+      { kode: 'BHN-KIM-009', nama: 'Reagen Kimia Uji Sampel Air', jenis: 'Bahan', alokasi: 'Penelitian', stok_tersedia: 8, sedang_dipinjam: 0, stok_rusak: 0, satuan: 'botol' }
+    ];
+
+    let letterSequenceCounter = 89;
+
+    // Data Dummy Realistis
+    let requestsData = [
+      {
+        id: 'REQ-2026-081',
+        letterNo: '081/Lab-FST/P/2026',
+        submittedAt: '08 Des 2026, 08:15',
+        category: 'INTERNAL',
+        serviceType: 'Praktikum',
+        serviceCode: 'P',
+        applicant: { name: 'Bima Sakti Putra', id: '23051204012', batch: '2023' },
+        title: 'Praktikum Jaringan Komputer — Modul Routing Dinamis',
+        room: 'Lab Komputasi & Jaringan',
+        date: '2026-12-09',
+        time: '08:00 - 10:30 WIB',
+        dosen: 'Dr. Eng. Hendra Wijaya, M.Kom',
+        asprak: ['Nadia Putri Maharani', 'Dimas Arya Saputra'],
+        collectiveMembers: [],
+        approvalStatus: 'Approved',
+        approvalTimestamp: '08 Des 2026, 09:02',
+        rejectionReason: null,
+        tools: [
+          { code: 'ALT-NET-001', name: 'Mikrotik RouterBOARD RB951Ui', qty: 10, pool: 'Praktikum', condition: 'Baik' },
+          { code: 'BHN-NET-010', name: 'Konektor RJ45 Cat6 (Isi 50)', qty: 2, pool: 'Praktikum', condition: 'Baik' }
+        ],
+        toolPickupStatus: 'Belum Diambil',
+        toolReturnStatus: 'Belum Diambil',
+        liabilityStatus: 'Komplit',
+        isPracticumCompleted: false,
+        timeline: [
+          { time: '08 Des 2026, 08:15', event: 'Submitted: Bukti pengajuan & nomor surat 081/Lab-FST/P/2026 diterbitkan.' },
+          { time: '08 Des 2026, 08:16', event: 'Pending: Email verifikasi terkirim ke Dr. Eng. Hendra Wijaya, M.Kom.' },
+          { time: '08 Des 2026, 09:02', event: 'Approved: Disetujui oleh dosen via email. Jadwal & stok Praktikum terkunci.' }
+        ]
+      },
+      {
+        id: 'REQ-2026-082',
+        letterNo: '082/Lab-FST/PM/2026',
+        submittedAt: '08 Des 2026, 09:30',
+        category: 'INTERNAL',
+        serviceType: 'Penelitian Mahasiswa',
+        serviceCode: 'PM',
+        applicant: { name: 'Aulia Rahman Hakim', id: '21051204004', batch: '2021' },
+        title: 'Skripsi: Analisis Morfologi Mikroalga & Pemetaan Lahan',
+        room: 'Lab Biologi & Lingkungan',
+        date: '2026-12-08',
+        time: '07:30 - 16:00 WIB',
+        dosen: 'Prof. Dr. Ir. Siti Aminah, M.T.',
+        asprak: [],
+        collectiveMembers: [],
+        approvalStatus: 'Approved',
+        approvalTimestamp: '08 Des 2026, 10:10',
+        rejectionReason: null,
+        tools: [
+          { code: 'ALT-MIC-001', name: 'Mikroskop Binokuler Olympus CX23', qty: 2, pool: 'Penelitian', condition: 'Baik' },
+          { code: 'ALT-DRN-002', name: 'Drone Multispectral Mapping', qty: 2, pool: 'Penelitian', condition: 'Baik' }
+        ],
+        toolPickupStatus: 'Sudah Diambil',
+        toolReturnStatus: 'Belum Dikembalikan',
+        liabilityStatus: 'Komplit',
+        isPracticumCompleted: false,
+        timeline: [
+          { time: '08 Des 2026, 09:30', event: 'Submitted: Nomor surat 082/Lab-FST/PM/2026 diterbitkan.' },
+          { time: '08 Des 2026, 10:10', event: 'Approved: Disetujui pembimbing via email.' },
+          { time: '08 Des 2026, 10:45', event: 'Alat diserahkan Aslab (Status: Sudah Diambil).' }
+        ]
+      },
+      {
+        id: 'REQ-2026-083',
+        letterNo: '083/Lab-FST/L/2026',
+        submittedAt: '08 Des 2026, 11:05',
+        category: 'INTERNAL',
+        serviceType: 'Izin Lembur - Kolektif',
+        serviceCode: 'L',
+        applicant: { name: 'Kevin Pratama (Ketua Tim)', id: '21051204019', batch: '2021' },
+        title: 'Lembur Kolektif Pelatihan Model AI & Integrasi Perangkat IoT',
+        room: 'Lab Elektronika & IoT',
+        date: '2026-12-08',
+        time: '18:00 - 22:00 WIB',
+        dosen: 'Dr. Eng. Hendra Wijaya, M.Kom',
+        asprak: [],
+        collectiveMembers: [
+          { name: 'Rina Marlina', nim: '21051204022' },
+          { name: 'Bagus Setiawan', nim: '21051204039' },
+          { name: 'Dina Oktaviani', nim: '22051204007' }
+        ],
+        approvalStatus: 'Pending',
+        approvalTimestamp: null,
+        rejectionReason: null,
+        tools: [],
+        toolPickupStatus: 'Tanpa Alat',
+        toolReturnStatus: 'Tanpa Alat',
+        liabilityStatus: 'Komplit',
+        isPracticumCompleted: false,
+        timeline: [
+          { time: '08 Des 2026, 11:05', event: 'Submitted: Pengajuan Izin Lembur Kolektif (4 orang) diterbitkan.' },
+          { time: '08 Des 2026, 11:06', event: 'Pending: Menunggu verifikasi email dari Dr. Eng. Hendra Wijaya, M.Kom.' }
+        ]
+      },
+      {
+        id: 'REQ-2026-084',
+        letterNo: '084/Lab-FST/PAL/2026',
+        submittedAt: '07 Des 2026, 14:20',
+        category: 'INTERNAL',
+        serviceType: 'Peminjaman Alat ke Lapangan',
+        serviceCode: 'PAL',
+        applicant: { name: 'Rizky Ramadhan', id: '22051204077', batch: '2022' },
+        title: 'Survei Topografi Desa Binaan Himpunan',
+        room: 'Lapangan (Outdoor)',
+        date: '2026-12-08',
+        time: '08:00 - 17:00 WIB',
+        dosen: 'Ir. Teguh Prasetyo, M.T.',
+        asprak: [],
+        collectiveMembers: [],
+        approvalStatus: 'Rejected',
+        approvalTimestamp: '07 Des 2026, 16:45',
+        rejectionReason: 'Jadwal / Ruang Bentrok — Seluruh unit GPS Handheld Garmin Montana 700 sudah dibooking untuk ekspedisi hidrologi pada tanggal 8 Desember 2026. Silakan ajukan ulang di tanggal 10 Desember.',
+        tools: [
+          { code: 'ALT-GPS-004', name: 'GPS Handheld Garmin Montana 700', qty: 2, pool: 'Penelitian', condition: 'Baik' }
+        ],
+        toolPickupStatus: 'Belum Diambil',
+        toolReturnStatus: 'Belum Diambil',
+        liabilityStatus: 'Komplit',
+        isPracticumCompleted: false,
+        timeline: [
+          { time: '07 Des 2026, 14:20', event: 'Submitted: Nomor surat 084/Lab-FST/PAL/2026 diterbitkan.' },
+          { time: '07 Des 2026, 14:21', event: 'Pending: Email verifikasi dikirim ke Ir. Teguh Prasetyo, M.T.' },
+          { time: '07 Des 2026, 16:45', event: 'Rejected: Ditolak oleh dosen via email. Alasan: Jadwal / Ruang Bentrok.' }
+        ]
+      },
+      {
+        id: 'REQ-2026-085',
+        letterNo: '085/Lab-FST/PD/2026',
+        submittedAt: '06 Des 2026, 09:00',
+        category: 'INTERNAL',
+        serviceType: 'Penelitian Dosen',
+        serviceCode: 'PD',
+        applicant: { name: 'Dr. Budi Santoso, M.Sc.', id: '198504122010121002', batch: 'Dosen FST' },
+        title: 'Hibah Riset: Analisis Kualitas Air Sungai Berbasis Sensor',
+        room: 'Lab Elektronika & IoT',
+        date: '2026-12-07',
+        time: '09:00 - 15:00 WIB',
+        dosen: 'Dr. Budi Santoso, M.Sc.',
+        asprak: [],
+        collectiveMembers: [],
+        approvalStatus: 'Approved',
+        approvalTimestamp: '06 Des 2026, 10:15',
+        rejectionReason: null,
+        tools: [
+          { code: 'ALT-WTR-003', name: 'Sensor Kualitas Air Multiparameter', qty: 2, pool: 'Penelitian', condition: 'Rusak (1 Probe Sensor Retak)' }
+        ],
+        toolPickupStatus: 'Sudah Diambil',
+        toolReturnStatus: 'Dikembalikan Belum Lengkap',
+        liabilityStatus: 'Tidak Komplit',
+        isPracticumCompleted: false,
+        timeline: [
+          { time: '06 Des 2026, 09:00', event: 'Submitted: Nomor surat 085/Lab-FST/PD/2026 diterbitkan.' },
+          { time: '06 Des 2026, 10:15', event: 'Approved: Disetujui.' },
+          { time: '07 Des 2026, 08:50', event: 'Alat diambil.' },
+          { time: '07 Des 2026, 15:30', event: 'Pengembalian dicatat Belum Lengkap & 1 unit Rusak. Status Tanggungan: TIDAK KOMPLIT.' }
+        ]
+      },
+      {
+        id: 'REQ-2026-086',
+        letterNo: '086/Lab-FST/PAL/2026',
+        submittedAt: '08 Des 2026, 12:15',
+        category: 'INTERNAL',
+        serviceType: 'Peminjaman Alat ke Lapangan',
+        serviceCode: 'PAL',
+        applicant: { name: 'Citra Dewi Lestari', id: '23051204055', batch: '2023' },
+        title: 'Ekspedisi Pemetaan Jalur Hidrologi Hulu Sungai',
+        room: 'Lapangan (Outdoor)',
+        date: '2026-12-08',
+        time: '07:00 - 17:00 WIB',
+        dosen: 'Rina Kusuma, S.Kom., M.Cs.',
+        asprak: [],
+        collectiveMembers: [],
+        approvalStatus: 'Approved',
+        approvalTimestamp: '08 Des 2026, 12:40',
+        rejectionReason: null,
+        tools: [
+          { code: 'ALT-GPS-004', name: 'GPS Handheld Garmin Montana 700', qty: 3, pool: 'Penelitian', condition: 'Baik' },
+          { code: 'ALT-WTR-003', name: 'Sensor Kualitas Air Multiparameter', qty: 1, pool: 'Penelitian', condition: 'Baik' }
+        ],
+        toolPickupStatus: 'Sudah Diambil',
+        toolReturnStatus: 'Belum Dikembalikan',
+        liabilityStatus: 'Komplit',
+        isPracticumCompleted: false,
+        timeline: [
+          { time: '08 Des 2026, 12:15', event: 'Submitted: Peminjaman alat lapangan (086/Lab-FST/PAL/2026).' },
+          { time: '08 Des 2026, 12:40', event: 'Approved: Disetujui dosen pembimbing via email.' },
+          { time: '08 Des 2026, 13:00', event: 'Alat lapangan diserahkan Aslab (Status: Sudah Diambil).' }
+        ]
+      },
+      {
+        id: 'REQ-2026-087',
+        letterNo: '087/Lab-FST/P/2026',
+        submittedAt: '08 Des 2026, 12:50',
+        category: 'INTERNAL',
+        serviceType: 'Praktikum',
+        serviceCode: 'P',
+        applicant: { name: 'Farhan Syahputra', id: '23051204068', batch: '2023' },
+        title: 'Praktikum Basis Data Lanjut — Query Optimization (Tanpa Alat)',
+        room: 'Lab Rekayasa Perangkat Lunak',
+        date: '2026-12-08',
+        time: '13:00 - 15:30 WIB',
+        dosen: 'Rina Kusuma, S.Kom., M.Cs.',
+        asprak: ['Salsabila Rahma'],
+        collectiveMembers: [],
+        approvalStatus: 'Approved',
+        approvalTimestamp: '08 Des 2026, 13:05',
+        rejectionReason: null,
+        tools: [],
+        toolPickupStatus: 'Tanpa Alat',
+        toolReturnStatus: 'Tanpa Alat',
+        liabilityStatus: 'Komplit',
+        isPracticumCompleted: false,
+        timeline: [
+          { time: '08 Des 2026, 12:50', event: 'Submitted: Praktikum tanpa peminjaman alat (087/Lab-FST/P/2026).' },
+          { time: '08 Des 2026, 13:05', event: 'Approved: Disetujui dosen pengampu via email.' }
+        ]
+      },
+      {
+        id: 'REQ-2026-088',
+        letterNo: '088/Lab-FST/PG/2026',
+        submittedAt: '08 Des 2026, 13:10',
+        category: 'EKSTERNAL',
+        serviceType: 'Pengujian',
+        serviceCode: 'PG',
+        applicant: { name: 'Ir. Bambang Sutrisno (PT. Tirta Nusantara)', id: 'EKS-99201', batch: 'Mitra Industri' },
+        title: 'Uji Kalibrasi & Kualitas Sampel Air Limbah Industri',
+        room: 'Lab Elektronika & IoT',
+        date: '2026-12-10',
+        time: '10:00 - 14:00 WIB',
+        dosen: 'Kepala Laboratorium FST',
+        asprak: [],
+        collectiveMembers: [],
+        approvalStatus: 'Pending',
+        approvalTimestamp: null,
+        rejectionReason: null,
+        tools: [
+          { code: 'ALT-WTR-003', name: 'Sensor Kualitas Air Multiparameter', qty: 1, pool: 'Penelitian', condition: 'Baik' },
+          { code: 'BHN-KIM-009', name: 'Reagen Kimia Uji Sampel Air', qty: 2, pool: 'Penelitian', condition: 'Baik' }
+        ],
+        toolPickupStatus: 'Belum Diambil',
+        toolReturnStatus: 'Belum Diambil',
+        liabilityStatus: 'Komplit',
+        isPracticumCompleted: false,
+        timeline: [
+          { time: '08 Des 2026, 13:10', event: 'Submitted: Pengajuan eksternal Pengujian (088/Lab-FST/PG/2026).' },
+          { time: '08 Des 2026, 13:11', event: 'Pending: Menunggu verifikasi email dari Kepala Laboratorium FST.' }
+        ]
+      },
+      {
+        id: 'REQ-2026-089',
+        letterNo: '089/Lab-FST/PE/2026',
+        submittedAt: '08 Des 2026, 14:00',
+        category: 'EKSTERNAL',
+        serviceType: 'Praktikum Eksternal',
+        serviceCode: 'PE',
+        applicant: { name: 'SMK Telkom Nusantara (Ibu Ratna)', id: 'EKS-88412', batch: 'Mitra Sekolah' },
+        title: 'Kunjungan & Praktikum Perakitan Mikrokontroler IoT',
+        room: 'Lab Elektronika & IoT',
+        date: '2026-12-11',
+        time: '09:00 - 12:00 WIB',
+        dosen: 'Kepala Laboratorium FST',
+        asprak: ['Fajar Nugroho'],
+        collectiveMembers: [],
+        approvalStatus: 'Approved',
+        approvalTimestamp: '08 Des 2026, 14:35',
+        rejectionReason: null,
+        tools: [
+          { code: 'ALT-IOT-005', name: 'Arduino Uno R3 Starter Kit', qty: 2, pool: 'Praktikum', condition: 'Baik' }
+        ],
+        toolPickupStatus: 'Belum Diambil',
+        toolReturnStatus: 'Belum Diambil',
+        liabilityStatus: 'Komplit',
+        isPracticumCompleted: false,
+        timeline: [
+          { time: '08 Des 2026, 14:00', event: 'Submitted: Nomor surat 089/Lab-FST/PE/2026 diterbitkan.' },
+          { time: '08 Des 2026, 14:35', event: 'Approved: Disetujui Kepala Lab via email.' }
+        ]
+      }
+    ];
+
+    // =========================================================
+    // 2. STATE APLIKASI
+    // =========================================================
+    let currentView = 'tracing';
+    let currentCategory = 'ALL';
+    let currentStatusTab = 'ALL';
+    let currentInvPoolTab = 'ALL';
+    let activeDrawerTicketId = null;
+    let isRejectBoxOpen = false;
+
+    // =========================================================
+    // 3. NAVIGASI & SIDEBAR
+    // =========================================================
+    function toggleMobileSidebar() {
+      document.getElementById('sidebar').classList.toggle('-translate-x-full');
+      document.getElementById('sidebar-backdrop').classList.toggle('hidden');
+    }
+
+    function navigateView(view, category = null) {
+      currentView = view;
+      if (category) {
+        currentCategory = category;
+        currentStatusTab = 'ALL';
+      }
+
+      document.querySelectorAll('.nav-item').forEach(el => {
+        el.classList.remove('bg-emerald-50/80', 'text-emerald-900', 'border', 'border-emerald-200/70');
+        el.classList.add('text-slate-600');
+      });
+
+      const activeId = view === 'tracing' ? `nav-tracing-${currentCategory}` : `nav-${view}`;
+      const activeEl = document.getElementById(activeId);
+      if (activeEl) {
+        activeEl.classList.add('bg-emerald-50/80', 'text-emerald-900', 'border', 'border-emerald-200/70');
+        activeEl.classList.remove('text-slate-600');
+      }
+
+      ['tracing', 'inventaris', 'jadwal', 'asprak'].forEach(v => {
+        document.getElementById(`view-${v}`).classList.toggle('hidden', v !== view);
+      });
+
+      const sidebar = document.getElementById('sidebar');
+      if (!sidebar.classList.contains('-translate-x-full') && window.innerWidth < 768) {
+        toggleMobileSidebar();
+      }
+
+      if (view === 'tracing') {
+        updateTracingHeaderAndDropdown();
+        renderStatusTabs();
+        renderTracingTable();
+      } else if (view === 'inventaris') {
+        renderInventoryTable();
+      } else if (view === 'jadwal') {
+        renderScheduleView();
+      } else if (view === 'asprak') {
+        renderAsprakTable();
+      }
+    }
+
+    function updateSidebarBadges() {
+      document.getElementById('badge-all').textContent = requestsData.length;
+      document.getElementById('badge-internal').textContent = requestsData.filter(r => r.category === 'INTERNAL').length;
+      document.getElementById('badge-eksternal').textContent = requestsData.filter(r => r.category === 'EKSTERNAL').length;
+    }
+
+    // =========================================================
+    // 4. DASHBOARD TRACING, QUICK TABS & MULTI-FILTER
+    // =========================================================
+    function updateTracingHeaderAndDropdown() {
+      const titleEl = document.getElementById('page-title');
+      const subEl = document.getElementById('page-subtitle');
+      const crumbEl = document.getElementById('breadcrumb-category');
+      const serviceSelect = document.getElementById('filter-service');
+
+      let services = [];
+      if (currentCategory === 'ALL') {
+        titleEl.textContent = 'Semua Pengajuan Layanan';
+        subEl.textContent = 'Tracing terpusat seluruh layanan internal & eksternal Lab-FST.';
+        crumbEl.textContent = 'Semua Pengajuan';
+        services = [...SERVICE_DEFINITIONS.INTERNAL, ...SERVICE_DEFINITIONS.EKSTERNAL];
+      } else if (currentCategory === 'INTERNAL') {
+        titleEl.textContent = 'Layanan Internal';
+        subEl.textContent = 'Praktikum (P), Penelitian Mhs (PM), Penelitian Dosen (PD), Ruang Non-Praktikum (K), Alat Lapangan (PAL), Lembur (L).';
+        crumbEl.textContent = 'Layanan Internal';
+        services = SERVICE_DEFINITIONS.INTERNAL;
+      } else {
+        titleEl.textContent = 'Layanan Eksternal';
+        subEl.textContent = 'Praktikum Eksternal (PE), Penelitian Eksternal (PNE), Pengujian (PG), Peminjaman Alat Eksternal (PAE).';
+        crumbEl.textContent = 'Layanan Eksternal';
+        services = SERVICE_DEFINITIONS.EKSTERNAL;
+      }
+
+      serviceSelect.innerHTML = `<option value="ALL">Semua Jenis Layanan (${services.length})</option>` +
+        services.map(s => `<option value="${s.label}">[${s.code}] ${s.label}</option>`).join('');
+    }
+
+    function getCategoryFilteredData() {
+      if (currentCategory === 'ALL') return requestsData;
+      return requestsData.filter(r => r.category === currentCategory);
+    }
+
+    function matchesStatusTab(item, tabKey) {
+      if (tabKey === 'ALL') return true;
+      if (tabKey === 'PENDING') return item.approvalStatus === 'Pending';
+      if (tabKey === 'APPROVED_READY') {
+        return item.approvalStatus === 'Approved' &&
+          (item.toolPickupStatus === 'Belum Diambil' || (item.toolPickupStatus === 'Tanpa Alat' && !item.isPracticumCompleted));
+      }
+      if (tabKey === 'ONGOING') {
+        return item.approvalStatus === 'Approved' && item.toolPickupStatus === 'Sudah Diambil' && item.toolReturnStatus === 'Belum Dikembalikan';
+      }
+      if (tabKey === 'ISSUE') {
+        return item.liabilityStatus === 'Tidak Komplit' || item.toolReturnStatus === 'Dikembalikan Belum Lengkap';
+      }
+      if (tabKey === 'CLOSED') {
+        const doneTools = item.toolReturnStatus === 'Dikembalikan Lengkap' && item.liabilityStatus === 'Komplit';
+        const doneNoTools = item.toolPickupStatus === 'Tanpa Alat' && item.isPracticumCompleted;
+        return item.approvalStatus === 'Rejected' || item.approvalStatus === 'Cancelled' || doneTools || doneNoTools;
+      }
+      return true;
+    }
+
+    function renderStatusTabs() {
+      const baseData = getCategoryFilteredData();
+      const tabs = [
+        { key: 'ALL', label: 'Semua' },
+        { key: 'PENDING', label: 'Pending Approval' },
+        { key: 'APPROVED_READY', label: 'Approved / Siap' },
+        { key: 'ONGOING', label: 'Sedang Berjalan' },
+        { key: 'ISSUE', label: 'Bermasalah (Tanggungan)' },
+        { key: 'CLOSED', label: 'Selesai / Ditolak / Batal' }
+      ];
+
+      const container = document.getElementById('status-tabs');
+      container.innerHTML = tabs.map(t => {
+        const count = baseData.filter(item => matchesStatusTab(item, t.key)).length;
+        const isActive = currentStatusTab === t.key;
+        const isIssue = t.key === 'ISSUE' && count > 0;
+
+        return `
+          <button onclick="setStatusTab('${t.key}')" class="px-3.5 py-2.5 text-xs font-medium border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
+            isActive
+              ? 'border-emerald-700 text-emerald-900'
+              : 'border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300'
+          }">
+            <span>${t.label}</span>
+            <span class="px-1.5 py-0.5 rounded-full text-[11px] font-semibold ${
+              isIssue
+                ? 'bg-rose-100 text-rose-700'
+                : isActive
+                  ? 'bg-emerald-700 text-white'
+                  : 'bg-slate-100 text-slate-600'
+            }">${count}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function setStatusTab(tabKey) {
+      currentStatusTab = tabKey;
+      renderStatusTabs();
+      renderTracingTable();
+    }
+
+    function resetFilters() {
+      document.getElementById('filter-search').value = '';
+      document.getElementById('filter-service').value = 'ALL';
+      document.getElementById('filter-tool-status').value = 'ALL';
+      currentStatusTab = 'ALL';
+      renderStatusTabs();
+      renderTracingTable();
+    }
+
+    function renderTracingTable() {
+      updateSidebarBadges();
+      renderStatusTabs();
+
+      const searchVal = document.getElementById('filter-search').value.toLowerCase().trim();
+      const serviceVal = document.getElementById('filter-service').value;
+      const toolStatusVal = document.getElementById('filter-tool-status').value;
+
+      const filtered = getCategoryFilteredData().filter(item => {
+        if (!matchesStatusTab(item, currentStatusTab)) return false;
+        if (serviceVal !== 'ALL' && item.serviceType !== serviceVal) return false;
+
+        if (toolStatusVal !== 'ALL') {
+          const matchPickup = item.toolPickupStatus === toolStatusVal;
+          const matchReturn = item.toolReturnStatus === toolStatusVal;
+          if (!matchPickup && !matchReturn) return false;
+        }
+
+        if (searchVal) {
+          const haystack = `${item.id} ${item.letterNo} ${item.applicant.name} ${item.applicant.id} ${item.title} ${item.serviceType} ${item.room}`.toLowerCase();
+          if (!haystack.includes(searchVal)) return false;
+        }
+
+        return true;
+      });
+
+      const tbody = document.getElementById('tracing-table-body');
+      const emptyState = document.getElementById('tracing-empty-state');
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = '';
+        emptyState.classList.remove('hidden');
+        return;
+      }
+
+      emptyState.classList.add('hidden');
+      tbody.innerHTML = filtered.map(item => {
+        let statusBadge = '';
+        if (item.approvalStatus === 'Pending') {
+          statusBadge = `
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200">
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>Pending Approval
+            </span>
+            <div class="text-[11px] text-slate-400 mt-1">Menunggu email dosen</div>
+          `;
+        } else if (item.approvalStatus === 'Approved') {
+          statusBadge = `
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>Approved
+            </span>
+            <div class="text-[11px] text-slate-500 mt-1">${item.approvalTimestamp || ''}</div>
+          `;
+        } else if (item.approvalStatus === 'Rejected') {
+          statusBadge = `
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-rose-50 text-rose-800 border border-rose-200">
+              <span class="w-1.5 h-1.5 rounded-full bg-rose-600"></span>Rejected
+            </span>
+            <div class="text-[11px] text-rose-600 font-medium mt-1 line-clamp-1" title="${item.rejectionReason || ''}">Alasan terlampir</div>
+          `;
+        } else {
+          statusBadge = `
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
+              Cancelled
+            </span>
+            <div class="text-[11px] text-slate-400 mt-1">Ganti jadwal/ruang</div>
+          `;
+        }
+
+        let toolAndLiabilityHtml = '';
+        if (item.tools.length === 0) {
+          toolAndLiabilityHtml = `
+            <div class="text-xs text-slate-600">Tanpa Alat</div>
+            ${item.serviceCode === 'P' && item.approvalStatus === 'Approved'
+              ? `<div class="text-[11px] mt-0.5 font-medium ${item.isPracticumCompleted ? 'text-emerald-700' : 'text-amber-700'}">${item.isPracticumCompleted ? '✓ Praktikum Selesai' : '• Belum Konfirm Selesai'}</div>`
+              : `<span class="inline-block mt-1 px-1.5 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">Komplit</span>`}
+          `;
+        } else {
+          const isKomplit = item.liabilityStatus === 'Komplit';
+          const statusAlatText = item.toolPickupStatus === 'Belum Diambil' ? 'Belum Diambil' : item.toolReturnStatus;
+          toolAndLiabilityHtml = `
+            <div class="text-xs font-medium text-slate-800">${statusAlatText}</div>
+            <span class="inline-block mt-1 px-1.5 py-0.5 rounded text-[11px] font-medium ${
+              isKomplit
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-rose-50 text-rose-700 border border-rose-200'
+            }">Tanggungan: ${item.liabilityStatus}</span>
+          `;
+        }
+
+        const extraMeta = item.asprak && item.asprak.length > 0
+          ? `<div class="text-[11px] text-slate-500 mt-1">Asprak: <span class="text-slate-700 font-medium">${item.asprak.join(', ')}</span></div>`
+          : item.collectiveMembers && item.collectiveMembers.length > 0
+            ? `<div class="text-[11px] text-teal-700 mt-1 font-medium">Tim Kolektif: ${item.collectiveMembers.length + 1} Peserta</div>`
+            : '';
+
+        return `
+          <tr onclick="openDetailDrawer('${item.id}')" class="hover:bg-slate-50 transition-colors cursor-pointer group">
+            <td class="py-3.5 px-4 align-top whitespace-nowrap">
+              <div class="font-mono text-xs font-semibold text-slate-900 group-hover:text-emerald-700">${item.id}</div>
+              <div class="font-mono text-[11px] text-teal-800 bg-teal-50/80 border border-teal-200/80 px-1.5 py-0.5 rounded inline-block mt-1">${item.letterNo}</div>
+              <div class="text-[11px] text-slate-400 mt-1">${item.submittedAt}</div>
+            </td>
+            <td class="py-3.5 px-4 align-top max-w-xs">
+              <div class="font-medium text-slate-900 text-xs sm:text-sm">${item.applicant.name}</div>
+              <div class="text-xs text-slate-500">${item.applicant.id} • ${item.applicant.batch}</div>
+              <div class="mt-1.5 flex items-center gap-1.5">
+                <span class="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${
+                  item.category === 'INTERNAL' ? 'bg-slate-100 text-slate-700' : 'bg-teal-50 text-teal-800 border border-teal-200'
+                }">${item.category}</span>
+                <span class="text-xs font-semibold text-slate-800">${item.serviceType}</span>
+              </div>
+              <div class="text-xs text-slate-600 line-clamp-1 mt-0.5" title="${item.title}">${item.title}</div>
+              ${extraMeta}
+            </td>
+            <td class="py-3.5 px-4 align-top whitespace-nowrap">
+              <div class="text-xs font-medium text-slate-800">${item.room}</div>
+              <div class="text-xs text-slate-500 mt-0.5">${item.date}</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${item.time}</div>
+            </td>
+            <td class="py-3.5 px-4 align-top whitespace-nowrap">${statusBadge}</td>
+            <td class="py-3.5 px-4 align-top whitespace-nowrap">${toolAndLiabilityHtml}</td>
+            <td class="py-3.5 px-4 align-top text-right whitespace-nowrap">
+              <button onclick="event.stopPropagation(); openDetailDrawer('${item.id}')" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-300 transition-colors">
+                Kelola
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // =========================================================
+    // 5. PANEL DETAIL TRACING & ALUR ALASAN PENOLAKAN
+    // =========================================================
+    function openDetailDrawer(ticketId) {
+      activeDrawerTicketId = ticketId;
+      isRejectBoxOpen = false;
+      renderDrawerContent();
+      document.getElementById('drawer-backdrop').classList.remove('hidden');
+      document.getElementById('detail-drawer').classList.remove('translate-x-full');
+    }
+
+    function closeDetailDrawer() {
+      document.getElementById('drawer-backdrop').classList.add('hidden');
+      document.getElementById('detail-drawer').classList.add('translate-x-full');
+      activeDrawerTicketId = null;
+      isRejectBoxOpen = false;
+    }
+
+    function toggleRejectBox(show) {
+      isRejectBoxOpen = show;
+      renderDrawerContent();
+    }
+
+    function appendQuickChipToRejectReason(chipText) {
+      const textarea = document.getElementById('reject-reason-textarea');
+      if (!textarea) return;
+      const current = textarea.value.trim();
+      if (!current) {
+        textarea.value = `${chipText} — `;
+      } else if (!current.includes(chipText)) {
+        textarea.value = `${chipText} — ${current}`;
+      }
+      textarea.focus();
+    }
+
+    function renderDrawerContent() {
+      const item = requestsData.find(r => r.id === activeDrawerTicketId);
+      if (!item) return;
+
+      document.getElementById('drawer-ticket-id').textContent = item.id;
+      document.getElementById('drawer-letter-no').textContent = item.letterNo;
+      document.getElementById('drawer-category-badge').textContent = item.category;
+      document.getElementById('drawer-service-name').textContent = `${item.serviceType} — ${item.title}`;
+
+      const content = document.getElementById('drawer-content');
+
+      const rejectionBannerHtml = item.approvalStatus === 'Rejected' ? `
+        <div class="p-4 rounded-xl bg-rose-50 border border-rose-200 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-rose-900 flex items-center gap-1.5">
+              <svg class="w-4 h-4 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+              Alasan Penolakan (Wajib Tercatat)
+            </span>
+            <span class="text-[11px] font-mono text-rose-700">${item.approvalTimestamp || ''}</span>
+          </div>
+          <p class="text-xs text-rose-800 leading-relaxed">${item.rejectionReason || 'Tidak ada catatan spesifik.'}</p>
+        </div>
+      ` : '';
+
+      const collectiveHtml = item.collectiveMembers && item.collectiveMembers.length > 0 ? `
+        <div class="space-y-2">
+          <h4 class="font-semibold text-slate-900 uppercase tracking-wider text-[11px]">Anggota Tim Lembur Kolektif (${item.collectiveMembers.length + 1} Orang)</h4>
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
+            <div class="font-medium text-slate-900">1. ${item.applicant.name} (${item.applicant.id}) — Ketua</div>
+            ${item.collectiveMembers.map((m, idx) => `
+              <div class="text-slate-700">${idx + 2}. ${m.name} (${m.nim})</div>
+            `).join('')}
+          </div>
+        </div>
+      ` : '';
+
+      const toolsHtml = item.tools.length === 0
+        ? `<p class="text-xs text-slate-500 italic">Tidak ada peminjaman alat/bahan pada layanan ini.</p>`
+        : `<div class="space-y-2">
+            ${item.tools.map(t => `
+              <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+                <div>
+                  <div class="flex items-center gap-1.5">
+                    ${t.code ? `<span class="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-200 text-slate-800">${t.code}</span>` : ''}
+                    <span class="font-medium text-slate-900">${t.name}</span>
+                    <span class="text-slate-500 font-normal">(${t.qty} unit)</span>
+                  </div>
+                  <div class="text-[11px] text-slate-500 mt-0.5">Alokasi: ${t.pool} • Kondisi: <strong class="${t.condition.includes('Rusak') || t.condition.includes('Hilang') ? 'text-rose-600' : 'text-emerald-700'}">${t.condition}</strong></div>
+                </div>
+              </div>
+            `).join('')}
+          </div>`;
+
+      let actionHtml = '';
+
+      if (item.approvalStatus === 'Pending') {
+        actionHtml += `
+          <div class="p-4 rounded-xl bg-amber-50/70 border border-amber-200 space-y-3">
+            <div class="text-xs font-semibold text-amber-950">Simulasi Verifikasi Email Dosen / Kalab</div>
+            <p class="text-[11px] text-amber-800">Verifikator (${item.dosen}) dapat menyetujui atau menolak langsung melalui tautan email tanpa login.</p>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="simulateEmailApprove('${item.id}')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 transition-colors cursor-pointer">
+                ✓ Simulasi Setuju (Email)
+              </button>
+              <button onclick="toggleRejectBox(true)" class="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-rose-600 text-white hover:bg-rose-700 transition-colors cursor-pointer">
+                ✕ Simulasi Tolak (Email)
+              </button>
+            </div>
+
+            ${isRejectBoxOpen ? `
+              <div class="mt-3 pt-3 border-t border-amber-200/80 space-y-2.5 bg-white p-3.5 rounded-xl border border-rose-200">
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-semibold text-rose-900">Alasan Penolakan (Wajib Diisi) *</label>
+                  <button onclick="toggleRejectBox(false)" class="text-[11px] text-slate-400 hover:text-slate-700">Batal</button>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  ${REJECTION_QUICK_CHIPS.map(chip => `
+                    <button type="button" onclick="appendQuickChipToRejectReason('${chip}')" class="px-2 py-1 text-[11px] font-medium rounded-md bg-rose-50 text-rose-800 border border-rose-200 hover:bg-rose-100 transition-colors">
+                      + ${chip}
+                    </button>
+                  `).join('')}
+                </div>
+                <textarea id="reject-reason-textarea" rows="3" placeholder="Tuliskan alasan penolakan secara jelas agar pemohon dapat merevisi pengajuan..." class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-rose-500"></textarea>
+                <button onclick="submitEmailRejection('${item.id}')" class="w-full py-2 text-xs font-semibold rounded-lg bg-rose-600 text-white hover:bg-rose-700 transition-colors">
+                  Konfirmasi Tolak &amp; Kirim Alasan ke Pemohon
+                </button>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }
+
+      if (item.approvalStatus === 'Approved') {
+        if (item.tools.length > 0 && item.toolPickupStatus === 'Belum Diambil') {
+          actionHtml += `
+            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+              <div class="text-xs font-semibold text-slate-900">Serah Terima Alat / Bahan (Aslab)</div>
+              <p class="text-[11px] text-slate-600">Ubah status menjadi <strong>Sudah Diambil</strong> saat pemohon menerima alat di lab (otomatis memperbarui kolom Sedang Dipinjam di Inventaris).</p>
+              <button onclick="markToolsPickedUp('${item.id}')" class="px-3.5 py-2 text-xs font-medium rounded-lg bg-emerald-700 text-white hover:bg-emerald-800">
+                Serahkan Alat → Sudah Diambil
+              </button>
+            </div>
+          `;
+        }
+
+        if (item.toolPickupStatus === 'Sudah Diambil' && item.toolReturnStatus === 'Belum Dikembalikan') {
+          actionHtml += `
+            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div class="text-xs font-semibold text-slate-900">Tambah Bahan Susulan</div>
+              <div class="flex gap-2">
+                <input type="text" id="extra-material-input" placeholder="Nama bahan tambahan & jumlah..." class="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white" />
+                <button onclick="addExtraMaterial('${item.id}')" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 text-white hover:bg-slate-700 shrink-0">
+                  + Tambah
+                </button>
+              </div>
+            </div>
+          `;
+        }
+
+        if (item.tools.length > 0 && item.toolPickupStatus === 'Sudah Diambil' && item.toolReturnStatus !== 'Dikembalikan Lengkap') {
+          actionHtml += `
+            <div class="p-4 rounded-xl bg-white border border-slate-300 space-y-3">
+              <div class="text-xs font-semibold text-slate-900">Pengecekan Pengembalian Alat &amp; Tanggungan</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-[11px] font-medium text-slate-600 mb-1">Kelengkapan Pengembalian</label>
+                  <select id="return-completeness" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white">
+                    <option value="Dikembalikan Lengkap">Dikembalikan Lengkap</option>
+                    <option value="Dikembalikan Belum Lengkap">Dikembalikan Belum Lengkap</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-medium text-slate-600 mb-1">Kondisi Fisik Alat</label>
+                  <select id="return-condition" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white">
+                    <option value="Baik">Baik</option>
+                    <option value="Rusak">Rusak (Kunci Stok Otomatis)</option>
+                    <option value="Hilang">Hilang</option>
+                  </select>
+                </div>
+              </div>
+              <button onclick="processToolReturn('${item.id}')" class="w-full py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800">
+                Simpan Pengembalian &amp; Update Tanggungan
+              </button>
+            </div>
+          `;
+        }
+
+        if (item.tools.length === 0 && item.serviceCode === 'P' && !item.isPracticumCompleted) {
+          actionHtml += `
+            <div class="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+              <div class="text-xs font-semibold text-emerald-950">Konfirmasi Praktikum Selesai (Tanpa Alat)</div>
+              <p class="text-[11px] text-emerald-800">Tutup tiket layanan dan tetapkan status tanggungan menjadi <strong>Komplit</strong>.</p>
+              <button onclick="confirmPracticumDone('${item.id}')" class="px-3.5 py-2 text-xs font-medium rounded-lg bg-emerald-700 text-white hover:bg-emerald-800">
+                ✓ Konfirmasi Praktikum Selesai
+              </button>
+            </div>
+          `;
+        }
+      }
+
+      if (item.approvalStatus !== 'Rejected' && item.approvalStatus !== 'Cancelled' && item.toolReturnStatus !== 'Dikembalikan Lengkap' && !item.isPracticumCompleted) {
+        actionHtml += `
+          <div class="pt-1 flex justify-end">
+            <button onclick="cancelTicket('${item.id}')" class="px-3 py-1.5 text-xs font-medium rounded-lg text-slate-600 hover:text-rose-700 hover:bg-rose-50 border border-slate-200 transition-colors">
+              Batalkan Tiket (Ganti Jadwal / Ruang)
+            </button>
+          </div>
+        `;
+      }
+
+      content.innerHTML = `
+        ${rejectionBannerHtml}
+
+        <!-- Status Summary Grid -->
+        <div class="grid grid-cols-3 gap-2.5">
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <div class="text-[11px] text-slate-500">Status Pengajuan</div>
+            <div class="text-xs font-semibold text-slate-900 mt-0.5">${item.approvalStatus}</div>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <div class="text-[11px] text-slate-500">Status Alat</div>
+            <div class="text-xs font-semibold text-slate-900 mt-0.5">${item.toolPickupStatus}</div>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <div class="text-[11px] text-slate-500">Tanggungan</div>
+            <div class="text-xs font-semibold mt-0.5 ${item.liabilityStatus === 'Komplit' ? 'text-emerald-700' : 'text-rose-600'}">${item.liabilityStatus}</div>
+          </div>
+        </div>
+
+        <!-- Informasi Pengajuan -->
+        <div class="space-y-2.5 text-xs">
+          <h4 class="font-semibold text-slate-900 uppercase tracking-wider text-[11px]">Detail Pengajuan &amp; Surat</h4>
+          <div class="grid grid-cols-2 gap-y-2.5 gap-x-4 p-3.5 rounded-xl border border-slate-200 bg-white">
+            <div><span class="text-slate-500 block">Nomor Surat</span><span class="font-mono font-semibold text-teal-800">${item.letterNo}</span></div>
+            <div><span class="text-slate-500 block">Pemohon</span><span class="font-medium text-slate-900">${item.applicant.name} (${item.applicant.id})</span></div>
+            <div><span class="text-slate-500 block">Ruang Lab</span><span class="font-medium text-slate-900">${item.room}</span></div>
+            <div><span class="text-slate-500 block">Jadwal</span><span class="font-medium text-slate-900">${item.date} • ${item.time}</span></div>
+            <div class="col-span-2"><span class="text-slate-500 block">Dosen / Verifikator</span><span class="font-medium text-slate-900">${item.dosen || '-'}</span></div>
+            ${item.asprak && item.asprak.length > 0 ? `<div class="col-span-2"><span class="text-slate-500 block">Asprak Bertugas</span><span class="font-medium text-slate-900">${item.asprak.join(', ')}</span></div>` : ''}
+          </div>
+        </div>
+
+        ${collectiveHtml}
+
+        <!-- Alat & Bahan -->
+        <div class="space-y-2.5">
+          <h4 class="font-semibold text-slate-900 uppercase tracking-wider text-[11px]">Alat &amp; Bahan Dipinjam</h4>
+          ${toolsHtml}
+        </div>
+
+        <!-- Panel Tindakan -->
+        ${actionHtml ? `<div class="space-y-3"><h4 class="font-semibold text-slate-900 uppercase tracking-wider text-[11px]">Aksi Operasional &amp; Simulasi</h4>${actionHtml}</div>` : ''}
+
+        <!-- Timeline -->
+        <div class="space-y-3">
+          <h4 class="font-semibold text-slate-900 uppercase tracking-wider text-[11px]">Timeline Tracing Status</h4>
+          <div class="border-l-2 border-slate-200 ml-2 pl-4 space-y-3.5">
+            ${item.timeline.map(log => `
+              <div class="relative">
+                <span class="w-2 h-2 rounded-full bg-emerald-600 absolute -left-[21px] top-1.5 ring-4 ring-white"></span>
+                <div class="text-[11px] font-mono text-slate-400">${log.time}</div>
+                <div class="text-xs text-slate-800 mt-0.5">${log.event}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================
+    // 6. MUTASI STATUS & LOGIKA BISNIS
+    // =========================================================
+    function getNowFormatted() {
+      const now = new Date();
+      return `08 Des 2026, ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    }
+
+    function simulateEmailApprove(ticketId) {
+      const item = requestsData.find(r => r.id === ticketId);
+      if (!item) return;
+      const ts = getNowFormatted();
+      item.approvalStatus = 'Approved';
+      item.approvalTimestamp = ts;
+      item.rejectionReason = null;
+      item.timeline.push({
+        time: ts,
+        event: 'Approved: Disetujui oleh dosen/kalab via email. Jadwal & stok terkunci.'
+      });
+      showToast(`Tiket ${ticketId} berhasil disetujui (Approved).`);
+      renderDrawerContent();
+      renderTracingTable();
+    }
+
+    function submitEmailRejection(ticketId) {
+      const textarea = document.getElementById('reject-reason-textarea');
+      const reason = textarea ? textarea.value.trim() : '';
+      if (!reason) {
+        showToast('Alasan penolakan wajib diisi sebelum menolak pengajuan!', true);
+        if (textarea) textarea.focus();
+        return;
+      }
+
+      const item = requestsData.find(r => r.id === ticketId);
+      if (!item) return;
+      const ts = getNowFormatted();
+      item.approvalStatus = 'Rejected';
+      item.approvalTimestamp = ts;
+      item.rejectionReason = reason;
+      item.timeline.push({
+        time: ts,
+        event: `Rejected: Ditolak via email. Alasan: "${reason}" (Jadwal & stok dilepas).`
+      });
+      isRejectBoxOpen = false;
+      showToast(`Tiket ${ticketId} ditolak dengan alasan tercatat.`);
+      renderDrawerContent();
+      renderTracingTable();
+    }
+
+    function markToolsPickedUp(ticketId) {
+      const item = requestsData.find(r => r.id === ticketId);
+      if (!item) return;
+      const ts = getNowFormatted();
+      item.toolPickupStatus = 'Sudah Diambil';
+      item.toolReturnStatus = 'Belum Dikembalikan';
+
+      item.tools.forEach(t => {
+        const inv = inventoryItems.find(i => (t.code && i.kode === t.code) || i.nama === t.name);
+        if (inv) {
+          const movedQty = Math.min(inv.stok_tersedia, t.qty);
+          inv.stok_tersedia = Math.max(0, inv.stok_tersedia - movedQty);
+          inv.sedang_dipinjam += t.qty;
+        }
+      });
+
+      item.timeline.push({
+        time: ts,
+        event: 'Alat diserahkan Aslab → Status: Sudah Diambil | Pengembalian: Belum Dikembalikan (Stok dipinjam diperbarui).'
+      });
+      showToast(`Alat untuk ${ticketId} ditandai Sudah Diambil & stok dipinjam disinkronkan.`);
+      renderDrawerContent();
+      renderTracingTable();
+    }
+
+    function addExtraMaterial(ticketId) {
+      const input = document.getElementById('extra-material-input');
+      const val = input.value.trim();
+      if (!val) return;
+      const item = requestsData.find(r => r.id === ticketId);
+      const ts = getNowFormatted();
+      item.tools.push({ code: 'BHN-SUSULAN', name: `${val} (Bahan Susulan)`, qty: 1, pool: item.tools[0]?.pool || 'Praktikum', condition: 'Baik' });
+      item.timeline.push({
+        time: ts,
+        event: `Bahan susulan diakomodir Aslab: ${val}.`
+      });
+      showToast(`Bahan susulan "${val}" ditambahkan.`);
+      renderDrawerContent();
+      renderTracingTable();
+    }
+
+    function processToolReturn(ticketId) {
+      const item = requestsData.find(r => r.id === ticketId);
+      if (!item) return;
+      const completeness = document.getElementById('return-completeness').value;
+      const condition = document.getElementById('return-condition').value;
+      const ts = getNowFormatted();
+
+      item.toolReturnStatus = completeness;
+      item.tools.forEach(t => {
+        t.condition = condition;
+        const inv = inventoryItems.find(i => (t.code && i.kode === t.code) || t.name.includes(i.nama));
+        if (inv) {
+          const returnedQty = Math.min(inv.sedang_dipinjam, t.qty);
+          inv.sedang_dipinjam = Math.max(0, inv.sedang_dipinjam - returnedQty);
+
+          if (condition === 'Baik') {
+            inv.stok_tersedia += t.qty;
+          } else if (condition === 'Rusak') {
+            inv.stok_rusak += t.qty;
+          }
+        }
+      });
+
+      item.liabilityStatus = (completeness === 'Dikembalikan Lengkap' && condition === 'Baik')
+        ? 'Komplit'
+        : 'Tidak Komplit';
+
+      item.timeline.push({
+        time: ts,
+        event: `Pengembalian diproses (${completeness}, Kondisi: ${condition}). Tanggungan: ${item.liabilityStatus}.`
+      });
+      showToast(`Pengembalian ${ticketId} disimpan. Tanggungan: ${item.liabilityStatus}.`);
+      renderDrawerContent();
+      renderTracingTable();
+    }
+
+    function confirmPracticumDone(ticketId) {
+      const item = requestsData.find(r => r.id === ticketId);
+      if (!item) return;
+      const ts = getNowFormatted();
+      item.isPracticumCompleted = true;
+      item.liabilityStatus = 'Komplit';
+      item.timeline.push({
+        time: ts,
+        event: 'Praktikum (tanpa alat) dikonfirmasi selesai. Tanggungan: Komplit.'
+      });
+      showToast(`Praktikum ${ticketId} dikonfirmasi selesai.`);
+      renderDrawerContent();
+      renderTracingTable();
+    }
+
+    function cancelTicket(ticketId) {
+      const item = requestsData.find(r => r.id === ticketId);
+      if (!item) return;
+      const ts = getNowFormatted();
+      item.approvalStatus = 'Cancelled';
+      item.timeline.push({
+        time: ts,
+        event: 'Cancelled: Tiket dibatalkan karena perubahan jadwal atau ruang.'
+      });
+      showToast(`Tiket ${ticketId} dibatalkan.`);
+      renderDrawerContent();
+      renderTracingTable();
+    }
+
+    // =========================================================
+    // 7. PORTAL TRACKING PEMOHON & AJUKAN ULANG (RESUBMIT)
+    // =========================================================
+    function openPublicTrackerModal(defaultTicketId = 'REQ-2026-084') {
+      document.getElementById('tracker-ticket-input').value = defaultTicketId;
+      renderTrackerQuickChips();
+      searchPublicTicket();
+      document.getElementById('tracker-modal-backdrop').classList.remove('hidden');
+    }
+
+    function closePublicTrackerModal() {
+      document.getElementById('tracker-modal-backdrop').classList.add('hidden');
+    }
+
+    function renderTrackerQuickChips() {
+      const container = document.getElementById('tracker-quick-chips');
+      const samples = requestsData.slice(0, 5);
+      container.innerHTML = `<span class="text-[11px] text-slate-400">Klik cepat:</span>` +
+        samples.map(s => `
+          <button type="button" onclick="document.getElementById('tracker-ticket-input').value='${s.id}'; searchPublicTicket();" class="px-2 py-0.5 text-[11px] font-mono rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700">
+            ${s.id} (${s.approvalStatus})
+          </button>
+        `).join('');
+    }
+
+    function searchPublicTicket() {
+      const query = document.getElementById('tracker-ticket-input').value.trim().toUpperCase();
+      const container = document.getElementById('tracker-result-container');
+      const item = requestsData.find(r => r.id.toUpperCase() === query || r.letterNo.toUpperCase() === query);
+
+      if (!item) {
+        container.innerHTML = `
+          <div class="p-6 text-center rounded-xl border border-slate-200 bg-slate-50">
+            <p class="text-xs font-medium text-slate-800">Tiket "${query}" tidak ditemukan.</p>
+          </div>
+        `;
+        return;
+      }
+
+      const isRejected = item.approvalStatus === 'Rejected';
+      const statusColor = item.approvalStatus === 'Approved' ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+        : isRejected ? 'bg-rose-50 text-rose-800 border-rose-200'
+        : item.approvalStatus === 'Pending' ? 'bg-amber-50 text-amber-800 border-amber-200'
+        : 'bg-slate-100 text-slate-700 border-slate-200';
+
+      container.innerHTML = `
+        <div class="border border-slate-200 rounded-xl overflow-hidden bg-white space-y-4 p-5">
+          <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-mono text-xs font-bold text-slate-900">${item.id}</span>
+                <span class="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">${item.letterNo}</span>
+              </div>
+              <h4 class="font-semibold text-sm text-slate-900 mt-1.5">${item.serviceType} — ${item.title}</h4>
+              <p class="text-xs text-slate-500 mt-0.5">Pemohon: ${item.applicant.name} (${item.applicant.id}) • ${item.room} (${item.date}, ${item.time})</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${statusColor}">
+              Status: ${item.approvalStatus}
+            </span>
+          </div>
+
+          ${isRejected ? `
+            <div class="p-4 rounded-xl bg-rose-50 border border-rose-200 space-y-3">
+              <div>
+                <div class="text-xs font-bold text-rose-900 flex items-center gap-1.5">
+                  <svg class="w-4 h-4 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                  Pengajuan Ditolak (${item.approvalTimestamp || ''})
+                </div>
+                <p class="text-xs text-rose-800 mt-1.5 leading-relaxed">
+                  <strong>Alasan Penolakan:</strong> ${item.rejectionReason || 'Tidak ada catatan.'}
+                </p>
+              </div>
+              <div class="pt-1">
+                <button onclick="resubmitFromRejected('${item.id}')" class="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-rose-600 text-white hover:bg-rose-700 transition-colors cursor-pointer">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                  <span>Ajukan Ulang (Salin Data ke Form)</span>
+                </button>
+              </div>
+            </div>
+          ` : ''}
+
+          <div class="space-y-2">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Riwayat Status Tiket</div>
+            <div class="border-l-2 border-slate-200 ml-2 pl-4 space-y-2.5">
+              ${item.timeline.map(t => `
+                <div class="relative">
+                  <span class="w-2 h-2 rounded-full bg-teal-600 absolute -left-[21px] top-1.5 ring-4 ring-white"></span>
+                  <div class="text-[11px] font-mono text-slate-400">${t.time}</div>
+                  <div class="text-xs text-slate-800">${t.event}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function resubmitFromRejected(ticketId) {
+      const item = requestsData.find(r => r.id === ticketId);
+      if (!item) return;
+
+      closePublicTrackerModal();
+      openPublicFormModal();
+
+      document.getElementById('form-category').value = item.category;
+      updateFormServiceOptions();
+      document.getElementById('form-service-type').value = item.serviceType;
+      toggleFormDynamicFields();
+
+      document.getElementById('form-applicant-name').value = item.applicant.name;
+      document.getElementById('form-applicant-id').value = item.applicant.id;
+      document.getElementById('form-applicant-batch').value = item.applicant.batch;
+      document.getElementById('form-title').value = item.title;
+      document.getElementById('form-dosen').value = item.dosen;
+      document.getElementById('form-room').value = item.room;
+      document.getElementById('form-date').value = item.date;
+      document.getElementById('form-time').value = item.time;
+
+      if (item.collectiveMembers && item.collectiveMembers.length > 0) {
+        const container = document.getElementById('collective-members-container');
+        container.innerHTML = '';
+        item.collectiveMembers.forEach(m => addCollectiveMemberRow(m.name, m.nim));
+      }
+
+      showToast(`Data dari ${ticketId} disalin ke form. Silakan revisi bagian yang diperlukan.`);
+    }
+
+    // =========================================================
+    // 8. FORM PENGAJUAN PUBLIK & LEMBUR KOLEKTIF
+    // =========================================================
+    function openPublicFormModal() {
+      document.getElementById('form-date').value = '2026-12-12';
+      document.getElementById('collective-members-container').innerHTML = '';
+      updateFormServiceOptions();
+      renderAsprakCheckboxes();
+      document.getElementById('public-modal-backdrop').classList.remove('hidden');
+    }
+
+    function closePublicFormModal() {
+      document.getElementById('public-modal-backdrop').classList.add('hidden');
+    }
+
+    function updateFormServiceOptions() {
+      const cat = document.getElementById('form-category').value;
+      const select = document.getElementById('form-service-type');
+      select.innerHTML = SERVICE_DEFINITIONS[cat].map(s => `<option value="${s.label}">[${s.code}] ${s.label}</option>`).join('');
+      toggleFormDynamicFields();
+    }
+
+    function getSelectedServiceDef() {
+      const cat = document.getElementById('form-category').value;
+      const label = document.getElementById('form-service-type').value;
+      return SERVICE_DEFINITIONS[cat].find(s => s.label === label) || SERVICE_DEFINITIONS[cat][0];
+    }
+
+    function toggleFormDynamicFields() {
+      const def = getSelectedServiceDef();
+      const nextSeq = String(letterSequenceCounter + 1).padStart(3, '0');
+      document.getElementById('preview-letter-code').textContent = `Nomor Surat: ${nextSeq}/Lab-FST/${def.code}/2026`;
+
+      const isCollective = def.subType === 'Kolektif';
+      document.getElementById('field-collective-wrapper').classList.toggle('hidden', !isCollective);
+      document.getElementById('label-applicant-name').textContent = isCollective ? 'Nama Ketua Tim Lembur *' : 'Nama Pemohon *';
+      if (isCollective && document.getElementById('collective-members-container').children.length === 0) {
+        addCollectiveMemberRow();
+      }
+
+      const isPracticum = def.code === 'P' || def.code === 'PE';
+      document.getElementById('field-asprak-wrapper').classList.toggle('hidden', !isPracticum);
+
+      const hasTools = def.pool !== null;
+      document.getElementById('field-tools-wrapper').classList.toggle('hidden', !hasTools);
+      if (hasTools) {
+        document.getElementById('stock-pool-badge').textContent = `Alokasi Stok: ${def.pool}`;
+        renderFormToolsList(def.pool);
+      }
+    }
+
+    function addCollectiveMemberRow(defaultName = '', defaultNim = '') {
+      const container = document.getElementById('collective-members-container');
+      const row = document.createElement('div');
+      row.className = 'flex items-center gap-2 collective-row';
+      row.innerHTML = `
+        <input type="text" placeholder="Nama Anggota" value="${defaultName}" required class="member-name flex-1 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg" />
+        <input type="text" placeholder="NIM" value="${defaultNim}" required class="member-nim w-36 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg" />
+        <button type="button" onclick="this.parentElement.remove()" class="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg" title="Hapus Anggota">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      `;
+      container.appendChild(row);
+    }
+
+    function renderAsprakCheckboxes() {
+      const container = document.getElementById('form-asprak-checkboxes');
+      container.innerHTML = ASPRAK_LIST.map(a => `
+        <label class="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer hover:bg-slate-50 text-xs">
+          <input type="checkbox" name="form-asprak" value="${a.name}" class="rounded border-slate-300 text-emerald-700 focus:ring-0" />
+          <div>
+            <div class="font-medium text-slate-800">${a.name}</div>
+            <div class="text-[10px] text-slate-500">${a.mk}</div>
+          </div>
+        </label>
+      `).join('');
+    }
+
+    function renderFormToolsList(pool) {
+      const container = document.getElementById('form-tools-list');
+      const items = inventoryItems.filter(i => i.alokasi === pool);
+
+      container.innerHTML = items.map(item => {
+        const isAvailable = item.stok_tersedia > 0;
+        return `
+          <div class="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 text-xs ${!isAvailable ? 'opacity-60' : ''}">
+            <label class="flex items-center gap-2.5 cursor-pointer flex-1">
+              <input type="checkbox" name="form-tool" value="${item.kode}" ${!isAvailable ? 'disabled' : ''} class="rounded border-slate-300 text-emerald-700 focus:ring-0" />
+              <div>
+                <div class="flex items-center gap-1.5">
+                  <span class="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">${item.kode}</span>
+                  <span class="font-medium text-slate-900">${item.nama}</span>
+                </div>
+                <div class="text-[11px] text-slate-500 mt-0.5">
+                  Tersedia: <strong class="text-emerald-700">${item.stok_tersedia} ${item.satuan}</strong>
+                  ${item.sedang_dipinjam > 0 ? `• <span class="text-indigo-700">${item.sedang_dipinjam} Dipinjam</span>` : ''}
+                  ${item.stok_rusak > 0 ? `• <span class="text-rose-600 font-medium">${item.stok_rusak} Rusak (Terkunci)</span>` : ''}
+                </div>
+              </div>
+            </label>
+            <input type="number" id="qty-${item.kode}" min="1" max="${item.stok_tersedia}" value="1" ${!isAvailable ? 'disabled' : ''} class="w-14 px-2 py-1 text-xs border border-slate-300 rounded text-center" />
+          </div>
+        `;
+      }).join('');
+    }
+
+    function handlePublicFormSubmit(e) {
+      e.preventDefault();
+      const cat = document.getElementById('form-category').value;
+      const def = getSelectedServiceDef();
+
+      const name = document.getElementById('form-applicant-name').value;
+      const appId = document.getElementById('form-applicant-id').value;
+      const batch = document.getElementById('form-applicant-batch').value;
+      const title = document.getElementById('form-title').value;
+      const dosen = document.getElementById('form-dosen').value;
+      const room = document.getElementById('form-room').value;
+      const date = document.getElementById('form-date').value;
+      const time = document.getElementById('form-time').value;
+
+      const selectedAsprak = Array.from(document.querySelectorAll('input[name="form-asprak"]:checked')).map(cb => cb.value);
+
+      let collectiveMembers = [];
+      if (def.subType === 'Kolektif') {
+        collectiveMembers = Array.from(document.querySelectorAll('.collective-row')).map(row => ({
+          name: row.querySelector('.member-name').value,
+          nim: row.querySelector('.member-nim').value
+        }));
+      }
+
+      const selectedToolEls = def.pool !== null
+        ? Array.from(document.querySelectorAll('input[name="form-tool"]:checked'))
+        : [];
+
+      const selectedTools = selectedToolEls.map(cb => {
+        const inv = inventoryItems.find(i => i.kode === cb.value);
+        const qty = parseInt(document.getElementById(`qty-${inv.kode}`).value, 10) || 1;
+        return { code: inv.kode, name: inv.nama, qty, pool: inv.alokasi, condition: 'Baik' };
+      });
+
+      letterSequenceCounter += 1;
+      const seqStr = String(letterSequenceCounter).padStart(3, '0');
+      const newId = `REQ-2026-${seqStr}`;
+      const letterNo = `${seqStr}/Lab-FST/${def.code}/2026`;
+      const ts = getNowFormatted();
+
+      const newReq = {
+        id: newId,
+        letterNo,
+        submittedAt: ts,
+        category: cat,
+        serviceType: def.label,
+        serviceCode: def.code,
+        applicant: { name, id: appId, batch },
+        title,
+        room,
+        date,
+        time,
+        dosen,
+        asprak: selectedAsprak,
+        collectiveMembers,
+        approvalStatus: def.needsApproval ? 'Pending' : 'Approved',
+        approvalTimestamp: def.needsApproval ? null : `${ts} (Otomatis)`,
+        rejectionReason: null,
+        tools: selectedTools,
+        toolPickupStatus: selectedTools.length > 0 ? 'Belum Diambil' : 'Tanpa Alat',
+        toolReturnStatus: selectedTools.length > 0 ? 'Belum Diambil' : 'Tanpa Alat',
+        liabilityStatus: 'Komplit',
+        isPracticumCompleted: false,
+        timeline: [
+          { time: ts, event: `Submitted: Bukti pengajuan & nomor surat ${letterNo} diterbitkan.` },
+          {
+            time: ts,
+            event: def.needsApproval
+              ? `Pending: Email verifikasi terkirim ke ${dosen}.`
+              : 'Approved: Jadwal ruang non-praktikum terkunci otomatis.'
+          }
+        ]
+      };
+
+      requestsData.unshift(newReq);
+      closePublicFormModal();
+      document.getElementById('public-submission-form').reset();
+      navigateView('tracing', 'ALL');
+      showToast(`Pengajuan terkirim! Nomor Surat: ${letterNo}`);
+    }
+
+    // =========================================================
+    // 9. INVENTARIS TERPISAH, STATUS BARANG, KODE CUSTOM & JADWAL
+    // =========================================================
+    function getInventoryItemStatus(item) {
+      if (item.stok_tersedia === 0) {
+        return {
+          label: 'Habis / Dipinjam Semua',
+          badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+          dotClass: 'bg-rose-600'
+        };
+      }
+      if (item.stok_tersedia <= 2) {
+        return {
+          label: 'Stok Menipis',
+          badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+          dotClass: 'bg-amber-500'
+        };
+      }
+      if (item.sedang_dipinjam > 0 && item.stok_tersedia > 0) {
+        return {
+          label: 'Sebagian Dipinjam',
+          badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+          dotClass: 'bg-indigo-600'
+        };
+      }
+      return {
+        label: 'Tersedia',
+        badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+        dotClass: 'bg-emerald-600'
+      };
+    }
+
+    function setInvPoolTab(pool) {
+      currentInvPoolTab = pool;
+      ['ALL', 'Praktikum', 'Penelitian'].forEach(p => {
+        const btn = document.getElementById(`inv-pool-${p}`);
+        if (!btn) return;
+        if (p === pool) {
+          btn.className = 'px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white transition-colors';
+        } else {
+          btn.className = 'px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 transition-colors';
+        }
+      });
+      renderInventoryTable();
+    }
+
+    function renderInventoryKPIs() {
+      const totalItems = inventoryItems.length;
+      const totalAvailable = inventoryItems.reduce((sum, i) => sum + i.stok_tersedia, 0);
+      const totalBorrowed = inventoryItems.reduce((sum, i) => sum + i.sedang_dipinjam, 0);
+      const totalDamaged = inventoryItems.reduce((sum, i) => sum + i.stok_rusak, 0);
+
+      const grid = document.getElementById('inventory-kpi-grid');
+      if (!grid) return;
+      grid.innerHTML = `
+        <div class="bg-white border border-slate-200 rounded-xl p-4">
+          <div class="text-xs font-medium text-slate-500">Total Jenis Item</div>
+          <div class="text-2xl font-semibold text-slate-900 mt-1">${totalItems} <span class="text-xs font-normal text-slate-400">kode barang</span></div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-4">
+          <div class="text-xs font-medium text-slate-500">Total Unit Tersedia</div>
+          <div class="text-2xl font-semibold text-emerald-700 mt-1">${totalAvailable} <span class="text-xs font-normal text-slate-400">siap pinjam</span></div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-4">
+          <div class="text-xs font-medium text-slate-500">Sedang Dipinjam</div>
+          <div class="text-2xl font-semibold text-indigo-700 mt-1">${totalBorrowed} <span class="text-xs font-normal text-slate-400">unit keluar</span></div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-4">
+          <div class="text-xs font-medium text-slate-500">Rusak / Terkunci</div>
+          <div class="text-2xl font-semibold text-rose-700 mt-1">${totalDamaged} <span class="text-xs font-normal text-slate-400">unit terkunci</span></div>
+        </div>
+      `;
+    }
+
+    function renderInventoryTable() {
+      renderInventoryKPIs();
+
+      const searchVal = (document.getElementById('inv-filter-search')?.value || '').toLowerCase().trim();
+      const typeVal = document.getElementById('inv-filter-type')?.value || 'ALL';
+      const statusVal = document.getElementById('inv-filter-status')?.value || 'ALL';
+
+      const list = inventoryItems.filter(item => {
+        if (currentInvPoolTab !== 'ALL' && item.alokasi !== currentInvPoolTab) return false;
+        if (typeVal !== 'ALL' && item.jenis !== typeVal) return false;
+
+        const computedStatus = getInventoryItemStatus(item).label;
+        if (statusVal === 'HAS_DAMAGED') {
+          if (item.stok_rusak <= 0) return false;
+        } else if (statusVal !== 'ALL' && computedStatus !== statusVal) {
+          return false;
+        }
+
+        if (searchVal) {
+          const hay = `${item.kode} ${item.nama} ${item.jenis} ${item.alokasi}`.toLowerCase();
+          if (!hay.includes(searchVal)) return false;
+        }
+        return true;
+      });
+
+      const tbody = document.getElementById('inventory-table-body');
+      const emptyEl = document.getElementById('inventory-empty-state');
+
+      if (list.length === 0) {
+        tbody.innerHTML = '';
+        emptyEl.classList.remove('hidden');
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+      tbody.innerHTML = list.map(item => {
+        const statusObj = getInventoryItemStatus(item);
+        const totalFisik = item.stok_tersedia + item.sedang_dipinjam + item.stok_rusak;
+
+        return `
+          <tr class="hover:bg-slate-50 transition-colors">
+            <td class="py-3.5 px-4 align-top">
+              <div class="flex items-center gap-2">
+                <span class="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-slate-900 text-white tracking-tight">${item.kode}</span>
+                <span class="text-[11px] text-slate-400">Total: ${totalFisik} ${item.satuan}</span>
+              </div>
+              <div class="font-medium text-slate-900 text-xs sm:text-sm mt-1">${item.nama}</div>
+            </td>
+            <td class="py-3.5 px-4 align-top whitespace-nowrap">
+              <div class="text-xs font-medium text-slate-700">${item.jenis}</div>
+              <span class="inline-block mt-1 px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                item.alokasi === 'Praktikum'
+                  ? 'bg-teal-50 text-teal-800 border border-teal-200'
+                  : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+              }">${item.alokasi}</span>
+            </td>
+            <td class="py-3.5 px-4 align-top whitespace-nowrap">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium border ${statusObj.badgeClass}">
+                <span class="w-1.5 h-1.5 rounded-full ${statusObj.dotClass}"></span>
+                ${statusObj.label}
+              </span>
+              ${item.stok_rusak > 0 ? `<div class="text-[11px] text-rose-600 font-medium mt-1">${item.stok_rusak} ${item.satuan} Rusak / Terkunci</div>` : ''}
+            </td>
+            <td class="py-3.5 px-4 align-top whitespace-nowrap">
+              <span class="font-semibold text-emerald-700 text-sm">${item.stok_tersedia}</span>
+              <span class="text-xs text-slate-500"> ${item.satuan}</span>
+            </td>
+            <td class="py-3.5 px-4 align-top whitespace-nowrap">
+              ${item.sedang_dipinjam > 0
+                ? `<button onclick="openBorrowersModal('${item.kode}')" title="Klik untuk melihat peminjam aktif" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100 transition-colors cursor-pointer">
+                    <span>${item.sedang_dipinjam} ${item.satuan}</span>
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                  </button>`
+                : `<span class="text-xs text-slate-400">0 ${item.satuan}</span>`}
+            </td>
+            <td class="py-3.5 px-4 align-top whitespace-nowrap">
+              ${item.stok_rusak > 0
+                ? `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200">${item.stok_rusak} ${item.satuan}</span>`
+                : `<span class="text-xs text-slate-400">0 ${item.satuan}</span>`}
+            </td>
+            <td class="py-3.5 px-4 align-top text-right whitespace-nowrap">
+              <div class="inline-flex items-center gap-1.5">
+                <button onclick="openInventoryFormModal('${item.kode}')" class="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 transition-colors">
+                  Edit Kode &amp; Stok
+                </button>
+                <button onclick="adjustStock('${item.kode}', 1)" title="Tambah 1 Stok Tersedia" class="px-2 py-1 text-xs font-medium rounded-lg border border-slate-200 hover:bg-emerald-50 hover:text-emerald-800">+1</button>
+                ${item.stok_rusak > 0 ? `<button onclick="repairStock('${item.kode}')" class="px-2.5 py-1 text-xs font-medium rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100">Perbaiki 1</button>` : ''}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function adjustStock(kode, delta) {
+      const item = inventoryItems.find(i => i.kode === kode);
+      if (!item) return;
+      item.stok_tersedia = Math.max(0, item.stok_tersedia + delta);
+      renderInventoryTable();
+      showToast(`Stok ${item.kode} (${item.nama}) diperbarui: ${item.stok_tersedia} ${item.satuan} tersedia.`);
+    }
+
+    function repairStock(kode) {
+      const item = inventoryItems.find(i => i.kode === kode);
+      if (!item || item.stok_rusak <= 0) return;
+      item.stok_rusak -= 1;
+      item.stok_tersedia += 1;
+      renderInventoryTable();
+      showToast(`1 ${item.satuan} ${item.kode} (${item.nama}) selesai diperbaiki & dibuka kembali.`);
+    }
+
+    function openInventoryFormModal(editKode = null) {
+      const titleEl = document.getElementById('inv-modal-title');
+      const origInput = document.getElementById('inv-edit-original-code');
+      const codeInput = document.getElementById('inv-form-code');
+      const nameInput = document.getElementById('inv-form-name');
+      const typeInput = document.getElementById('inv-form-type');
+      const poolInput = document.getElementById('inv-form-pool');
+      const unitInput = document.getElementById('inv-form-unit');
+      const goodInput = document.getElementById('inv-form-good');
+      const borrowedInput = document.getElementById('inv-form-borrowed');
+      const damagedInput = document.getElementById('inv-form-damaged');
+
+      if (editKode) {
+        const item = inventoryItems.find(i => i.kode === editKode);
+        if (!item) return;
+        titleEl.textContent = `Edit Barang — ${item.kode}`;
+        origInput.value = item.kode;
+        codeInput.value = item.kode;
+        nameInput.value = item.nama;
+        typeInput.value = item.jenis;
+        poolInput.value = item.alokasi;
+        unitInput.value = item.satuan;
+        goodInput.value = item.stok_tersedia;
+        borrowedInput.value = item.sedang_dipinjam;
+        damagedInput.value = item.stok_rusak;
+      } else {
+        titleEl.textContent = 'Tambah Alat / Bahan Baru (Kode Custom)';
+        origInput.value = '';
+        codeInput.value = '';
+        nameInput.value = '';
+        typeInput.value = 'Alat';
+        poolInput.value = currentInvPoolTab !== 'ALL' ? currentInvPoolTab : 'Praktikum';
+        unitInput.value = 'unit';
+        goodInput.value = 5;
+        borrowedInput.value = 0;
+        damagedInput.value = 0;
+      }
+
+      document.getElementById('inv-modal-backdrop').classList.remove('hidden');
+      codeInput.focus();
+    }
+
+    function closeInventoryFormModal() {
+      document.getElementById('inv-modal-backdrop').classList.add('hidden');
+    }
+
+    function generateCustomItemCode() {
+      const jenis = document.getElementById('inv-form-type').value;
+      const prefix = jenis === 'Bahan' ? 'BHN-FST' : 'ALT-FST';
+      let num = inventoryItems.length + 1;
+      let candidate = `${prefix}-${String(num).padStart(3, '0')}`;
+      while (inventoryItems.some(i => i.kode.toUpperCase() === candidate)) {
+        num += 1;
+        candidate = `${prefix}-${String(num).padStart(3, '0')}`;
+      }
+      document.getElementById('inv-form-code').value = candidate;
+    }
+
+    function handleSaveInventoryItem(e) {
+      e.preventDefault();
+      const originalCode = document.getElementById('inv-edit-original-code').value.trim().toUpperCase();
+      const newCode = document.getElementById('inv-form-code').value.trim().toUpperCase();
+      const nama = document.getElementById('inv-form-name').value.trim();
+      const jenis = document.getElementById('inv-form-type').value;
+      const alokasi = document.getElementById('inv-form-pool').value;
+      const satuan = document.getElementById('inv-form-unit').value;
+      const stok_tersedia = Math.max(0, parseInt(document.getElementById('inv-form-good').value, 10) || 0);
+      const sedang_dipinjam = Math.max(0, parseInt(document.getElementById('inv-form-borrowed').value, 10) || 0);
+      const stok_rusak = Math.max(0, parseInt(document.getElementById('inv-form-damaged').value, 10) || 0);
+
+      if (!newCode) {
+        showToast('Kode barang custom wajib diisi!', true);
+        return;
+      }
+
+      const isDuplicate = inventoryItems.some(i => i.kode.toUpperCase() === newCode && i.kode.toUpperCase() !== originalCode);
+      if (isDuplicate) {
+        showToast(`Kode barang "${newCode}" sudah terdaftar! Gunakan kode lain.`, true);
+        document.getElementById('inv-form-code').focus();
+        return;
+      }
+
+      if (originalCode) {
+        const idx = inventoryItems.findIndex(i => i.kode.toUpperCase() === originalCode);
+        if (idx !== -1) {
+          inventoryItems[idx] = { kode: newCode, nama, jenis, alokasi, stok_tersedia, sedang_dipinjam, stok_rusak, satuan };
+          requestsData.forEach(req => {
+            req.tools.forEach(t => {
+              if (t.code === originalCode) {
+                t.code = newCode;
+                t.name = nama;
+              }
+            });
+          });
+          showToast(`Data barang ${newCode} (${nama}) berhasil diperbarui.`);
+        }
+      } else {
+        inventoryItems.unshift({ kode: newCode, nama, jenis, alokasi, stok_tersedia, sedang_dipinjam, stok_rusak, satuan });
+        showToast(`Barang baru [${newCode}] ${nama} berhasil ditambahkan ke stok ${alokasi}.`);
+      }
+
+      closeInventoryFormModal();
+      renderInventoryTable();
+    }
+
+    function openBorrowersModal(kode) {
+      const item = inventoryItems.find(i => i.kode === kode);
+      if (!item) return;
+
+      document.getElementById('borrowers-modal-code').textContent = item.kode;
+      document.getElementById('borrowers-modal-title').textContent = `${item.nama} (${item.sedang_dipinjam} ${item.satuan} Dipinjam)`;
+
+      const activeTickets = requestsData.filter(r =>
+        r.toolPickupStatus === 'Sudah Diambil' &&
+        r.toolReturnStatus !== 'Dikembalikan Lengkap' &&
+        r.tools.some(t => t.code === item.kode || t.name.includes(item.nama))
+      );
+
+      const body = document.getElementById('borrowers-modal-body');
+      if (activeTickets.length === 0) {
+        body.innerHTML = `
+          <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-slate-600">
+            Terdapat <strong>${item.sedang_dipinjam} ${item.satuan}</strong> tercatat sedang dipinjam secara manual pada master inventaris.
+          </div>
+        `;
+      } else {
+        body.innerHTML = activeTickets.map(t => {
+          const toolEntry = t.tools.find(x => x.code === item.kode || x.name.includes(item.nama));
+          return `
+            <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                  <span class="font-mono font-bold text-slate-900">${t.id}</span>
+                  <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">${t.letterNo}</span>
+                </div>
+                <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-100 text-indigo-800">
+                  Pinjam: ${toolEntry ? toolEntry.qty : 1} ${item.satuan}
+                </span>
+              </div>
+              <div class="font-medium text-slate-900">${t.applicant.name} (${t.applicant.id})</div>
+              <div class="text-slate-600">${t.serviceType} — ${t.title}</div>
+              <div class="flex items-center justify-between pt-2 border-t border-slate-200/80 text-[11px] text-slate-500">
+                <span>${t.room} • ${t.date}</span>
+                <button onclick="closeBorrowersModal(); openDetailDrawer('${t.id}');" class="font-semibold text-emerald-700 hover:underline">
+                  Buka Tracing Tiket →
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      document.getElementById('inv-borrowers-backdrop').classList.remove('hidden');
+    }
+
+    function closeBorrowersModal() {
+      document.getElementById('inv-borrowers-backdrop').classList.add('hidden');
+    }
+
+    function renderScheduleView() {
+      const approved = requestsData.filter(r => r.approvalStatus === 'Approved');
+      const grid = document.getElementById('schedule-grid');
+      grid.innerHTML = approved.map(r => `
+        <div class="bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-between space-y-3">
+          <div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">${r.room}</span>
+              <span class="font-mono text-[11px] text-slate-500">${r.letterNo}</span>
+            </div>
+            <h4 class="font-semibold text-sm text-slate-900 mt-2">${r.title}</h4>
+            <p class="text-xs text-slate-500 mt-1">${r.serviceType} • ${r.applicant.name}</p>
+          </div>
+          <div class="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+            <span class="font-medium text-slate-800">${r.date}</span>
+            <span class="text-slate-500">${r.time}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderAsprakTable() {
+      const tbody = document.getElementById('asprak-table-body');
+      tbody.innerHTML = ASPRAK_LIST.map(a => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-3.5 px-4 font-medium text-slate-900 text-xs sm:text-sm">${a.name}</td>
+          <td class="py-3.5 px-4 text-xs text-slate-600">${a.nim} • Angkatan ${a.angkatan}</td>
+          <td class="py-3.5 px-4 text-xs text-slate-700">${a.mk}</td>
+          <td class="py-3.5 px-4">
+            <span class="px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">${a.status}</span>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    // =========================================================
+    // 10. TOAST NOTIFICATION
+    // =========================================================
+    function showToast(message, isError = false) {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto text-xs font-medium px-4 py-3 rounded-xl border flex items-center gap-2 transition-all duration-300 ${
+        isError ? 'bg-rose-900 text-white border-rose-700' : 'bg-slate-900 text-white border-slate-700'
+      }`;
+      toast.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${isError ? 'bg-rose-400' : 'bg-emerald-400'}"></span><span>${message}</span>`;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 3400);
+    }
+
+    // =========================================================
+    // 11. INITIALIZE
+    // =========================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      navigateView('tracing', 'ALL');
+    });
+  </script>
+</body>
+</html>

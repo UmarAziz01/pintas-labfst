@@ -9,6 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.modules.assets.models import (
+    CHANGE_LOAN_OUT,
+    CHANGE_LOAN_RETURN,
+    CONDITION_HEAVY_DAMAGE,
+    LIFECYCLE_AVAILABLE,
+    LIFECYCLE_BORROWED,
+    LIFECYCLE_IN_REPAIR,
     AssetCategory,
     AssetItem,
     AssetStock,
@@ -18,6 +24,12 @@ from app.modules.assets.models import (
 )
 from app.modules.org_units.models import OrgUnit
 from app.modules.rooms.models import Room
+
+#: Lifecycle unit yang masih boleh dipinjam/dipesan.
+#: Unit berstatus ``reserved`` (sudah dikunci pengajuan lain) dan unit
+#: ``in_repair``/``borrowed`` TIDAK termasuk di sini — jumlah tersedia
+#: otomatis berkurang begitu unit dikunci oleh pengajuan yang disetujui.
+AVAILABLE_LIFECYCLE_STATUSES = (LIFECYCLE_AVAILABLE,)
 
 
 class AssetRepository:
@@ -155,10 +167,11 @@ class AssetRepository:
         tracking_mode: str | None = None,
         is_active: bool | None = None,
         is_loanable: bool | None = None,
+        pool: str | None = None,
         search: str | None = None,
         limit: int = 50,
         offset: int = 0,
-    ) -> tuple[list[tuple[AssetItem, str | None, int, Decimal]], int]:
+    ) -> tuple[list[dict[str, Any]], int]:
         filters = [AssetItem.tenant_id == tenant_id, AssetItem.deleted_at.is_(None)]
         if category_id is not None:
             filters.append(AssetItem.category_id == category_id)
@@ -168,12 +181,15 @@ class AssetRepository:
             filters.append(AssetItem.is_active == is_active)
         if is_loanable is not None:
             filters.append(AssetItem.is_loanable == is_loanable)
+        if pool is not None:
+            filters.append(AssetItem.pool == pool)
         if search:
             pattern = f"%{search.lower()}%"
             filters.append(
                 func.lower(AssetItem.name).like(pattern)
                 | func.lower(func.coalesce(AssetItem.brand, "")).like(pattern)
                 | func.lower(func.coalesce(AssetItem.model, "")).like(pattern)
+                | func.lower(func.coalesce(AssetItem.code, "")).like(pattern)
             )
 
         unit_count = (
@@ -188,6 +204,61 @@ class AssetRepository:
             .correlate(AssetItem)
             .scalar_subquery()
         )
+        # Unit siap pakai: tersedia dan bukan rusak berat.
+        available_units = (
+            select(func.count(AssetUnit.id))
+            .where(
+                AssetUnit.item_id == AssetItem.id,
+                AssetUnit.deleted_at.is_(None),
+                AssetUnit.lifecycle_status.in_(AVAILABLE_LIFECYCLE_STATUSES),
+                AssetUnit.condition_status != CONDITION_HEAVY_DAMAGE,
+            )
+            .correlate(AssetItem)
+            .scalar_subquery()
+        )
+        borrowed_units = (
+            select(func.count(AssetUnit.id))
+            .where(
+                AssetUnit.item_id == AssetItem.id,
+                AssetUnit.deleted_at.is_(None),
+                AssetUnit.lifecycle_status == LIFECYCLE_BORROWED,
+            )
+            .correlate(AssetItem)
+            .scalar_subquery()
+        )
+        # Unit terkunci: sedang diperbaiki atau kondisi rusak berat.
+        damaged_units = (
+            select(func.count(AssetUnit.id))
+            .where(
+                AssetUnit.item_id == AssetItem.id,
+                AssetUnit.deleted_at.is_(None),
+                (AssetUnit.lifecycle_status == LIFECYCLE_IN_REPAIR)
+                | (AssetUnit.condition_status == CONDITION_HEAVY_DAMAGE),
+            )
+            .correlate(AssetItem)
+            .scalar_subquery()
+        )
+        # Untuk mode kuantitas, peminjaman dihitung dari ledger (keluar - kembali).
+        loaned_out_qty = (
+            select(func.coalesce(func.sum(AssetStockLog.quantity), 0))
+            .join(AssetStock, AssetStock.id == AssetStockLog.stock_id)
+            .where(
+                AssetStock.item_id == AssetItem.id,
+                AssetStockLog.change_type == CHANGE_LOAN_OUT,
+            )
+            .correlate(AssetItem)
+            .scalar_subquery()
+        )
+        loaned_in_qty = (
+            select(func.coalesce(func.sum(AssetStockLog.quantity), 0))
+            .join(AssetStock, AssetStock.id == AssetStockLog.stock_id)
+            .where(
+                AssetStock.item_id == AssetItem.id,
+                AssetStockLog.change_type == CHANGE_LOAN_RETURN,
+            )
+            .correlate(AssetItem)
+            .scalar_subquery()
+        )
 
         total_stmt = select(func.count()).select_from(AssetItem).where(*filters)
         total = int((await self.db.execute(total_stmt)).scalar_one())
@@ -198,6 +269,11 @@ class AssetRepository:
                 AssetCategory.name.label("category_name"),
                 unit_count.label("unit_count"),
                 stock_qty.label("stock_quantity"),
+                available_units.label("available_units"),
+                borrowed_units.label("borrowed_units"),
+                damaged_units.label("damaged_units"),
+                loaned_out_qty.label("loaned_out_qty"),
+                loaned_in_qty.label("loaned_in_qty"),
             )
             .outerjoin(AssetCategory, AssetCategory.id == AssetItem.category_id)
             .where(*filters)
@@ -206,10 +282,33 @@ class AssetRepository:
             .offset(offset)
         )
         rows = list((await self.db.execute(stmt)).all())
-        return (
-            [(row[0], row.category_name, int(row.unit_count or 0), Decimal(str(row.stock_quantity or 0))) for row in rows],
-            total,
-        )
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            item: AssetItem = row[0]
+            is_bulk = item.tracking_mode in ("quantity", "consumable")
+            stock_quantity = Decimal(str(row.stock_quantity or 0))
+            if is_bulk:
+                available_qty = stock_quantity
+                borrowed_qty = max(
+                    Decimal("0"),
+                    Decimal(str(row.loaned_out_qty or 0)) - Decimal(str(row.loaned_in_qty or 0)),
+                )
+            else:
+                available_qty = Decimal(str(row.available_units or 0))
+                borrowed_qty = Decimal(str(row.borrowed_units or 0))
+            damaged_qty = Decimal(str(row.damaged_units or 0))
+            items.append(
+                {
+                    "item": item,
+                    "category_name": row.category_name,
+                    "unit_count": int(row.unit_count or 0),
+                    "stock_quantity": stock_quantity,
+                    "available_qty": available_qty,
+                    "borrowed_qty": borrowed_qty,
+                    "damaged_qty": damaged_qty,
+                }
+            )
+        return items, total
 
     async def get_item(
         self, tenant_id: uuid.UUID, item_id: uuid.UUID
@@ -230,6 +329,138 @@ class AssetRepository:
             AssetItem.deleted_at.is_(None),
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def get_item_by_code(
+        self, tenant_id: uuid.UUID, code: str
+    ) -> AssetItem | None:
+        stmt = select(AssetItem).where(
+            AssetItem.tenant_id == tenant_id,
+            func.lower(AssetItem.code) == code.strip().lower(),
+            AssetItem.deleted_at.is_(None),
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def count_item_code(
+        self, tenant_id: uuid.UUID, code: str, *, exclude_id: uuid.UUID | None = None
+    ) -> int:
+        stmt = select(func.count()).select_from(AssetItem).where(
+            AssetItem.tenant_id == tenant_id,
+            func.lower(AssetItem.code) == code.strip().lower(),
+            AssetItem.deleted_at.is_(None),
+        )
+        if exclude_id is not None:
+            stmt = stmt.where(AssetItem.id != exclude_id)
+        return int((await self.db.execute(stmt)).scalar_one())
+
+    async def list_borrowers(
+        self, tenant_id: uuid.UUID, item_id: uuid.UUID
+    ) -> list[dict[str, Any]]:
+        """Unit yang sedang dipinjam untuk satu item."""
+        stmt = (
+            select(
+                AssetUnit,
+                StorageLocation.name.label("location_name"),
+            )
+            .outerjoin(StorageLocation, StorageLocation.id == AssetUnit.location_id)
+            .where(
+                AssetUnit.tenant_id == tenant_id,
+                AssetUnit.item_id == item_id,
+                AssetUnit.deleted_at.is_(None),
+                AssetUnit.lifecycle_status == LIFECYCLE_BORROWED,
+            )
+            .order_by(AssetUnit.updated_at.desc())
+        )
+        return [
+            {"unit": unit, "location_name": location_name}
+            for unit, location_name in (await self.db.execute(stmt)).all()
+        ]
+
+    async def inventory_summary(self, tenant_id: uuid.UUID) -> dict[str, Any]:
+        """Ringkasan KPI inventaris: jenis item, unit tersedia, dipinjam, dan terkunci."""
+        item_filters = [AssetItem.tenant_id == tenant_id, AssetItem.deleted_at.is_(None)]
+        total_items = int(
+            (
+                await self.db.execute(
+                    select(func.count()).select_from(AssetItem).where(*item_filters)
+                )
+            ).scalar_one()
+        )
+        unit_filters = [AssetUnit.tenant_id == tenant_id, AssetUnit.deleted_at.is_(None)]
+        available_units = int(
+            (
+                await self.db.execute(
+                    select(func.count())
+                    .select_from(AssetUnit)
+                    .where(
+                        *unit_filters,
+                        AssetUnit.lifecycle_status == LIFECYCLE_AVAILABLE,
+                        AssetUnit.condition_status != CONDITION_HEAVY_DAMAGE,
+                    )
+                )
+            ).scalar_one()
+        )
+        borrowed_units = int(
+            (
+                await self.db.execute(
+                    select(func.count())
+                    .select_from(AssetUnit)
+                    .where(*unit_filters, AssetUnit.lifecycle_status == LIFECYCLE_BORROWED)
+                )
+            ).scalar_one()
+        )
+        damaged_units = int(
+            (
+                await self.db.execute(
+                    select(func.count())
+                    .select_from(AssetUnit)
+                    .where(
+                        *unit_filters,
+                        (AssetUnit.lifecycle_status == LIFECYCLE_IN_REPAIR)
+                        | (AssetUnit.condition_status == CONDITION_HEAVY_DAMAGE),
+                    )
+                )
+            ).scalar_one()
+        )
+        stock_quantity = float(
+            (
+                await self.db.execute(
+                    select(func.coalesce(func.sum(AssetStock.quantity), 0)).where(
+                        AssetStock.tenant_id == tenant_id
+                    )
+                )
+            ).scalar_one()
+            or 0
+        )
+        return {
+            "total_items": total_items,
+            "available_units": available_units,
+            "borrowed_units": borrowed_units,
+            "damaged_units": damaged_units,
+            "stock_quantity": stock_quantity,
+        }
+
+    async def next_item_code(
+        self, tenant_id: uuid.UUID, prefix: str, *, width: int = 3
+    ) -> str:
+        """Saran kode barang berikutnya, mis. `ALT-MIC-004` untuk prefix `ALT-MIC`."""
+        base = prefix.strip().upper()
+        stmt = (
+            select(AssetItem.code)
+            .where(
+                AssetItem.tenant_id == tenant_id,
+                AssetItem.deleted_at.is_(None),
+                func.upper(AssetItem.code).like(f"{base}-%"),
+            )
+            .order_by(AssetItem.code.desc())
+            .limit(50)
+        )
+        codes = [c for (c,) in (await self.db.execute(stmt)).all() if c]
+        highest = 0
+        for code in codes:
+            suffix = code.rsplit("-", 1)[-1]
+            if suffix.isdigit():
+                highest = max(highest, int(suffix))
+        return f"{base}-{str(highest + 1).zfill(width)}"
 
     async def count_items_in_category(
         self, tenant_id: uuid.UUID, category_id: uuid.UUID
@@ -309,6 +540,41 @@ class AssetRepository:
             AssetUnit.deleted_at.is_(None),
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def list_available_units(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        item_id: uuid.UUID | None = None,
+        limit: int = 100,
+    ) -> list[tuple[AssetUnit, str | None, str | None]]:
+        """Unit yang masih boleh dipilih pemohon (tersedia, tidak rusak berat).
+
+        Unit yang sudah ``reserved`` oleh pengajuan lain tidak muncul di
+        sini supaya PAL tidak memilih unit yang sedang terkunci.
+        """
+        filters = [
+            AssetUnit.tenant_id == tenant_id,
+            AssetUnit.deleted_at.is_(None),
+            AssetUnit.lifecycle_status.in_(AVAILABLE_LIFECYCLE_STATUSES),
+            AssetUnit.condition_status != CONDITION_HEAVY_DAMAGE,
+        ]
+        if item_id is not None:
+            filters.append(AssetUnit.item_id == item_id)
+        stmt = (
+            select(
+                AssetUnit,
+                AssetItem.name.label("item_name"),
+                StorageLocation.name.label("location_name"),
+            )
+            .outerjoin(AssetItem, AssetItem.id == AssetUnit.item_id)
+            .outerjoin(StorageLocation, StorageLocation.id == AssetUnit.location_id)
+            .where(*filters)
+            .order_by(AssetItem.name, AssetUnit.asset_code)
+            .limit(limit)
+        )
+        rows = list((await self.db.execute(stmt)).all())
+        return [(row[0], row.item_name, row.location_name) for row in rows]
 
     async def count_units_in_location(
         self, tenant_id: uuid.UUID, location_id: uuid.UUID

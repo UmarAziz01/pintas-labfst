@@ -5,13 +5,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { apiClient } from "@/core/api/client"
+import { normalizeApiError } from "@/core/api/errorHandler"
 
 export default function ResetPasswordPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
 
   const [email, setEmail] = useState(searchParams.get("email") || "")
-  const [otp, setOtp] = useState("")
+  // Token pemulihan dikirim lewat email; link di dalam email sudah membawa
+  // parameter `token` sehingga form bisa langsung terisi.
+  const [token, setToken] = useState(searchParams.get("token") || "")
   const [newPassword, setNewPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
   const [loading, setLoading] = useState(false)
@@ -32,28 +36,24 @@ export default function ResetPasswordPage() {
       return
     }
 
+    if (!token.trim()) {
+      setErrorMsg("Kode pemulihan tidak boleh kosong")
+      return
+    }
+
     setLoading(true)
 
     try {
-      const res = await fetch("/api/auth/reset-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: email.trim(),
-          otp: otp.trim(),
-          new_password: newPassword,
-        }),
+      await apiClient.post("/auth/reset-password", {
+        token: token.trim(),
+        new_password: newPassword,
+        email: email.trim() || undefined,
       })
-
-      const data = await res.json()
-      if (!res.ok) {
-        throw new Error(data.detail || "Gagal mengubah password")
-      }
 
       setSuccess(true)
       setTimeout(() => navigate("/login"), 2500)
-    } catch (err: any) {
-      setErrorMsg(err.message || "Terjadi kesalahan")
+    } catch (err) {
+      setErrorMsg(normalizeApiError(err).message)
     } finally {
       setLoading(false)
     }
@@ -68,7 +68,7 @@ export default function ResetPasswordPage() {
           </div>
           <CardTitle className="text-xl">Setel Ulang Password</CardTitle>
           <CardDescription>
-            Masukkan OTP dan buat kata sandi baru untuk akun Anda.
+            Masukkan kode pemulihan dari email dan buat kata sandi baru untuk akun Anda.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -98,15 +98,14 @@ export default function ResetPasswordPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="otp">Kode OTP (6 Digit)</Label>
+                <Label htmlFor="token">Kode Pemulihan</Label>
                 <Input
-                  id="otp"
+                  id="token"
                   type="text"
-                  maxLength={6}
-                  placeholder="123456"
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value)}
-                  className="text-center tracking-widest font-mono text-base"
+                  placeholder="Kode dari email pemulihan password"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  className="font-mono text-xs"
                   required
                 />
               </div>

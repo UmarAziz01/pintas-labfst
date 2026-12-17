@@ -1,7 +1,14 @@
 import uuid
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, EmailStr, Field, model_validator
+
+#: Kebijakan password yang berlaku di seluruh modul auth.
+#: Panjang minimum yang sama dipakai pada register, ganti password, dan
+#: pemulihan password — supaya tidak ada jalur yang lebih longgar.
+PASSWORD_MIN_LENGTH = 8
+PASSWORD_MAX_LENGTH = 128
 
 
 class RegisterRequest(BaseModel):
@@ -14,7 +21,7 @@ class RegisterRequest(BaseModel):
         max_length=100,
         pattern=r"^[a-zA-Z0-9._-]+$",
     )
-    password: str = Field(min_length=8, max_length=128)
+    password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
     full_name: str = Field(min_length=2, max_length=150)
     phone: str | None = Field(default=None, max_length=30)
     tenant_slug: str | None = Field(default=None, max_length=100)
@@ -118,7 +125,123 @@ class ChangePasswordRequest(BaseModel):
     """Payload untuk mengganti password akun sendiri."""
 
     current_password: str = Field(min_length=1, max_length=128)
-    new_password: str = Field(min_length=8, max_length=128)
+    new_password: str = Field(
+        min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH
+    )
+
+
+# ------------------------------------------------------------ password reset
+
+
+class ForgotPasswordRequest(BaseModel):
+    """Payload permintaan tautan pemulihan password."""
+
+    email: EmailStr
+
+
+class ForgotPasswordResponse(BaseModel):
+    """Respons generik permintaan pemulihan password.
+
+    Identik untuk email terdaftar maupun tidak — supaya tidak bisa dipakai
+    untuk menebak-nebak email yang terdaftar.
+    """
+
+    sent: bool = True
+    message: str = (
+        "Jika email tersebut terdaftar, tautan pemulihan password sudah dikirim."
+    )
+
+
+class ResetPasswordRequest(BaseModel):
+    """Payload untuk menukar token pemulihan menjadi password baru."""
+
+    token: str = Field(min_length=10, max_length=200)
+    new_password: str = Field(
+        min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH
+    )
+    #: Opsional — hanya dipakai sebagai petunjuk/context, tidak memengaruhi validasi.
+    email: EmailStr | None = None
+
+
+# --------------------------------------------------------------------- MFA
+
+
+class MfaEnrollResponse(BaseModel):
+    """Hasil pendaftaran MFA (secret + URI + kode cadangan sekali tampil)."""
+
+    secret: str
+    otpauth_uri: str
+    backup_codes: list[str]
+    is_enabled: bool = True
+
+
+class MfaCodeRequest(BaseModel):
+    """Kode TOTP (6 digit) atau kode cadangan."""
+
+    code: str = Field(min_length=6, max_length=32)
+
+
+class MfaVerifyResponse(BaseModel):
+    """Hasil verifikasi kode MFA."""
+
+    verified: bool = True
+    used_backup_code: bool = False
+    remaining_backup_codes: int = 0
+
+
+class MfaChallengeResponse(BaseModel):
+    """Respons login tahap pertama bila user memakai MFA.
+
+    Login tidak lagi mengembalikan token akses; client harus menukar
+    ``challenge_token`` + kode MFA lewat ``POST /auth/mfa/verify-login``.
+    """
+
+    mfa_required: bool = True
+    challenge_token: str
+    expires_in: int
+    user: AuthUserInfo | None = None
+
+
+class MfaVerifyLoginRequest(BaseModel):
+    """Payload tahap kedua login MFA."""
+
+    challenge_token: str = Field(min_length=10, max_length=500)
+    code: str = Field(min_length=6, max_length=32)
+
+
+class BackupCodesResponse(BaseModel):
+    """Kode cadangan baru (hanya ditampilkan sekali)."""
+
+    backup_codes: list[str]
+
+
+# ---------------------------------------------------------------- sessions
+
+
+class SessionInfo(BaseModel):
+    """Ringkasan satu sesi aktif milik user."""
+
+    id: uuid.UUID
+    ip_address: str | None = None
+    user_agent: str | None = None
+    auth_provider: str = "local"
+    created_at: datetime | None = None
+    last_used_at: datetime | None = None
+    expires_at: datetime | None = None
+    is_current: bool = False
+
+
+class LoginHistoryEntry(BaseModel):
+    """Ringkasan satu percobaan login milik user."""
+
+    id: uuid.UUID
+    status: str
+    failure_reason: str | None = None
+    auth_provider: str = "local"
+    ip_address: str | None = None
+    user_agent: str | None = None
+    login_at: datetime | None = None
+    logout_at: datetime | None = None
 
 
 class TokenResponse(BaseModel):

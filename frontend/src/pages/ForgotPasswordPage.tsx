@@ -5,6 +5,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { apiClient } from "@/core/api/client"
+import { normalizeApiError } from "@/core/api/errorHandler"
 
 export default function ForgotPasswordPage() {
   const navigate = useNavigate()
@@ -18,21 +20,14 @@ export default function ForgotPasswordPage() {
     setLoading(true)
 
     try {
-      const res = await fetch("/api/auth/forgot-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim() }),
-      })
+      // Backend selalu membalas generik (email terdaftar atau tidak), jadi
+      // halaman ini tidak pernah membocorkan keberadaan sebuah akun.
+      await apiClient.post("/auth/forgot-password", { email: email.trim() })
 
-      const data = await res.json()
-      if (!res.ok) {
-        throw new Error(data.detail || "Gagal memproses permintaan")
-      }
-
-      // Arahkan langsung ke form reset-password dengan membawa email via state/query
+      // Arahkan langsung ke form reset-password dengan membawa email via query
       navigate(`/reset-password?email=${encodeURIComponent(email.trim())}`)
-    } catch (err: any) {
-      setErrorMsg(err.message || "Terjadi kesalahan")
+    } catch (err) {
+      setErrorMsg(normalizeApiError(err).message)
     } finally {
       setLoading(false)
     }
@@ -47,7 +42,7 @@ export default function ForgotPasswordPage() {
           </div>
           <CardTitle className="text-xl">Lupa Password</CardTitle>
           <CardDescription>
-            Masukkan email Anda untuk menerima kode OTP pemulihan kata sandi.
+            Masukkan email Anda untuk menerima tautan pemulihan kata sandi.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -73,7 +68,7 @@ export default function ForgotPasswordPage() {
               </div>
             </div>
             <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? "Mengirim OTP..." : "Kirim Kode Verifikasi"}
+              {loading ? "Mengirim Tautan..." : "Kirim Tautan Pemulihan"}
               {!loading && <ArrowRight className="h-4 w-4 ml-2" />}
             </Button>
           </form>

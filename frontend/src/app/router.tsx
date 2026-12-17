@@ -4,7 +4,6 @@ import AuthLayoutRoute from "@/components/layouts/AuthLayoutRoute"
 import MainLayout from "@/components/layouts/MainLayout"
 import { Spinner } from "@/components/Spinner"
 import { GuestOnlyRoute, PlatformAdminRoute, ProtectedRoute, RequireAllPermissions } from "@/core/auth/RouteGuards"
-import NotFoundPage from "@/pages/NotFoundPage"
 import ForgotPasswordPage from "@/pages/ForgotPasswordPage"
 import ResetPasswordPage from "@/pages/ResetPasswordPage"
 
@@ -22,6 +21,8 @@ const PublicCalendarPage = lazy(
 const VerifyDocumentPage = lazy(
   () => import("@/features/public-verify/pages/VerifyDocumentPage"),
 )
+const QrScannerPage = lazy(() => import("@/features/public-verify/pages/QrScannerPage"))
+const TokenLinkPage = lazy(() => import("@/features/public-verify/pages/TokenLinkPage"))
 const OneClickApprovalPage = lazy(
   () => import("@/features/public-verify/pages/OneClickApprovalPage"),
 )
@@ -48,6 +49,9 @@ const LetterAdminConfigPage = lazy(() =>
     default: m.LetterAdminConfigPage,
   })),
 )
+const LetterNumberingPage = lazy(
+  () => import("@/features/lettering/pages/LetterNumberingPage"),
+)
 
 const BookingsListPage = lazy(() =>
   import("@/features/operations/pages/OperationPages").then((m) => ({
@@ -62,6 +66,18 @@ const PracticumCatalogPage = lazy(() =>
 )
 const InventoryCatalogPage = lazy(
   () => import("@/features/inventory/pages/InventoryCatalogPage"),
+)
+const ServiceRequestsPage = lazy(
+  () => import("@/features/service-requests/pages/ServiceRequestsPage"),
+)
+const PublicServiceRequestPage = lazy(
+  () => import("@/features/service-requests/pages/PublicServiceRequestPage"),
+)
+const PublicServiceTypePage = lazy(
+  () => import("@/features/service-requests/pages/PublicServiceTypePage"),
+)
+const PublicTicketTrackerPage = lazy(
+  () => import("@/features/service-requests/pages/PublicTicketTrackerPage"),
 )
 
 const ProfilePage = lazy(() => import("@/features/profile/pages/ProfilePage"))
@@ -122,7 +138,12 @@ export function AppRouter() {
 
           {/* Public routes (tanpa login) */}
           <Route path="/public/calendar" element={<PublicCalendarPage />} />
+          <Route path="/public/requests" element={<PublicServiceRequestPage />} />
+          <Route path="/public/requests/:slug" element={<PublicServiceTypePage />} />
+          <Route path="/public/track" element={<PublicTicketTrackerPage />} />
           <Route path="/public/verify/:qrToken" element={<VerifyDocumentPage />} />
+          <Route path="/verify" element={<QrScannerPage />} />
+          <Route path="/verify/:qrToken" element={<VerifyDocumentPage />} />
           <Route path="/public/approvals/one-click" element={<OneClickApprovalPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
@@ -146,10 +167,12 @@ export function AppRouter() {
               <Route path="/letters" element={<LettersListPage />} />
               <Route path="/letters/new" element={<LetterCreatePage />} />
               <Route path="/letters/config" element={<LetterAdminConfigPage />} />
+              <Route path="/letters/numbering" element={<LetterNumberingPage />} />
               <Route path="/bookings" element={<BookingsListPage />} />
               <Route path="/rooms" element={<RoomsCatalogPage />} />
               <Route path="/practicums" element={<PracticumCatalogPage />} />
               <Route path="/inventory" element={<InventoryCatalogPage />} />
+              <Route path="/services" element={<ServiceRequestsPage />} />
               <Route path="/storage" element={<StorageBrowserPage />} />
               <Route path="/storage/assets" element={<StorageAssetsPage />} />
               <Route path="/org-units" element={<OrgUnitsPage />} />
@@ -176,7 +199,7 @@ export function AppRouter() {
             </Route>
           </Route>
 
-          <Route path="*" element={<NotFoundPage />} />
+          <Route path="*" element={<TokenLinkPage />} />
         </Routes>
       </Suspense>
     </BrowserRouter>

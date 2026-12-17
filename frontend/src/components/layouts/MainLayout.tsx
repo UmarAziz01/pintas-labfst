@@ -1,13 +1,10 @@
 import { Outlet } from "react-router-dom"
 import Sidebar from "@/components/navigation/Sidebar"
-import { CommandPalette, openCommandPalette } from "@/components/navigation/CommandPalette"
+import { CommandPalette } from "@/components/navigation/CommandPalette"
 import { BannerStack } from "@/components/feedback/FeedbackOverlay"
-import { useLanguage } from "@/components/providers/language-provider"
-import { Code2, Search } from "lucide-react"
+import { Code2 } from "lucide-react"
 
 export default function MainLayout() {
-  const { language } = useLanguage()
-
   return (
     <div className="flex h-screen overflow-hidden bg-white dark:bg-zinc-950">
       {/* Sidebar Resizable */}

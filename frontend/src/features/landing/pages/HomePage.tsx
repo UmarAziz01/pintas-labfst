@@ -33,7 +33,7 @@ export default function HomePage() {
   const [audience, setAudience] = useState<"all" | "internal" | "external">("all")
   const [query, setQuery] = useState("")
 
-  const applyServiceTarget = isAuthenticated ? "/bookings" : "/login"
+  const applyServiceTarget = "/public/requests"
 
   const services = useMemo(() => {
     const internal = INTERNAL_SERVICES.map((s) => ({ ...s, category: "Internal" as const }))
@@ -150,7 +150,10 @@ export default function HomePage() {
             <Link to="/public/calendar" className="py-2 hover:text-foreground transition-colors">
               Kalender Publik
             </Link>
-            <Link to="/public/verify/demo" className="py-2 hover:text-foreground transition-colors">
+            <Link to="/public/track" className="py-2 hover:text-foreground transition-colors">
+              Cek Status Tiket
+            </Link>
+            <Link to="/verify" className="py-2 hover:text-foreground transition-colors">
               Verifikasi Surat QR
             </Link>
           </nav>
@@ -207,10 +210,16 @@ export default function HomePage() {
               />
             </div>
             <div className="flex items-center gap-2">
+              <Button className="h-10 text-xs" render={<Link to="/public/requests" />}>
+                <Send className="h-4 w-4 mr-1.5" /> Ajukan Pengajuan
+              </Button>
+              <Button variant="outline" className="h-10 text-xs" render={<Link to="/public/track" />}>
+                <Search className="h-4 w-4 mr-1.5" /> Cek Status Tiket
+              </Button>
               <Button variant="outline" className="h-10 text-xs" render={<Link to="/public/calendar" />}>
                 <Calendar className="h-4 w-4 mr-1.5" /> Kalender Ruang
               </Button>
-              <Button variant="outline" className="h-10 text-xs" render={<Link to="/public/verify/demo" />}>
+              <Button variant="outline" className="h-10 text-xs" render={<Link to="/verify" />}>
                 <FileCheck2 className="h-4 w-4 mr-1.5" /> Cek Surat QR
               </Button>
             </div>
