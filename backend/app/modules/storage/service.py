@@ -476,11 +476,17 @@ class StorageService:
                 f"Tipe berkas '{obj.content_type}' tidak boleh dipublikasikan ke bucket publik."
             )
         if obj.public_object_key:
-            return {
-                "id": str(obj.id),
-                "public_url": storage_client.public_url(obj.public_object_key),
-                "already_published": True,
-            }
+            # Salinan publik bisa hilang (mis. bucket dibuat ulang di server S3
+            # baru). Kalau begitu, publish ulang dari master privat alih-alih
+            # mengembalikan URL yang pasti ditolak.
+            if storage_client.object_exists(obj.public_object_key, bucket=PUBLIC_BUCKET):
+                return {
+                    "id": str(obj.id),
+                    "public_url": storage_client.public_url(obj.public_object_key),
+                    "already_published": True,
+                }
+            obj.public_object_key = None
+            obj.public_bucket = None
 
         category = obj.asset_category or obj.category
         safe_name = _safe_filename(obj.filename)
@@ -515,7 +521,10 @@ class StorageService:
         obj = await self._get_object(tenant_id, object_id)
         if not obj.public_object_key:
             return {"id": str(obj.id), "public_url": None, "already_published": False}
-        storage_client.delete_object(obj.public_object_key, bucket=PUBLIC_BUCKET)
+        # Hapus hanya bila salinannya benar-benar ada; S3 balasan 404 kalau
+        # kunci hilang dan itu tidak boleh menggagalkan-switch ke private.
+        if storage_client.object_exists(obj.public_object_key, bucket=PUBLIC_BUCKET):
+            storage_client.delete_object(obj.public_object_key, bucket=PUBLIC_BUCKET)
         obj.public_bucket = None
         obj.public_object_key = None
         obj.visibility = (

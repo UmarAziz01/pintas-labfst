@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { Copy, Globe, Images, Link2, Loader2, Upload } from "lucide-react"
+import { Copy, Globe, Images, Link2, Loader2, Undo2, Upload } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -10,6 +10,7 @@ import {
   usePublishStorageObject,
   useStorageAssets,
   useStorageFolders,
+  useUnpublishStorageObject,
   type StorageAssetCategory,
 } from "@/features/storage/api/useStorage"
 import { useEffectivePermissions } from "@/core/auth/useEffectivePermissions"
@@ -45,6 +46,7 @@ export default function StorageAssetsPage() {
     perPage: 60,
   })
   const publish = usePublishStorageObject()
+  const unpublish = useUnpublishStorageObject()
 
   const assets = useMemo(() => assetsQ.data ?? [], [assetsQ.data])
   const webAssetFolder = useMemo(
@@ -75,6 +77,14 @@ export default function StorageAssetsPage() {
       if (result.public_url) {
         await copyText(result.public_url, "Link publik")
       }
+    } catch {
+      // Toast dari interceptor axios.
+    }
+  }
+
+  const handleUnpublish = async (objectId: string) => {
+    try {
+      await unpublish.mutateAsync(objectId)
     } catch {
       // Toast dari interceptor axios.
     }
@@ -171,17 +181,28 @@ export default function StorageAssetsPage() {
                             <Copy className="h-4 w-4" />
                           </Button>
                         )}
-                        {canPublish && !asset.public_object_key && (
-                          <Button
-                            variant="outline"
-                            size="xs"
-                            title="Publish ke link publik"
-                            onClick={() => handlePublish(asset.id)}
-                          >
-                            <Globe className="h-3.5 w-3.5" />
-                            Publish
-                          </Button>
-                        )}
+                        {canPublish &&
+                          (asset.public_object_key ? (
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              title="Tarik dari publik"
+                              onClick={() => handleUnpublish(asset.id)}
+                            >
+                              <Undo2 className="h-3.5 w-3.5" />
+                              Tarik dari publik
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              title="Publish ke link publik"
+                              onClick={() => handlePublish(asset.id)}
+                            >
+                              <Globe className="h-3.5 w-3.5" />
+                              Publish
+                            </Button>
+                          ))}
                       </div>
                     </div>
                   </div>
