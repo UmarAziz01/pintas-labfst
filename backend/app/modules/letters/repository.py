@@ -422,6 +422,42 @@ class LettersRepository:
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def get_storage_folder_by_path(
+        self, tenant_id: uuid.UUID, *path: str
+    ) -> uuid.UUID | None:
+        """Folder berdasarkan jalur slug dari root tenant.
+
+        Path walked dari root memakai ``slug`` tiap segmen, sehingga
+        ``("letters", "templates")`` menunjuk folder ``Template Surat``.
+        """
+        from app.modules.storage.models import StorageFolder
+
+        parent_id: uuid.UUID | None = None
+        folder_id: uuid.UUID | None = None
+        for segment in path:
+            stmt = select(StorageFolder.id).where(
+                StorageFolder.tenant_id == tenant_id,
+                StorageFolder.parent_id == parent_id,
+                StorageFolder.slug == segment,
+                StorageFolder.deleted_at.is_(None),
+            )
+            folder_id = (await self.db.execute(stmt)).scalar_one_or_none()
+            if folder_id is None:
+                return None
+            parent_id = folder_id
+        return folder_id
+
+    async def get_service_request(
+        self, tenant_id: uuid.UUID, request_id: uuid.UUID
+    ) -> ServiceRequest | None:
+        """Ambil satu pengajuan layanan milik tenant tersebut."""
+        stmt = select(ServiceRequest).where(
+            ServiceRequest.id == request_id,
+            ServiceRequest.tenant_id == tenant_id,
+            ServiceRequest.deleted_at.is_(None),
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
     async def count(self, model: Any, tenant_id: uuid.UUID) -> int:
         stmt = select(func.count()).select_from(model).where(model.tenant_id == tenant_id)
         return int((await self.db.execute(stmt)).scalar() or 0)

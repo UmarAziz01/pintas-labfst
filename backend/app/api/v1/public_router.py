@@ -26,6 +26,7 @@ from app.modules.service_requests.models import ServiceRequest
 from app.modules.service_requests.public_router import (
     public_router as service_requests_public_router,
 )
+from app.modules.signatures.public_router import public_router as signatures_public_router
 from app.modules.storage.service import StorageService
 from app.modules.users.public_router import public_router as users_public_router
 
@@ -35,6 +36,7 @@ public_router.include_router(rooms_public_router)
 public_router.include_router(assets_public_router)
 public_router.include_router(users_public_router)
 public_router.include_router(letters_public_router)
+public_router.include_router(signatures_public_router)
 public_router.include_router(people_public_router)
 public_router.include_router(approvals_public_router)
 public_router.include_router(practicums_public_router)

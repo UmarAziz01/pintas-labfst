@@ -14,7 +14,8 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, File, Query, UploadFile, status
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -30,12 +31,16 @@ from app.common.responses import success_response
 from app.modules.letters.schemas import (
     ClearanceCheckRequest,
     ClearanceIssueRequest,
+    DocxMappingsUpdate,
+    DocxPreviewRequest,
     LetterAttachmentCreate,
     LetterCreate,
     LetterheadCreate,
     LetterheadUpdate,
     LetterIssueRequest,
+    LetterPreviewRequest,
     LetterRevokeRequest,
+    LetterSaveAsTemplate,
     LetterTypeCreate,
     LetterTypeUpdate,
     LetterTypeVersionCreate,
@@ -50,7 +55,7 @@ from app.modules.letters.schemas import (
     SampleSubmissionCreate,
     SampleSubmissionUpdate,
 )
-from app.modules.letters.service import LettersService
+from app.modules.letters.service import DOCX_MIME_TYPE, LettersService
 
 router = APIRouter()
 
@@ -412,6 +417,119 @@ async def publish_version(
     return success_response(data=data, message="Versi surat diterbitkan.")
 
 
+# ============================================== template DOCX
+
+
+@router.post("/letter-type-versions/{version_id}/template-docx")
+async def upload_docx_template(
+    version_id: uuid.UUID,
+    user: Annotated[
+        CurrentUser,
+        Depends(require_any_permission("lettertype:manage", "letter_type:manage")),
+    ],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    file: Annotated[UploadFile, File()],
+) -> dict:
+    """Unggah template DOCX untuk satu versi jenis surat.
+
+    Placeholder ``<<Nama Field>>`` dipindai dan skema formulir diturunkan
+    otomatis, sehingga admin tidak perlu menandai teks secara manual.
+    """
+    data = await file.read()
+    result = await _service(db).upload_docx_template(
+        _tenant_id(tenant_ctx),
+        version_id,
+        filename=file.filename or "template.docx",
+        data=data,
+        current_user=user,
+        tenant_slug=tenant_ctx.tenant_slug,
+    )
+    await db.commit()
+    return success_response(data=result, message="Template DOCX berhasil diunggah.")
+
+
+@router.get("/letter-type-versions/{version_id}/template-docx")
+async def get_docx_template(
+    version_id: uuid.UUID,
+    _: Annotated[
+        CurrentUser,
+        Depends(require_any_permission("lettertype:manage", "letter_type:manage", "letter:list")),
+    ],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Informasi template DOCX: placeholder, pemetaan, dan skema formulir."""
+    data = await _service(db).docx_template_info(_tenant_id(tenant_ctx), version_id)
+    return success_response(data=data, message="Informasi template DOCX berhasil diambil.")
+
+
+@router.get("/letter-type-versions/{version_id}/template-docx/download")
+async def download_docx_template(
+    version_id: uuid.UUID,
+    _: Annotated[
+        CurrentUser,
+        Depends(require_any_permission("lettertype:manage", "letter_type:manage", "letter:list")),
+    ],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    """Unduh template DOCX mentah.
+
+    Alur logbook: pengguna mengunduh format kosong, mengisinya di Word, lalu
+    mengunggah hasilnya sebagai luaran penelitian.
+    """
+    docx_bytes, filename = await _service(db).download_docx_template(
+        _tenant_id(tenant_ctx), version_id
+    )
+    return Response(
+        content=docx_bytes,
+        media_type=DOCX_MIME_TYPE,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.put("/letter-type-versions/{version_id}/template-docx/mappings")
+async def update_docx_mappings(
+    version_id: uuid.UUID,
+    payload: DocxMappingsUpdate,
+    _: Annotated[
+        CurrentUser,
+        Depends(require_any_permission("lettertype:manage", "letter_type:manage")),
+    ],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Simpan pemetaan placeholder yang disunting admin."""
+    data = await _service(db).update_docx_mappings(
+        _tenant_id(tenant_ctx), version_id, payload.model_dump()
+    )
+    await db.commit()
+    return success_response(data=data, message="Pemetaan placeholder berhasil disimpan.")
+
+
+@router.post("/letter-type-versions/{version_id}/template-docx/preview-pdf")
+async def preview_docx_pdf(
+    version_id: uuid.UUID,
+    payload: DocxPreviewRequest,
+    user: Annotated[
+        CurrentUser,
+        Depends(require_any_permission("lettertype:manage", "letter_type:manage")),
+    ],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    """Pratinjau PDF template DOCX dengan data contoh."""
+    pdf = await _service(db).preview_docx_pdf(
+        _tenant_id(tenant_ctx),
+        version_id,
+        payload.body_data,
+        current_user=user,
+        tenant_slug=tenant_ctx.tenant_slug,
+    )
+    return Response(content=pdf, media_type="application/pdf")
+
+
 # ============================================ bebas tanggungan (clearance)
 
 
@@ -522,6 +640,32 @@ async def get_research_output(
     """Detail luaran penelitian."""
     data = await _service(db).get_research_output(_tenant_id(tenant_ctx), output_id)
     return success_response(data=data, message="Luaran penelitian berhasil diambil.")
+
+
+@router.post("/research-outputs/{output_id}/file")
+async def upload_research_output_file(
+    output_id: uuid.UUID,
+    user: Annotated[
+        CurrentUser,
+        Depends(require_any_permission("research_output:manage")),
+    ],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    file: Annotated[UploadFile, File()],
+) -> dict:
+    """Unggah berkas luaran penelitian (mis. logbook yang sudah diisi di Word)."""
+    data = await file.read()
+    result = await _service(db).upload_research_output_file(
+        _tenant_id(tenant_ctx),
+        output_id,
+        filename=file.filename or "luaran-penelitian",
+        data=data,
+        content_type=file.content_type,
+        current_user=user,
+        tenant_slug=tenant_ctx.tenant_slug,
+    )
+    await db.commit()
+    return success_response(data=result, message="Berkas luaran penelitian diunggah.")
 
 
 @router.patch("/research-outputs/{output_id}")
@@ -804,6 +948,47 @@ async def revoke_letter(
     )
     await db.commit()
     return success_response(data=data, message="Surat dicabut.")
+
+
+@router.post("/{letter_id}/preview")
+async def preview_letter(
+    letter_id: uuid.UUID,
+    payload: LetterPreviewRequest,
+    _: Annotated[
+        CurrentUser,
+        Depends(require_any_permission("letter:read", "letter:list", "letter:manage")),
+    ],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    """Pratinjau PDF surat. Hasilnya tidak disimpan ke object storage."""
+    pdf = await _service(db).preview_letter(
+        _tenant_id(tenant_ctx), letter_id, payload.body_data
+    )
+    return Response(content=pdf, media_type="application/pdf")
+
+
+@router.post("/{letter_id}/save-as-template", status_code=status.HTTP_201_CREATED)
+async def save_letter_as_template(
+    letter_id: uuid.UUID,
+    payload: LetterSaveAsTemplate,
+    _: Annotated[
+        CurrentUser,
+        Depends(
+            require_any_permission(
+                "lettertype:manage", "letter_type:manage", "letter:manage"
+            )
+        ),
+    ],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Simpan surat sebagai template yang bisa diedit lalu dipakai ulang."""
+    data = await _service(db).save_letter_as_template(
+        _tenant_id(tenant_ctx), letter_id, payload.model_dump()
+    )
+    await db.commit()
+    return success_response(data=data, message="Surat disimpan sebagai template.")
 
 
 # ------------------------------------------------------- lampiran

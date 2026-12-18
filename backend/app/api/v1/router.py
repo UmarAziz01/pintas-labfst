@@ -18,6 +18,7 @@ from app.modules.people.router import router as people_router
 from app.modules.practicums.router import router as practicums_router
 from app.modules.rooms.router import router as rooms_router
 from app.modules.service_requests.router import router as service_requests_router
+from app.modules.signatures.router import router as signatures_router
 from app.modules.storage.router import router as storage_router
 from app.modules.tenants.router import router as tenants_router
 from app.modules.users.router import router as users_router
@@ -53,6 +54,7 @@ router.include_router(app_config_router, tags=["App Configuration"])
 router.include_router(service_requests_router, tags=["Service Requests"])
 router.include_router(notifications_router, prefix="/notifications", tags=["Notifications"])
 router.include_router(letters_router, prefix="/letters", tags=["Letters"])
+router.include_router(signatures_router, tags=["Signatures"])
 router.include_router(people_router, prefix="/people", tags=["People"])
 router.include_router(approvals_router, prefix="/approvals", tags=["Approvals"])
 router.include_router(practicums_router, prefix="/practicums", tags=["Practicums"])

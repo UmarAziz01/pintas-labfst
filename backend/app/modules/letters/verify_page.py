@@ -74,6 +74,19 @@ dl { margin: 0; display: grid; grid-template-columns: 11rem 1fr; gap: 0.6rem 1re
 dt { font-size: 0.8rem; color: #64748b; }
 dd { margin: 0; font-size: 0.9rem; word-break: break-word; }
 dd.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.section {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid #e2e8f0;
+}
+.section h2 {
+  margin: 0 0 0.75rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #64748b;
+}
 .foot {
   margin-top: 1.5rem;
   padding-top: 1rem;
@@ -115,6 +128,37 @@ def _esc(value: Any) -> str:
     return html.escape(str(value))
 
 
+def _render_service_request(request: dict[str, Any] | None) -> str:
+    """Susun blok status pengajuan layanan pada halaman verifikasi.
+
+    Surat yang terbit dari tiket layanan menyertakan status tiketnya, sehingga
+    penerima tahu apakah pengajuan yang mendasarinya sudah selesai.
+    """
+    if not request:
+        return ""
+    rows = [
+        ("Nomor Tiket", _esc(request.get("ticket_code")), True),
+        ("Layanan", _esc(request.get("service_label")), False),
+        ("Pemohon", _esc(request.get("applicant_name")), False),
+        ("Status Pengajuan", _esc(request.get("status_label")), False),
+        ("Diajukan", _esc(request.get("submitted_at")), False),
+    ]
+    if request.get("closed_at"):
+        rows.append(("Ditutup", _esc(request.get("closed_at")), False))
+    dl = "\n".join(
+        f'        <dt>{label}</dt>\n'
+        f'        <dd class="{"mono" if mono else ""}">{value}</dd>'
+        for label, value, mono in rows
+    )
+    return f"""
+        <div class="section">
+          <h2>Status Pengajuan Layanan</h2>
+          <dl>
+{dl}
+          </dl>
+        </div>"""
+
+
 def render_verify_page(data: dict[str, Any]) -> str:
     """Susun halaman HTML verifikasi keaslian surat.
 
@@ -141,6 +185,8 @@ def render_verify_page(data: dict[str, Any]) -> str:
         f'      <dd class="{"mono" if mono else ""}">{value}</dd>'
         for label, value, mono in rows
     )
+
+    request_html = _render_service_request(data.get("service_request"))
 
     message = _esc(data.get("message") or "Verifikasi selesai.")
     token = _esc(data.get("qr_token"))
@@ -170,6 +216,7 @@ def render_verify_page(data: dict[str, Any]) -> str:
           <dt>Token QR</dt>
           <dd class="mono">{token}</dd>
         </dl>
+{request_html}
         <p class="foot">
           Hasil ini dihasilkan otomatis dari token QR pada surat. Validitas
           dokumen tetap mengikuti keputusan Issuing Organization.

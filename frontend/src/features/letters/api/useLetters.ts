@@ -303,6 +303,8 @@ export interface LetterFormField {
   required: boolean
   options: { value: string; label: string }[]
   placeholder?: string
+  /** Nilai awal field — dipakai template hasil "simpan sebagai template". */
+  default?: string
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -375,6 +377,7 @@ export function normalizeLetterFormSchema(schema: unknown): LetterFormField[] {
           required: obj.required === true || required.includes(key),
           options,
           placeholder: asString(obj.placeholder) ?? undefined,
+          default: asString(obj.default) ?? undefined,
         }
       })
       .filter((f): f is LetterFormField => f !== null)
@@ -394,6 +397,7 @@ export function normalizeLetterFormSchema(schema: unknown): LetterFormField[] {
       required: required.includes(key),
       options,
       placeholder: asString(obj.placeholder) ?? undefined,
+      default: asString(obj.default) ?? undefined,
     }
   })
 }
@@ -768,6 +772,7 @@ export function useUpdateLetter() {
         body_data?: Record<string, unknown>
         letter_type_version_id?: string | null
         related_letter_type_id?: string | null
+        source_service_request_id?: string | null
       }
     }) => unwrap<Letter>(await apiClient.patch(`/letters/${id}`, payload)),
     onSuccess: invalidate,
@@ -813,6 +818,63 @@ export function useRevokeLetter() {
   return useMutation({
     mutationFn: async ({ id, reason }: { id: string; reason: string }) =>
       unwrap<Letter>(await apiClient.post(`/letters/${id}/revoke`, { reason })),
+    onSuccess: invalidate,
+  })
+}
+
+/**
+ * Pratinjau PDF surat.
+ *
+ * Backend mengembalikan berkas PDF langsung (bukan envelope JSON), jadi
+ * respons diambil sebagai blob.
+ */
+export function usePreviewLetterPdf() {
+  return useMutation({
+    mutationFn: async ({
+      id,
+      bodyData,
+    }: {
+      id: string
+      bodyData?: Record<string, unknown>
+    }) => {
+      const response = await apiClient.post(`/letters/${id}/preview`, {
+        body_data: bodyData ?? null,
+      }, {
+        responseType: "blob",
+        headers: { "X-Silent-Feedback": "true" },
+      })
+      return response.data as Blob
+    },
+  })
+}
+
+/** Hasil "simpan sebagai template": jenis surat + versi barunya. */
+export interface SavedLetterTemplate {
+  letter_type: LetterType
+  version: LetterTypeVersion
+}
+
+/** Simpan surat (draf atau terbit) sebagai template yang bisa dipakai ulang. */
+export function useSaveLetterAsTemplate() {
+  const invalidate = useInvalidateLetters()
+  return useMutation({
+    mutationFn: async ({
+      id,
+      payload,
+    }: {
+      id: string
+      payload: {
+        name: string
+        code?: string | null
+        category?: string | null
+        change_note?: string | null
+        target?: "type" | "version"
+        letter_type_id?: string | null
+      }
+    }) =>
+      unwrap<SavedLetterTemplate>(
+        await apiClient.post(`/letters/${id}/save-as-template`, payload),
+      ),
     onSuccess: invalidate,
   })
 }

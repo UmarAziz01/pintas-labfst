@@ -49,6 +49,11 @@ const LetterAdminConfigPage = lazy(() =>
     default: m.LetterAdminConfigPage,
   })),
 )
+const LetterEditPage = lazy(() =>
+  import("@/features/letters/pages/LetterPages").then((m) => ({
+    default: m.LetterEditPage,
+  })),
+)
 const LetterNumberingPage = lazy(
   () => import("@/features/lettering/pages/LetterNumberingPage"),
 )
@@ -163,6 +168,7 @@ export function AppRouter() {
               <Route path="/approvals/flows" element={<ApprovalFlowsPage />} />
               <Route path="/letters" element={<LettersListPage />} />
               <Route path="/letters/new" element={<LetterCreatePage />} />
+              <Route path="/letters/:id/edit" element={<LetterEditPage />} />
               <Route path="/letters/config" element={<LetterAdminConfigPage />} />
               <Route path="/letters/numbering" element={<LetterNumberingPage />} />
               <Route path="/bookings" element={<BookingsListPage />} />

@@ -67,6 +67,18 @@ RESET_ACADEMIC_PERIOD = "academic_period"
 RESET_NEVER = "never"
 RESET_POLICIES = (RESET_YEARLY, RESET_MONTHLY, RESET_ACADEMIC_PERIOD, RESET_NEVER)
 
+#: Render template surat berbasis HTML + Jinja (jalur bawaan).
+RENDER_MODE_HTML = "html"
+#: Render template surat berbasis DOCX (Word sebagai master visual).
+RENDER_MODE_DOCX = "docx"
+RENDER_MODES = (RENDER_MODE_HTML, RENDER_MODE_DOCX)
+
+#: Placeholder sistem yang diisi otomatis tanpa perlu isian manual.
+SYSTEM_FIELD_LETTER_NO = "letter_no"
+SYSTEM_FIELD_DATE = "date"
+SYSTEM_FIELD_VERIFY_URL = "verify_url"
+SYSTEM_FIELDS = (SYSTEM_FIELD_LETTER_NO, SYSTEM_FIELD_DATE, SYSTEM_FIELD_VERIFY_URL)
+
 #: Variabel yang boleh dipakai pada pattern penomoran.
 PATTERN_SEQ = "SEQ"
 PATTERN_DOC_CODE = "DOC_CODE"
@@ -211,6 +223,17 @@ class LetterTypeVersion(Base, UUIDMixin, TenantMixin, TimestampMixin):
     change_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_published: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    render_mode: Mapped[str] = mapped_column(
+        String(10), nullable=False, default=RENDER_MODE_HTML, server_default=text("'html'")
+    )
+    docx_object_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("storage_objects.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    docx_mappings: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
 
 
@@ -431,6 +454,9 @@ def serialize_letter_type_version(row: LetterTypeVersion) -> dict[str, Any]:
         "html_template": row.html_template,
         "change_note": row.change_note,
         "is_published": row.is_published,
+        "render_mode": row.render_mode,
+        "docx_object_id": str(row.docx_object_id) if row.docx_object_id else None,
+        "docx_mappings": row.docx_mappings or {},
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }

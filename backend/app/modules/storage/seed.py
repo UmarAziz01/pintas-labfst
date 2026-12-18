@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.storage import storage_client
+from app.core.storage import LETTER_SERVICE_FOLDERS, storage_client
 from app.modules.storage.models import StorageFolder
 
 logger = logging.getLogger(__name__)
@@ -23,6 +23,9 @@ SYSTEM_FOLDER_SPECS: tuple[tuple[str, str, str], ...] = (
     ("branding", "Branding", "branding"),
     ("letters", "Surat", "letters"),
     ("letters/attachments", "Lampiran Surat", "letters"),
+    ("letters/templates", "Template Surat", "letters"),
+    # Satu folder per layanan di halaman landing (10 layanan).
+    *(("letters/" + slug, name, "letters") for _, slug, name in LETTER_SERVICE_FOLDERS),
     ("letterheads", "Kop Surat", "letterheads"),
     ("media", "Media", "media"),
     ("avatars", "Avatar", "avatars"),

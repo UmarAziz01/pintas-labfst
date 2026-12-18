@@ -109,6 +109,19 @@ PERMISSIONS_CATALOG: list[tuple[str, str, str, str, str, str]] = [
         "Verifikasi Luaran Penelitian",
     ),
     ("room:manage", "room", "room", "manage", "tenant", "Kelola Ruang Lab & Jadwal Blokir"),
+    # Kode sengaja bukan ":read"/":create": `TenantService.seed_default_roles`
+    # menyuntikkan conditions {"own_only": True} pada kode seperti itu, sedangkan
+    # `require_permission` tidak pernah mengisi `resource_attributes` sehingga
+    # grant tersebut tidak pernah bisa cocok.
+    ("signature:list", "signature", "signature", "list", "tenant", "Lihat Profil Tanda Tangan"),
+    (
+        "signature:manage",
+        "signature",
+        "signature",
+        "manage",
+        "tenant",
+        "Kelola Tanda Tangan Digital (Unggah / Gores Layar)",
+    ),
     ("room:read", "room", "room", "read", "tenant", "Lihat Katalog Ruang Lab"),
     ("room:read_public", "room", "room", "read_public", "tenant", "Lihat Kalender Publik Ruang"),
     (

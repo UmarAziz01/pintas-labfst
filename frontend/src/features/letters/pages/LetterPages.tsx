@@ -1,12 +1,14 @@
-import { useMemo, useState } from "react"
-import { Link } from "react-router-dom"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { Link, useNavigate, useParams } from "react-router-dom"
 import {
   BadgeCheck,
   Ban,
   Download,
+  Eye,
   FileText,
   FilePlus2,
   Loader2,
+  Pencil,
   Plus,
   RotateCcw,
   Save,
@@ -82,14 +84,18 @@ import {
   useLetterDownloadUrl,
   useLetterTypeVersions,
   useLetterTypes,
+  useLetterTypeVersion,
   useLetterheads,
   useLetters,
   useNumberFormats,
+  usePreviewLetterPdf,
   usePreviewNumberFormat,
   usePublishLetterTypeVersion,
   useResearchOutputs,
   useRevokeLetter,
   useSampleSubmissions,
+  useSaveLetterAsTemplate,
+  useUpdateLetter,
   useUpdateLetterType,
   useUpdateLetterhead,
   useUpdateNumberFormat,
@@ -102,7 +108,12 @@ import {
   type LetterheadLevel,
   type ResetPolicy,
   type ResearchOutputType,
+  type SavedLetterTemplate,
 } from "@/features/letters/api/useLetters"
+import {
+  useServiceRequests,
+  type ServiceRequest,
+} from "@/features/service-requests/api/useServiceRequests"
 
 // ------------------------------------------------------------- utilitas
 
@@ -223,6 +234,201 @@ function DynamicFormFields({ fields, values, onChange }: DynamicFormProps) {
   )
 }
 
+/**
+ * Isi form awal untuk sebuah versi template.
+ *
+ * Nilai yang tersimpan pada surat dipakai utuh; field yang belum terisi tapi
+ * punya nilai awal pada template (hasil "simpan sebagai template") memakai
+ * nilai awal itu.
+ */
+function initialBodyData(
+  fields: LetterFormField[],
+  existing?: Record<string, unknown>,
+): Record<string, string> {
+  const values: Record<string, string> = {}
+  for (const [key, value] of Object.entries(existing ?? {})) {
+    values[key] = value === null || value === undefined ? "" : String(value)
+  }
+  for (const field of fields) {
+    if (values[field.key] === undefined && field.default !== undefined) {
+      values[field.key] = field.default
+    }
+  }
+  return values
+}
+
+/** Samakan nama field dengan pola sederhana supaya isian pengajuan cocok. */
+function normalizeFieldKey(key: string): string {
+  return key.toLowerCase().replace(/[^a-z0-9]/g, "")
+}
+
+/**
+ * Isi form surat dari data pengajuan layanan.
+ *
+ * Pencocokan dibuat per-fields dan cukup spesifik: nama field pada template
+ * DOCX venting berbeda-beda, misalnya "Nama Pemohon" atau "Applicant Name".
+ * Field yang tidak ada padanan data pengajuan (misalnya dosen pembimbing)
+ * sengaja dikosongkan agar tidak terisi nilai yang menyesatkan.
+ */
+function prefillFromRequest(
+  request: ServiceRequest,
+  fields: LetterFormField[],
+): Record<string, string> {
+  const values: Record<string, string> = {}
+  for (const field of fields) {
+    const key = normalizeFieldKey(field.key)
+    let value = ""
+
+    if (key.includes("nim") || key.includes("nid") || key.includes("nomorinduk")) {
+      value = request.applicant_id ?? ""
+    } else if (key.includes("judul") || key.includes("title")) {
+      value = request.title ?? ""
+    } else if (
+      (key.includes("nama") || key.includes("name") || key.includes("pemohon")) &&
+      !key.includes("dosen") &&
+      !key.includes("pembimbing") &&
+      !key.includes("laboratorium")
+    ) {
+      value = request.applicant_name ?? ""
+    } else if (
+      key.includes("laboratorium") ||
+      key.includes("lab") ||
+      key.includes("ruang") ||
+      key.includes("room")
+    ) {
+      value = request.room_name ?? ""
+    } else if (key.includes("email")) {
+      value = request.applicant_email ?? ""
+    } else if (
+      key.includes("telepon") ||
+      key.includes("ponsel") ||
+      key.includes("handphone") ||
+      key.includes("nohp") ||
+      key.includes("hp")
+    ) {
+      value = request.applicant_phone ?? ""
+    } else if (
+      key.includes("mulai") ||
+      key.includes("start") ||
+      key.includes("tanggal")
+    ) {
+      value = request.scheduled_date ?? ""
+    } else if (
+      key.includes("prodi") ||
+      key.includes("programstudi") ||
+      key.includes("jurusan")
+    ) {
+      value = request.applicant_org ?? ""
+    }
+
+    if (value) values[field.key] = value
+  }
+  return values
+}
+
+/**
+ * Pemilih pengajuan layanan asal surat.
+ *
+ * Surat yang berasal dari pengajuan otomatis disimpan ke folder layanan
+ * terkait, jadi pem Linking di sini menentukan ke mana arsipnya berakhir.
+ */
+function ServiceRequestPicker({
+  value,
+  onChange,
+  onSelect,
+}: {
+  value: string
+  onChange: (id: string) => void
+  onSelect?: (request: ServiceRequest | null) => void
+}) {
+  const [search, setSearch] = useState("")
+  const debouncedSearch = useDebouncedValue(search, 350)
+  const requestsQ = useServiceRequests({
+    perPage: 50,
+    search: debouncedSearch || undefined,
+  })
+  const requests = useMemo(() => requestsQ.data?.items ?? [], [requestsQ.data])
+
+  const options = useMemo(
+    () => [
+      { value: "", label: "Tanpa pengajuan layanan" },
+      ...requests.map((r) => ({
+        value: r.id,
+        label: `${r.ticket_code} — ${r.service_label}`,
+        description: `${r.applicant_name} · ${r.title}`,
+      })),
+    ],
+    [requests],
+  )
+
+  if (requestsQ.isError) return null
+
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor="letter-service-request-search">Cari Pengajuan Layanan</Label>
+      <Input
+        id="letter-service-request-search"
+        value={search}
+        placeholder="Nomor tiket, nama pemohon, atau judul..."
+        onChange={(e) => setSearch(e.target.value)}
+      />
+      <Label htmlFor="letter-service-request">Pengajuan Layanan</Label>
+      <OptionSelect
+        id="letter-service-request"
+        value={value}
+        onChange={(id) => {
+          onChange(id)
+          onSelect?.(requests.find((r) => r.id === id) ?? null)
+        }}
+        options={options}
+        placeholder="Tanpa pengajuan layanan"
+      />
+      <p className="text-xs text-muted-foreground">
+        Surat dari pengajuan otomatis disimpan ke folder layanan terkait.
+      </p>
+    </div>
+  )
+}
+
+/** Dialog pratinjau PDF surat (berkas sementara, tidak disimpan ke storage). */
+function LetterPreviewDialog({
+  url,
+  onClose,
+}: {
+  url: string | null
+  onClose: () => void
+}) {
+  return (
+    <Dialog open={Boolean(url)} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-4xl">
+        <DialogHeader>
+          <DialogTitle>Pratinjau Surat</DialogTitle>
+          <DialogDescription>
+            Pratinjau ini hanya dibuat di peramban dan belum tersimpan di penyimpanan.
+          </DialogDescription>
+        </DialogHeader>
+        {url ? (
+          <iframe
+            title="Pratinjau surat"
+            src={url}
+            className="h-[70vh] w-full rounded border"
+          />
+        ) : null}
+        <DialogFooter>
+          <Button
+            variant="outline"
+            onClick={() => url && window.open(url, "_blank", "noopener")}
+          >
+            <Download className="h-4 w-4" />
+            Buka di Tab Baru
+          </Button>
+          <Button onClick={onClose}>Tutup</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 // ============================================================ LIST PAGE
 
 type ListTab = "letters" | "research" | "samples"
@@ -237,6 +443,7 @@ export function LettersListPage() {
   const [activeLetterId, setActiveLetterId] = useState<string | null>(null)
   const [revokeReason, setRevokeReason] = useState("")
   const [revokeOpen, setRevokeOpen] = useState(false)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
 
   const debouncedSearch = useDebouncedValue(search, 350)
 
@@ -260,6 +467,7 @@ export function LettersListPage() {
   const createOutput = useCreateResearchOutput()
   const createSample = useCreateSampleSubmission()
   const deleteSample = useDeleteSampleSubmission()
+  const previewPdf = usePreviewLetterPdf()
 
   const letters = lettersQ.data?.items ?? []
   const researchOutputs = researchQ.data?.items ?? []
@@ -292,6 +500,17 @@ export function LettersListPage() {
     if (!letter.pdf_object_id) return
     const result = await downloadUrl.mutateAsync(letter.pdf_object_id)
     window.open(result.url, "_blank", "noopener,noreferrer")
+  }
+
+  const handlePreview = async (letter: Letter) => {
+    const blob = await previewPdf.mutateAsync({ id: letter.id })
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+    setPreviewUrl(URL.createObjectURL(blob))
+  }
+
+  const closePreview = () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+    setPreviewUrl(null)
   }
 
   const tabs: { key: ListTab; label: string; count: number }[] = [
@@ -638,10 +857,14 @@ export function LettersListPage() {
         onDeleteAttachment={(letterId, attachmentId) =>
           deleteAttachment.mutate({ letterId, attachmentId })
         }
+        onPreview={(letter) => void handlePreview(letter)}
         issuePending={issueLetter.isPending}
         revokePending={revokeLetter.isPending}
         deletePending={deleteLetter.isPending}
+        previewPending={previewPdf.isPending}
       />
+
+      <LetterPreviewDialog url={previewUrl} onClose={closePreview} />
 
       <Dialog open={revokeOpen} onOpenChange={setRevokeOpen}>
         <DialogContent>
@@ -689,9 +912,11 @@ interface LetterDetailDrawerProps {
   onDelete: (id: string) => void
   onDownload: (letter: Letter) => void
   onDeleteAttachment: (letterId: string, attachmentId: string) => void
+  onPreview: (letter: Letter) => void
   issuePending: boolean
   revokePending: boolean
   deletePending: boolean
+  previewPending: boolean
 }
 
 function LetterDetailDrawer({
@@ -702,9 +927,11 @@ function LetterDetailDrawer({
   onDelete,
   onDownload,
   onDeleteAttachment,
+  onPreview,
   issuePending,
   revokePending,
   deletePending,
+  previewPending,
 }: LetterDetailDrawerProps) {
   const letterQ = useLetter(letterId)
   const addAttachment = useAddLetterAttachment()
@@ -922,8 +1149,25 @@ function LetterDetailDrawer({
             </div>
           ) : (
             <div className="flex flex-wrap justify-end gap-2">
+              {letter ? (
+                <Button
+                  variant="outline"
+                  onClick={() => onPreview(letter)}
+                  disabled={previewPending}
+                >
+                  <Eye className="h-4 w-4" />
+                  Pratinjau
+                </Button>
+              ) : null}
               {letter?.status === "draft" ? (
                 <>
+                  <Button
+                    variant="outline"
+                    render={<Link to={`/letters/${letter.id}/edit`} />}
+                  >
+                    <Pencil className="h-4 w-4" />
+                    Edit
+                  </Button>
                   <Button
                     variant="outline"
                     onClick={() => letter && onDelete(letter.id)}
@@ -1194,6 +1438,10 @@ export function LetterCreatePage() {
   const [versionId, setVersionId] = useState("")
   const [subject, setSubject] = useState("")
   const [bodyData, setBodyData] = useState<Record<string, string>>({})
+  const [serviceRequestId, setServiceRequestId] = useState("")
+  const [selectedRequest, setSelectedRequest] = useState<ServiceRequest | null>(
+    null,
+  )
   const [issueNow, setIssueNow] = useState(false)
   const [clearanceMode, setClearanceMode] = useState(false)
   const [clearanceApplicantId, setClearanceApplicantId] = useState("")
@@ -1229,6 +1477,41 @@ export function LetterCreatePage() {
     () => normalizeLetterFormSchema(activeVersion?.form_schema),
     [activeVersion],
   )
+
+  // Field yang sudah diubah manual tidak ditimpa otomatis.
+  const editedKeys = useRef(new Set<string>())
+
+  // Isi otomatis: nilai awal template lebih dulu, lalu data pengajuan
+  // layanan (yang lebih spesifik) menimpanya.
+  useEffect(() => {
+    if (fields.length === 0) return
+    setBodyData((prev) => {
+      const next = { ...prev }
+      let changed = false
+      const apply = (key: string, value: string | undefined) => {
+        if (!value) return
+        if (editedKeys.current.has(key)) return
+        if (next[key] === value) return
+        next[key] = value
+        changed = true
+      }
+      for (const field of fields) apply(field.key, field.default)
+      if (selectedRequest) {
+        for (const [key, value] of Object.entries(
+          prefillFromRequest(selectedRequest, fields),
+        )) {
+          apply(key, value)
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [fields, selectedRequest])
+
+  // Pengajuan layanan terpilih mengisi field yang cocok (nama, NIM, judul, …).
+  const handleSelectRequest = (request: ServiceRequest | null) => {
+    setSelectedRequest(request)
+    if (request && !subject.trim()) setSubject(request.title)
+  }
 
   const selectedFormat = formats.find((f) => f.id === selectedType?.number_format_id)
 
@@ -1267,6 +1550,7 @@ export function LetterCreatePage() {
       letter_type_version_id: activeVersion.id,
       subject: subject.trim() || null,
       body_data: numericBody,
+      source_service_request_id: serviceRequestId || null,
     })
 
     if (issueNow) {
@@ -1445,6 +1729,13 @@ export function LetterCreatePage() {
                   onChange={(e) => setSubject(e.target.value)}
                 />
               </div>
+              <div className="md:col-span-2">
+                <ServiceRequestPicker
+                  value={serviceRequestId}
+                  onChange={setServiceRequestId}
+                  onSelect={handleSelectRequest}
+                />
+              </div>
               {selectedType?.requires_approval ? (
                 <p className="md:col-span-2 text-xs text-muted-foreground">
                   Jenis surat ini memerlukan persetujuan sebelum terbit.
@@ -1474,9 +1765,10 @@ export function LetterCreatePage() {
                 <DynamicFormFields
                   fields={fields}
                   values={bodyData}
-                  onChange={(key, value) =>
+                  onChange={(key, value) => {
+                    editedKeys.current.add(key)
                     setBodyData((prev) => ({ ...prev, [key]: value }))
-                  }
+                  }}
                 />
               )}
             </CardContent>
@@ -1543,6 +1835,370 @@ export function LetterCreatePage() {
           ) : null}
         </form>
       )}
+    </div>
+  )
+}
+
+// ========================================================= EDIT PAGE
+
+export function LetterEditPage() {
+  useDocumentTitle("Edit Surat")
+
+  const { id = "" } = useParams()
+  const navigate = useNavigate()
+
+  const letterQ = useLetter(id || null)
+  const updateLetter = useUpdateLetter()
+  const issueLetter = useIssueLetter()
+  const previewPdf = usePreviewLetterPdf()
+  const saveAsTemplate = useSaveLetterAsTemplate()
+
+  const letter = letterQ.data
+  const versionQ = useLetterTypeVersion(letter?.letter_type_version_id ?? null)
+
+  const [subject, setSubject] = useState("")
+  const [bodyData, setBodyData] = useState<Record<string, string>>({})
+  const [serviceRequestId, setServiceRequestId] = useState("")
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [templateOpen, setTemplateOpen] = useState(false)
+  const [templateName, setTemplateName] = useState("")
+  const [templateCode, setTemplateCode] = useState("")
+  const [templateTarget, setTemplateTarget] = useState<"type" | "version">("type")
+  const [savedTemplate, setSavedTemplate] = useState<SavedLetterTemplate | null>(
+    null,
+  )
+  const editedKeys = useRef(new Set<string>())
+
+  const fields = useMemo(
+    () => normalizeLetterFormSchema(versionQ.data?.form_schema),
+    [versionQ.data],
+  )
+
+  // Muat isian surat sekali saja saat datanya tersedia.
+  const [loadedLetterId, setLoadedLetterId] = useState<string | null>(null)
+  if (letter && loadedLetterId !== letter.id) {
+    setLoadedLetterId(letter.id)
+    setSubject(letter.subject ?? "")
+    setBodyData(initialBodyData(fields, letter.body_data))
+    setServiceRequestId(letter.source_service_request_id ?? "")
+    setTemplateName("")
+    setTemplateCode("")
+    setSavedTemplate(null)
+  }
+
+  // Field template yang belum terisi memakai nilai awal pada template.
+  useEffect(() => {
+    if (fields.length === 0) return
+    setBodyData((prev) => {
+      const next = { ...prev }
+      let changed = false
+      for (const field of fields) {
+        if (
+          next[field.key] === undefined &&
+          field.default !== undefined &&
+          !editedKeys.current.has(field.key)
+        ) {
+          next[field.key] = field.default
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [fields])
+
+  const handleSelectRequest = (request: ServiceRequest | null) => {
+    if (!request) return
+    setBodyData((prev) => {
+      const next = { ...prev }
+      for (const [key, value] of Object.entries(
+        prefillFromRequest(request, fields),
+      )) {
+        if (!editedKeys.current.has(key)) next[key] = value
+      }
+      return next
+    })
+    if (!subject.trim()) setSubject(request.title)
+  }
+
+  const buildBodyData = () => {
+    const numericBody: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(bodyData)) {
+      const field = fields.find((f) => f.key === key)
+      numericBody[key] =
+        field?.type === "number" && value.trim() !== "" ? Number(value) : value
+    }
+    return numericBody
+  }
+
+  const handleSave = async () => {
+    if (!letter) return
+    await updateLetter.mutateAsync({
+      id: letter.id,
+      payload: {
+        subject: subject.trim() || null,
+        body_data: buildBodyData(),
+        source_service_request_id: serviceRequestId || null,
+      },
+    })
+  }
+
+  const handlePreview = async () => {
+    if (!letter) return
+    const blob = await previewPdf.mutateAsync({
+      id: letter.id,
+      bodyData: buildBodyData(),
+    })
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+    setPreviewUrl(URL.createObjectURL(blob))
+  }
+
+  const closePreview = () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+    setPreviewUrl(null)
+  }
+
+  const handleIssue = async () => {
+    if (!letter) return
+    await handleSave()
+    await issueLetter.mutateAsync({
+      id: letter.id,
+      payload: { subject: subject.trim() || null, body_data: buildBodyData() },
+    })
+    navigate("/letters")
+  }
+
+  const handleSaveTemplate = async () => {
+    if (!letter) return
+    const result = await saveAsTemplate.mutateAsync({
+      id: letter.id,
+      payload: {
+        name: templateName.trim(),
+        code: templateCode.trim() || null,
+        target: templateTarget,
+        letter_type_id: letter.letter_type_id,
+      },
+    })
+    setSavedTemplate(result)
+    setTemplateOpen(false)
+  }
+
+  if (letterQ.isLoading) {
+    return (
+      <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        Memuat surat...
+      </div>
+    )
+  }
+
+  if (!letter) {
+    return (
+      <div className="space-y-4">
+        <PageHeader
+          breadcrumbs={[
+            { label: "Persuratan" },
+            { label: "Daftar Surat", href: "/letters" },
+            { label: "Edit Surat" },
+          ]}
+          title="Surat tidak ditemukan"
+          icon={FileText}
+        />
+        <Button variant="outline" render={<Link to="/letters" />}>
+          Kembali ke Daftar Surat
+        </Button>
+      </div>
+    )
+  }
+
+  const isDraft = letter.status === "draft"
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        breadcrumbs={[
+          { label: "Persuratan" },
+          { label: "Daftar Surat", href: "/letters" },
+          { label: letter.letter_no ?? "Surat Draf" },
+        ]}
+        title={`Edit ${letter.letter_no ?? "Surat Draf"}`}
+        subtitle="Ubah isi surat, pratinjau hasilnya, terbitkan, atau simpan sebagai template."
+        icon={Pencil}
+      />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant={statusBadgeVariant(letter.status)}>
+          {LETTER_STATUS_LABEL[letter.status] ?? letter.status}
+        </Badge>
+        {letter.subject ? (
+          <span className="text-sm text-muted-foreground">{letter.subject}</span>
+        ) : null}
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Surat &amp; Pengajuan</CardTitle>
+          <CardDescription>
+            Surat dari pengajuan layanan otomatis diarsipkan ke folder layanan
+            terkait.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="space-y-1.5 md:col-span-2">
+            <Label htmlFor="edit-subject">Subjek</Label>
+            <Input
+              id="edit-subject"
+              value={subject}
+              placeholder="Contoh: Permohonan Izin Penelitian"
+              onChange={(e) => setSubject(e.target.value)}
+            />
+          </div>
+          <div className="md:col-span-2">
+            <ServiceRequestPicker
+              value={serviceRequestId}
+              onChange={setServiceRequestId}
+              onSelect={handleSelectRequest}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Isi Surat</CardTitle>
+          <CardDescription>
+            Field diambil otomatis dari template versi {letter.letter_type_version_id ? "" : ""}
+            yang dipakai surat ini.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {fields.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              Template surat ini tidak punya field formulir.
+            </p>
+          ) : (
+            <DynamicFormFields
+              fields={fields}
+              values={bodyData}
+              onChange={(key, value) => {
+                editedKeys.current.add(key)
+                setBodyData((prev) => ({ ...prev, [key]: value }))
+              }}
+            />
+          )}
+        </CardContent>
+      </Card>
+
+      {savedTemplate ? (
+        <div className="rounded-lg border border-emerald-600/40 bg-emerald-50 p-3 text-sm dark:bg-emerald-950/30">
+          <p className="font-medium">
+            Template tersimpan sebagai {savedTemplate.letter_type.code} —{" "}
+            {savedTemplate.letter_type.name} (versi {savedTemplate.version.version},
+            belum terbit).
+          </p>
+          <Button
+            className="mt-2"
+            variant="outline"
+            render={<Link to="/letters/config" />}
+          >
+            <Settings2 className="h-4 w-4" />
+            Buka Konfigurasi Surat
+          </Button>
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <Button
+          variant="outline"
+          onClick={() => void handlePreview()}
+          disabled={previewPdf.isPending}
+        >
+          <Eye className="h-4 w-4" />
+          Pratinjau
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => setTemplateOpen(true)}
+          disabled={!isDraft || saveAsTemplate.isPending}
+        >
+          <Settings2 className="h-4 w-4" />
+          Simpan sebagai Template
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => void handleSave()}
+          disabled={updateLetter.isPending || !isDraft}
+        >
+          <Save className="h-4 w-4" />
+          Simpan
+        </Button>
+        {isDraft ? (
+          <Button
+            onClick={() => void handleIssue()}
+            disabled={issueLetter.isPending || updateLetter.isPending}
+          >
+            <FileText className="h-4 w-4" />
+            Terbitkan
+          </Button>
+        ) : null}
+      </div>
+
+      <LetterPreviewDialog url={previewUrl} onClose={closePreview} />
+
+      <Dialog open={templateOpen} onOpenChange={setTemplateOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="mt-1">Simpan sebagai Template</DialogTitle>
+            <DialogDescription>
+              Isi surat saat ini disimpan sebagai template baru. Template belum
+              terbit sampai admin memverifikasinya di Konfigurasi Surat.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="template-name">Nama Template *</Label>
+              <Input
+                id="template-name"
+                value={templateName}
+                placeholder="Contoh: Surat Izin Penelitian Laboratorium Fisika"
+                onChange={(e) => setTemplateName(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="template-code">Kode Template</Label>
+              <Input
+                id="template-code"
+                value={templateCode}
+                placeholder="Dibuat otomatis bila dikosongkan"
+                onChange={(e) => setTemplateCode(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="template-target">Tujuan</Label>
+              <OptionSelect
+                id="template-target"
+                value={templateTarget}
+                onChange={(v) => setTemplateTarget(v as "type" | "version")}
+                options={[
+                  { value: "type", label: "Jenis surat baru" },
+                  { value: "version", label: "Versi baru pada jenis surat asal" },
+                ]}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setTemplateOpen(false)}>
+              Batal
+            </Button>
+            <Button
+              onClick={() => void handleSaveTemplate()}
+              disabled={!templateName.trim() || saveAsTemplate.isPending}
+            >
+              <Save className="h-4 w-4" />
+              Simpan Template
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

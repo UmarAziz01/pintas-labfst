@@ -188,6 +188,7 @@ class LetterUpdate(BaseModel):
     body_data: dict[str, Any] | None = None
     letter_type_version_id: uuid.UUID | None = None
     related_letter_type_id: uuid.UUID | None = None
+    source_service_request_id: uuid.UUID | None = None
 
 
 class LetterIssueRequest(BaseModel):
@@ -204,6 +205,27 @@ class LetterRevokeRequest(BaseModel):
     """Permintaan mencabut surat."""
 
     reason: str = Field(min_length=1, max_length=1000)
+
+
+class LetterPreviewRequest(BaseModel):
+    """Permintaan pratinjau surat (tanpa menyimpan)."""
+
+    body_data: dict[str, Any] | None = None
+
+
+class LetterSaveAsTemplate(BaseModel):
+    """Permintaan menyimpan surat sebagai template yang bisa dipakai ulang.
+
+    ``target="type"`` membuat jenis surat baru beserta versi pertamanya,
+    ``target="version"`` menambah versi baru pada jenis surat yang dipilih.
+    """
+
+    name: str = Field(min_length=1, max_length=150)
+    code: str | None = Field(default=None, max_length=50)
+    category: str | None = Field(default=None, max_length=40)
+    change_note: str | None = Field(default=None, max_length=255)
+    target: str = Field(default="type", pattern="^(type|version)$")
+    letter_type_id: uuid.UUID | None = None
 
 
 class LetterAttachmentCreate(BaseModel):
@@ -308,9 +330,36 @@ class SampleSubmissionUpdate(BaseModel):
     notes: str | None = None
 
 
+class DocxFieldMapping(BaseModel):
+    """Satu field formulir yang berasal dari placeholder DOCX."""
+
+    key: str = Field(min_length=1, max_length=120)
+    label: str = Field(default="", max_length=200)
+    placeholder: str = Field(default="", max_length=200)
+    type: str = Field(default="string", max_length=20)
+    required: bool = True
+
+
+class DocxMappingsUpdate(BaseModel):
+    """Permintaan menyimpan pemetaan placeholder DOCX."""
+
+    fields: list[DocxFieldMapping] = Field(default_factory=list)
+    system: dict[str, str] = Field(default_factory=dict)
+    signatures: dict[str, str] = Field(default_factory=dict)
+
+
+class DocxPreviewRequest(BaseModel):
+    """Permintaan pratinjau PDF dari template DOCX."""
+
+    body_data: dict[str, Any] = Field(default_factory=dict)
+
+
 __all__ = [
     "ClearanceCheckRequest",
     "ClearanceIssueRequest",
+    "DocxFieldMapping",
+    "DocxMappingsUpdate",
+    "DocxPreviewRequest",
     "LetterAttachmentCreate",
     "LetterCreate",
     "LetterIssueRequest",

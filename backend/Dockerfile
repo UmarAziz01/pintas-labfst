@@ -20,7 +20,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
     curl \
+    libreoffice-writer \
+    libreoffice-core \
+    fonts-liberation2 \
+    fonts-crosextra-carlito \
+    fonts-crosextra-caladea \
     && rm -rf /var/lib/apt/lists/*
+
+# LibreOffice menulis profil dan cache ke $HOME. Arahkan ke /tmp supaya
+# container bisa berjalan tanpa izin tulis ke home.
+ENV HOME=/tmp
 
 COPY --from=builder /app/wheels /wheels
 RUN pip install --no-cache /wheels/* && rm -rf /wheels

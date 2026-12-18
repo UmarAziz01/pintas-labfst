@@ -776,7 +776,7 @@ async def test_research_output_verification_flow() -> None:
 
 @pytest.mark.asyncio
 async def test_seed_defaults_creates_standard_letter_types() -> None:
-    """Seeding menyediakan empat jenis surat bawaan tenant."""
+    """Seeding menyediakan jenis surat bawaan tenant (HTML + DOCX)."""
     service, _db, repo = _service()
     repo.get_default_letterhead = AsyncMock(return_value=None)
     repo.get_default_number_format = AsyncMock(return_value=None)
@@ -790,4 +790,10 @@ async def test_seed_defaults_creates_standard_letter_types() -> None:
         "SURAT_PENGANTAR_PRAKTIKUM",
         "SURAT_BEBAS_LAB",
         "FORM_F06",
+        "SURAT_IZIN_PENELITIAN_INDIVIDU",
+        "SURAT_IZIN_PENELITIAN_KOLEKTIF",
+        "SURAT_IZIN_PRAKTIKUM",
+        "SURAT_PENELITIAN_DOSEN",
+        "SURAT_PEMINJAMAN_ALAT_LAPANGAN",
+        "LOGBOOK_PENELITIAN",
     }

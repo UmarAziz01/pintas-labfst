@@ -34,6 +34,24 @@ from app.core.config import settings
 #: in the MinIO console tree.
 FOLDER_MARKER = ".keep"
 
+#: Folder surat per layanan di halaman landing (10 layanan).
+#: Tuple berisi ``(service_code, slug, nama)``. ``service_code`` memakai kode
+#: jenis layanan pada modul pengajuan (``P``, ``PM``, ``PD``, ``PAL-EKS``, …)
+#: supaya surat yang terbit dari sebuah pengajuan bisa langsung diarahkan ke
+#: folder layanannya.
+LETTER_SERVICE_FOLDERS: tuple[tuple[str, str, str], ...] = (
+    ("P", "praktikum", "Praktikum"),
+    ("PM", "penelitian-mahasiswa", "Penelitian Mahasiswa"),
+    ("PD", "penelitian-dosen", "Penelitian Dosen"),
+    ("PAL", "peminjaman-alat-lapangan", "Peminjaman Alat ke Lapangan"),
+    ("K", "peminjaman-ruang", "Peminjaman Ruang & Fasilitas"),
+    ("L", "izin-lembur", "Izin Lembur"),
+    ("P-EKS", "praktikum-eksternal", "Praktikum Eksternal"),
+    ("PM-EKS", "penelitian-eksternal", "Penelitian Eksternal"),
+    ("UJI", "pengujian", "Pengujian"),
+    ("PAL-EKS", "peminjaman-alat-eksternal", "Peminjaman Alat Eksternal"),
+)
+
 
 def compute_sha256(data: bytes) -> str:
     """Compute hexadecimal SHA-256 checksum for uploaded file bytes."""
@@ -81,6 +99,8 @@ def _build_layout() -> StorageLayout:
         ("branding", "Logo organisasi & sumber aset kop surat"),
         ("letters", "PDF surat terbit & token QR"),
         ("letters/attachments", "Lampiran surat"),
+        ("letters/templates", "Template surat DOCX"),
+        *(("letters/" + slug, f"Surat {name}") for _, slug, name in LETTER_SERVICE_FOLDERS),
         ("letterheads", "Template & aset kop surat"),
         ("media", "Foto & dokumen media umum"),
         ("avatars", "Foto profil pengguna"),
@@ -386,6 +406,22 @@ class StorageClient:
         """Delete an object from MinIO/S3."""
         target = bucket or self.bucket_name
         self._client.delete_object(Bucket=target, Key=object_key)
+
+    def read_bytes(self, object_key: str, *, bucket: str | None = None) -> bytes:
+        """Read an object's contents into memory.
+
+        Used when a stored file has to be embedded into another document —
+        for example a DOCX letter template or a signature image.
+        """
+        target = bucket or self.bucket_name
+        response = self._client.get_object(Bucket=target, Key=object_key)
+        try:
+            return response["Body"].read()
+        finally:
+            body = response.get("Body")
+            close = getattr(body, "close", None)
+            if callable(close):
+                close()
 
     def copy_object(
         self,
