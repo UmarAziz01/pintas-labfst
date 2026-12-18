@@ -70,6 +70,7 @@ from app.modules.service_requests.models import (
     serialize_timeline,
 )
 from app.modules.service_requests.repository import ServiceRequestRepository
+from app.modules.users.service import MemberService
 
 logger = logging.getLogger(__name__)
 
@@ -666,6 +667,24 @@ class ServiceRequestService:
             reason = f" ({block.reason})" if block.reason else ""
             raise conflict_error(f"Ruang lab sedang diblokir{reason} pada jadwal tersebut.")
 
+    async def _applicant_recipients(
+        self, tenant_id: uuid.UUID, request: ServiceRequest
+    ) -> list[str]:
+        """Tujuan email untuk pemohon tiket.
+
+        Bila tiket dibuat oleh anggota yang sudah login, semua alamat email
+        yang dicentangnya sebagai tujuan notifikasi dipakai. Selain itu
+        memakai email pemohon yang diisi pada form layanan.
+        """
+        if request.requester_user_id:
+            addresses = await MemberService(self.db).notification_emails(
+                request.requester_user_id, tenant_id
+            )
+            if addresses:
+                return addresses
+        email = (request.applicant_email or "").strip()
+        return [email] if email else []
+
     async def _notify_status_change(
         self,
         tenant_id: uuid.UUID,
@@ -675,24 +694,25 @@ class ServiceRequestService:
         note: str | None = None,
     ) -> None:
         """Kirim email perubahan status ke pemohon (bila emailnya diisi)."""
-        recipient = (request.applicant_email or "").strip()
-        if not recipient:
+        recipients = await self._applicant_recipients(tenant_id, request)
+        if not recipients:
             return
         base_url = await public_base_url(tenant_id)
         payload = await self._email_payload(request, room_name)
         payload["status_label"] = status_label
         payload["note"] = note
-        try:
-            await self.notifications.send_status_update(
-                tenant_id,
-                recipient=recipient,
-                request_data=payload,
-                track_url=f"{base_url}/public/track?kode={request.ticket_code}",
-            )
-        except Exception:  # noqa: BLE001 - notifikasi tidak boleh fatal
-            logger.warning(
-                "Gagal mengirim email status untuk tiket %s", request.ticket_code
-            )
+        for recipient in recipients:
+            try:
+                await self.notifications.send_status_update(
+                    tenant_id,
+                    recipient=recipient,
+                    request_data=payload,
+                    track_url=f"{base_url}/public/track?kode={request.ticket_code}",
+                )
+            except Exception:  # noqa: BLE001 - notifikasi tidak boleh fatal
+                logger.warning(
+                    "Gagal mengirim email status untuk tiket %s", request.ticket_code
+                )
 
     async def _notify_new_request(
         self, tenant_id: uuid.UUID, request: ServiceRequest, data: dict[str, Any]
@@ -709,7 +729,7 @@ class ServiceRequestService:
                 logger.warning(
                     "Gagal mengirim email verifikasi untuk tiket %s", request.ticket_code
                 )
-        if request.applicant_email:
+        if request.applicant_email or request.requester_user_id:
             try:
                 await self.send_ticket_issued_email(tenant_id, request.id)
             except Exception:  # noqa: BLE001 - notifikasi tidak boleh fatal
@@ -815,17 +835,20 @@ class ServiceRequestService:
         if row is None:
             raise NotFoundError("Tiket pengajuan tidak ditemukan.")
         request, room_name = row
-        recipient = (request.applicant_email or "").strip()
-        if not recipient:
+        recipients = await self._applicant_recipients(tenant_id, request)
+        if not recipients:
             return False
         base_url = await public_base_url(tenant_id)
         payload = await self._email_payload(request, room_name)
-        return await self.notifications.send_ticket_issued(
-            tenant_id,
-            recipient=recipient,
-            request_data=payload,
-            track_url=f"{base_url}/public/track?kode={request.ticket_code}",
-        )
+        sent = False
+        for recipient in recipients:
+            sent = await self.notifications.send_ticket_issued(
+                tenant_id,
+                recipient=recipient,
+                request_data=payload,
+                track_url=f"{base_url}/public/track?kode={request.ticket_code}",
+            ) or sent
+        return sent
 
     async def approval_token_info(
         self, tenant_id: uuid.UUID, token: str

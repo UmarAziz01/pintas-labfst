@@ -160,6 +160,36 @@ async def get_current_user(
     )
 
 
+async def optional_current_user(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+) -> CurrentUser | None:
+    """Pengguna yang sedang login bila ada — dipakai endpoint publik.
+
+    Endpoint publik tetap bisa dipakai tanpa login; bila token valid, pemohon
+    dikenali supaya notifikasi dikirim ke alamat email yang dipilihnya.
+    """
+    token = credentials.credentials if credentials else None
+    if not token:
+        token = read_auth_cookie(request, settings.AUTH_COOKIE_NAME_ACCESS)
+    if not token:
+        return None
+    try:
+        payload = decode_token(token, expected_type="access")
+    except UnauthorizedError:
+        return None
+    subject = payload.get("sub")
+    if not subject:
+        return None
+    return CurrentUser(
+        user_id=str(subject),
+        tenant_id=payload.get("tenant_id"),
+        email=payload.get("email"),
+        is_platform_admin=bool(payload.get("is_platform_admin", False)),
+        grants=[],
+    )
+
+
 async def _resolve_grants(
     db: AsyncSession,
     current_user: CurrentUser,

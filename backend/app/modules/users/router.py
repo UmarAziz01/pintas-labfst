@@ -19,6 +19,7 @@ from app.modules.tenants.service import TenantService
 from app.modules.users.schemas import (
     MemberEmailCreateRequest,
     MemberEmailUpdateRequest,
+    MemberNotificationRequest,
     MemberProfileUpsertRequest,
 )
 from app.modules.users.service import MemberService
@@ -186,6 +187,25 @@ async def create_my_email(
     return success_response(data=data, message="Member email saved.")
 
 
+@router.put("/members/me/emails/notification")
+async def set_my_notification_emails(
+    payload: MemberNotificationRequest,
+    current_user: Annotated[
+        CurrentUser,
+        Depends(require_any_permission(self_permission="member:self", self_record=True))
+    ],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Pilih alamat email tujuan notifikasi milik user yang sedang login."""
+    service = MemberService(db)
+    tenant = await TenantService(db).resolve_active_tenant(tenant_ctx)
+    data = await service.set_notification_targets(
+        tenant.id, uuid.UUID(current_user.user_id), payload
+    )
+    return success_response(data=data, message="Member email notifications saved.")
+
+
 @router.patch("/members/me/emails/{email_id}")
 async def update_my_email(
     email_id: uuid.UUID,
@@ -307,6 +327,21 @@ async def create_member_email(
     tenant = await TenantService(db).resolve_active_tenant(tenant_ctx)
     data = await service.create_email(tenant.id, user_id, payload)
     return success_response(data=data, message="Member email saved.")
+
+
+@router.put("/members/{user_id}/emails/notification")
+async def set_member_notification_emails(
+    user_id: uuid.UUID,
+    payload: MemberNotificationRequest,
+    _: Annotated[CurrentUser, Depends(require_permission("member:manage"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Pilih alamat email tujuan notifikasi seorang anggota (khusus admin tenant)."""
+    service = MemberService(db)
+    tenant = await TenantService(db).resolve_active_tenant(tenant_ctx)
+    data = await service.set_notification_targets(tenant.id, user_id, payload)
+    return success_response(data=data, message="Member email notifications saved.")
 
 
 @router.patch("/members/{user_id}/emails/{email_id}")

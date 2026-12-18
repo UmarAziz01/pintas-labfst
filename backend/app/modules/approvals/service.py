@@ -958,27 +958,32 @@ class ApprovalService:
             contact = contacts.get(uuid.UUID(assignee))
             if not contact:
                 continue
-            # Alamat yang dipilih approver (ditandai "utama") dipakai kalau ada;
-            # selain itu memakai alamat email akunnya.
-            recipient = (
-                await members.notification_email(uuid.UUID(assignee), tenant_id)
-            ) or contact[0]
+            # Semua alamat yang dicentang approver dipakai sebagai tujuan
+            # notifikasi; alamat email akun tetap menjadi cadangan.
+            recipients = await members.notification_emails(
+                uuid.UUID(assignee), tenant_id
+            )
+            if not recipients:
+                recipients = [contact[0]]
             approve_url = actions.get(ACTION_APPROVE, {}).get("action_url", "")
             reject_url = actions.get(ACTION_REJECT, {}).get("action_url", "")
-            sent = await notifier.send_approval_request(
-                tenant_id,
-                recipient=recipient,
-                request_data={
-                    "ticket_code": request.entity_id,
-                    "title": f"Persetujuan {request.entity_type} {request.entity_id}",
-                    "subject": request.context.get("title")
-                    if isinstance(request.context, dict)
-                    else None,
-                },
-                approve_url=approve_url,
-                reject_url=reject_url,
-            )
-            results.append({"task_id": task_id, "recipient": recipient, "sent": sent})
+            for recipient in recipients:
+                sent = await notifier.send_approval_request(
+                    tenant_id,
+                    recipient=recipient,
+                    request_data={
+                        "ticket_code": request.entity_id,
+                        "title": f"Persetujuan {request.entity_type} {request.entity_id}",
+                        "subject": request.context.get("title")
+                        if isinstance(request.context, dict)
+                        else None,
+                    },
+                    approve_url=approve_url,
+                    reject_url=reject_url,
+                )
+                results.append(
+                    {"task_id": task_id, "recipient": recipient, "sent": sent}
+                )
         await self.db.flush()
         return results
 

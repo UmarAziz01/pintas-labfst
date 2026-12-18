@@ -482,6 +482,10 @@ export function PublicServiceRequestForm({
             onChange={(e) => setApplicantEmail(e.target.value)}
             placeholder="nama@contoh.id"
           />
+          <p className="text-[11px] text-muted-foreground">
+            Untuk anggota yang sudah login, yang tampil hanya email utama. Notifikasi
+            tetap dikirim ke semua alamat yang dicentang di halaman profil.
+          </p>
         </div>
         <div className="space-y-1">
           <Label htmlFor="form-applicant-phone" className="text-xs">

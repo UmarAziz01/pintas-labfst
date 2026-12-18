@@ -55,7 +55,10 @@ export interface MemberEmail {
   id: string
   email_address: string
   label: string
+  /** Alamat ini ditandai sebagai "email utama" (dipakai di form layanan). */
   is_primary: boolean
+  /** Alamat ini dipakai sebagai tujuan notifikasi. */
+  use_for_notification: boolean
 }
 
 /** Alamat email yang bisa dipilih sebagai tujuan pengiriman email. */
@@ -63,6 +66,8 @@ export interface MemberEmailOption {
   email_address: string
   label: string
   is_primary: boolean
+  /** Alamat ini dipakai sebagai tujuan notifikasi. */
+  use_for_notification: boolean
   /** "account" = email akun, "member" = alamat email tambahan. */
   source: "account" | "member"
 }
@@ -90,6 +95,10 @@ export interface MemberProfile {
   primary_phone: string | null
   /** Alamat email tambahan yang ditandai "utama" oleh anggota. */
   primary_email: string | null
+  /** Apakah email akun ikut dipakai sebagai tujuan notifikasi. */
+  notify_account_email: boolean
+  /** Semua alamat email yang dipakai sebagai tujuan notifikasi. */
+  notification_emails: string[]
   has_profile: boolean
   identities: MemberIdentity[]
   phones: MemberPhone[]
@@ -123,7 +132,10 @@ export interface MemberProfileInput {
     email_address: string
     label: string
     is_primary: boolean
+    use_for_notification: boolean
   }>
+  /** Apakah email akun ikut dipakai sebagai tujuan notifikasi. */
+  notify_account_email?: boolean
 }
 
 export function useMemberProfiles(enabled = true) {
@@ -221,6 +233,8 @@ export interface MemberEmailInput {
   email_address: string
   label: string
   is_primary: boolean
+  /** Alamat ini dipakai sebagai tujuan notifikasi. */
+  use_for_notification?: boolean
 }
 
 /** Tambah satu alamat email tambahan. */
@@ -307,5 +321,38 @@ export function useMemberEmailOptions(userId: string | undefined, enabled = true
       return resp.data.data
     },
     enabled: enabled && Boolean(userId),
+  })
+}
+
+/**
+ * Pilih alamat email yang dipakai sebagai tujuan notifikasi.
+ *
+ * `emailIds` berisi id alamat email tambahan yang dicentang; `includeAccount`
+ * menentukan apakah email akun ikut dipakai.
+ */
+export function useSetMemberNotificationEmails() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      userId,
+      emailIds,
+      includeAccount,
+    }: {
+      userId?: string
+      emailIds: string[]
+      includeAccount: boolean
+    }) => {
+      const resp = await apiClient.put<{
+        data: { notify_account_email: boolean; notification_emails: string[] }
+      }>(`${emailsPath(userId)}/notification`, {
+        email_ids: emailIds,
+        include_account: includeAccount,
+      })
+      return resp.data.data
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["members"] })
+      queryClient.invalidateQueries({ queryKey: ["member-email-options"] })
+    },
   })
 }

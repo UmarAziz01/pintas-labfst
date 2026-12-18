@@ -33,6 +33,7 @@ from app.modules.users.schemas import (
     MemberEmailCreateRequest,
     MemberEmailInput,
     MemberEmailUpdateRequest,
+    MemberNotificationRequest,
     MemberProfileUpsertRequest,
 )
 
@@ -198,6 +199,8 @@ class MemberService:
         profile.city = payload.city
         profile.province = payload.province
         profile.postal_code = payload.postal_code
+        if payload.notify_account_email is not None:
+            profile.notify_account_email = payload.notify_account_email
         await self.db.flush()
 
         await self.db.execute(
@@ -464,6 +467,7 @@ class MemberService:
             email_address=address,
             label=payload.label,
             is_primary=is_primary,
+            use_for_notification=payload.use_for_notification,
         )
         self.db.add(email)
         await self.db.commit()
@@ -521,6 +525,9 @@ class MemberService:
                     email.is_primary = False
                     others[0].is_primary = True
 
+        if payload.use_for_notification is not None:
+            email.use_for_notification = payload.use_for_notification
+
         await self.db.commit()
         await self.db.refresh(email)
         return self._serialize_email(email)
@@ -560,6 +567,31 @@ class MemberService:
 
         await self.db.commit()
         return {"id": str(email_id), "deleted": True}
+
+    async def set_notification_targets(
+        self,
+        tenant_id: uuid.UUID,
+        user_id: uuid.UUID,
+        payload: MemberNotificationRequest,
+    ) -> dict[str, Any]:
+        """Tetapkan alamat email mana yang dipakai sebagai tujuan notifikasi.
+
+        Anggota boleh mencentang lebih dari satu alamat; email akun ikut
+        dipakai bila ``include_account`` tetap ``True``.
+        """
+        profile = await self.ensure_profile(tenant_id, user_id)
+        rows = (await self._emails_by_profile([profile.id])).get(profile.id, [])
+        wanted = {str(value).strip().lower() for value in payload.email_ids}
+        for row in rows:
+            row.use_for_notification = str(row.id) in wanted
+
+        profile.notify_account_email = payload.include_account
+        await self.db.commit()
+
+        return {
+            "notify_account_email": profile.notify_account_email,
+            "notification_emails": await self.notification_emails(user_id, tenant_id),
+        }
 
     async def primary_email(
         self,
@@ -610,15 +642,74 @@ class MemberService:
     ) -> str | None:
         """Alamat email tujuan pengiriman untuk seorang anggota.
 
-        Alamat yang dipilih anggota (ditandai "utama") dipakai lebih dulu;
-        bila belum ada, alamat email akun yang dipakai.
+        Alamat pertama yang dipilih anggota (untuk notifikasi) dipakai lebih
+        dulu; bila belum ada, alamat email akun yang dipakai.
         """
-        primary = await self.primary_email(user_id, tenant_id)
-        if primary:
-            return primary
-        return (
+        addresses = await self.notification_emails(user_id, tenant_id)
+        return addresses[0] if addresses else None
+
+    async def notification_emails(
+        self,
+        user_id: uuid.UUID,
+        tenant_id: uuid.UUID | None = None,
+    ) -> list[str]:
+        """Semua alamat email yang dipakai sebagai tujuan notifikasi.
+
+        Anggota bisa mencentang lebih dari satu alamat email tambahan; email
+        akun ikut ditambahkan bila anggota membiarkannya aktif. Bila tidak
+        ada satu pun alamat yang aktif, email akun tetap dipakai supaya
+        notifikasi tidak hilang.
+        """
+        account_email = (
             await self.db.execute(select(User.email).where(User.id == user_id))
         ).scalar_one_or_none()
+
+        include_account = True
+        stmt = (
+            select(
+                MemberEmail.email_address,
+                MemberEmail.is_primary,
+            )
+            .join(MemberProfile, MemberProfile.id == MemberEmail.profile_id)
+            .join(TenantMember, TenantMember.id == MemberProfile.member_id)
+            .where(
+                TenantMember.user_id == user_id,
+                TenantMember.deleted_at.is_(None),
+                MemberProfile.deleted_at.is_(None),
+                MemberEmail.use_for_notification.is_(True),
+            )
+            .order_by(MemberEmail.is_primary.desc(), MemberEmail.created_at)
+        )
+        if tenant_id is not None:
+            stmt = stmt.where(TenantMember.tenant_id == tenant_id)
+        rows = (await self.db.execute(stmt)).all()
+
+        flag_stmt = (
+            select(MemberProfile.notify_account_email)
+            .join(TenantMember, TenantMember.id == MemberProfile.member_id)
+            .where(
+                TenantMember.user_id == user_id,
+                TenantMember.deleted_at.is_(None),
+                MemberProfile.deleted_at.is_(None),
+            )
+        )
+        if tenant_id is not None:
+            flag_stmt = flag_stmt.where(TenantMember.tenant_id == tenant_id)
+        flag = (await self.db.execute(flag_stmt.limit(1))).scalar_one_or_none()
+        if flag is not None:
+            include_account = flag
+
+        addresses: list[str] = []
+        if account_email and include_account:
+            addresses.append(account_email.strip().lower())
+        for address, _ in rows:
+            value = address.strip().lower()
+            if value and value not in addresses:
+                addresses.append(value)
+
+        if not addresses and account_email:
+            addresses.append(account_email.strip().lower())
+        return addresses
 
     async def email_options(
         self, tenant_id: uuid.UUID, user_id: uuid.UUID
@@ -633,6 +724,9 @@ class MemberService:
             await self.db.execute(select(User.email).where(User.id == user_id))
         ).scalar_one_or_none()
 
+        profile = await self._profile_of(tenant_id, user_id)
+        include_account = profile.notify_account_email if profile is not None else True
+
         options: list[dict[str, Any]] = []
         if account_email:
             options.append(
@@ -640,11 +734,11 @@ class MemberService:
                     "email_address": account_email,
                     "label": "akun",
                     "is_primary": False,
+                    "use_for_notification": include_account,
                     "source": "account",
                 }
             )
 
-        profile = await self._profile_of(tenant_id, user_id)
         if profile is not None:
             rows = (await self._emails_by_profile([profile.id])).get(profile.id, [])
             options.extend(
@@ -652,6 +746,7 @@ class MemberService:
                     "email_address": row.email_address,
                     "label": row.label,
                     "is_primary": row.is_primary,
+                    "use_for_notification": row.use_for_notification,
                     "source": "member",
                 }
                 for row in rows
@@ -733,6 +828,7 @@ class MemberService:
                     email_address=address,
                     label=email.label,
                     is_primary=is_primary,
+                    use_for_notification=email.use_for_notification,
                 )
             )
 
@@ -775,6 +871,7 @@ class MemberService:
             "email_address": email.email_address,
             "label": email.label,
             "is_primary": email.is_primary,
+            "use_for_notification": email.use_for_notification,
         }
 
     async def _profiles_by_member(
@@ -901,10 +998,42 @@ class MemberService:
                     "email_address": e.email_address,
                     "label": e.label,
                     "is_primary": e.is_primary,
+                    "use_for_notification": e.use_for_notification,
                 }
                 for e in emails
             ],
             "primary_email": next(
                 (e.email_address for e in emails if e.is_primary), None
             ),
+            "notify_account_email": (
+                profile.notify_account_email if profile is not None else True
+            ),
+            "notification_emails": MemberService._notification_emails_of(
+                user.email,
+                profile,
+                emails,
+            ),
         }
+
+    @staticmethod
+    def _notification_emails_of(
+        account_email: str,
+        profile: MemberProfile | None,
+        emails: list[MemberEmail],
+    ) -> list[str]:
+        """Daftar tujuan notifikasi anggota dari data yang sudah dimuat."""
+        include_account = (
+            profile.notify_account_email if profile is not None else True
+        )
+        addresses: list[str] = []
+        if account_email and include_account:
+            addresses.append(account_email.strip().lower())
+        for email in emails:
+            if not email.use_for_notification:
+                continue
+            value = email.email_address.strip().lower()
+            if value and value not in addresses:
+                addresses.append(value)
+        if not addresses and account_email:
+            addresses.append(account_email.strip().lower())
+        return addresses

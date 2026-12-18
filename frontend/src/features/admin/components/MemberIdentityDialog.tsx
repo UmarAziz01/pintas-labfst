@@ -92,7 +92,12 @@ export function MemberIdentityDialog({
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Alamat Email
               </p>
-              <MemberEmailManager member={member} userId={member.user_id} />
+              <MemberEmailManager
+                accountEmail={member.email}
+                emails={member.emails}
+                notifyAccountEmail={member.notify_account_email}
+                userId={member.user_id}
+              />
             </div>
           </>
         ) : null}

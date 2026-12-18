@@ -17,6 +17,7 @@ import {
   useWorkspaces,
 } from "@/features/auth/api/useAuthMutations"
 import { MemberIdentityDialog } from "@/features/admin/components/MemberIdentityDialog"
+import { MemberEmailList } from "@/features/members/components/MemberEmailList"
 import { AccessManagementDialog } from "@/features/admin/components/AccessManagementDialog"
 import {
   useCreateManagedUser,
@@ -152,6 +153,8 @@ export default function UsersAccountsPage() {
             notes: null,
             primary_phone: u.phone ?? null,
             primary_email: null,
+            notify_account_email: true,
+            notification_emails: u.email ? [u.email] : [],
             has_profile: false,
             identities: [],
             phones: [],
@@ -372,6 +375,28 @@ export default function UsersAccountsPage() {
             </span>
             <span className="font-mono text-[11px]">{identifier ?? "—"}</span>
           </div>
+        )
+      },
+    },
+    {
+      key: "member_emails",
+      label: "Email & Notifikasi",
+      getValue: (u: UserTableRow) => {
+        const profile = u.identity as MemberProfile | null
+        return [
+          profile?.email ?? u.email,
+          ...(profile?.emails ?? []).map((e) => e.email_address),
+        ].join(" ")
+      },
+      render: (u: UserTableRow) => {
+        const profile = u.identity as MemberProfile | null
+        return (
+          <MemberEmailList
+            accountEmail={profile?.email ?? u.email}
+            emails={profile?.emails ?? []}
+            notifyAccountEmail={profile?.notify_account_email ?? true}
+            compact
+          />
         )
       },
     },

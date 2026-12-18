@@ -32,6 +32,8 @@ class MemberEmailInput(BaseModel):
     email_address: EmailStr
     label: str = Field(default="utama")
     is_primary: bool = False
+    #: Alamat ini dipakai sebagai tujuan notifikasi.
+    use_for_notification: bool = False
 
 
 class MemberProfileUpsertRequest(BaseModel):
@@ -53,6 +55,8 @@ class MemberProfileUpsertRequest(BaseModel):
     #: ``None`` berarti daftar email tidak diubah; daftar (boleh kosong)
     #: berarti daftar email diganti dengan isi tersebut.
     emails: list[MemberEmailInput] | None = None
+    #: Apakah email akun ikut dipakai sebagai tujuan notifikasi.
+    notify_account_email: bool | None = None
 
 
 class MemberEmailCreateRequest(BaseModel):
@@ -61,6 +65,7 @@ class MemberEmailCreateRequest(BaseModel):
     email_address: EmailStr
     label: str = Field(default="utama")
     is_primary: bool = False
+    use_for_notification: bool = False
 
 
 class MemberEmailUpdateRequest(BaseModel):
@@ -69,6 +74,18 @@ class MemberEmailUpdateRequest(BaseModel):
     email_address: EmailStr | None = None
     label: str | None = None
     is_primary: bool | None = None
+    use_for_notification: bool | None = None
+
+
+class MemberNotificationRequest(BaseModel):
+    """Pilih alamat email yang dipakai sebagai tujuan notifikasi.
+
+    ``email_ids`` berisi daftar alamat email tambahan yang dicentang;
+    ``include_account`` menentukan apakah email akun ikut dipakai.
+    """
+
+    email_ids: list[str] = Field(default_factory=list)
+    include_account: bool = True
 
 
 class MemberIdentityOut(BaseModel):
@@ -90,6 +107,8 @@ class MemberEmailOut(BaseModel):
     email_address: str
     label: str
     is_primary: bool
+    #: Alamat ini dipakai sebagai tujuan notifikasi.
+    use_for_notification: bool
 
 
 class MemberProfileOut(BaseModel):
@@ -118,6 +137,10 @@ class MemberProfileOut(BaseModel):
     primary_phone: str | None
     #: Alamat email tambahan yang ditandai "utama" oleh anggota.
     primary_email: str | None
+    #: Apakah email akun ikut dipakai sebagai tujuan notifikasi.
+    notify_account_email: bool
+    #: Semua alamat email yang dipakai sebagai tujuan notifikasi.
+    notification_emails: list[str]
     has_profile: bool
 
 
@@ -166,6 +189,7 @@ __all__ = [
     "MemberEmailUpdateRequest",
     "MemberIdentityInput",
     "MemberIdentityOut",
+    "MemberNotificationRequest",
     "MemberPhoneInput",
     "MemberPhoneOut",
     "MemberProfileOut",

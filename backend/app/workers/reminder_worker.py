@@ -31,6 +31,7 @@ from app.modules.service_requests.models import (
     STATUS_REJECTED,
     ServiceRequest,
 )
+from app.modules.users.service import MemberService
 from app.workers.base import WorkerConfig, run_worker, tick_generator
 
 logger = logging.getLogger(__name__)
@@ -112,8 +113,16 @@ async def send_reminders(
     service = NotificationService(db)
     sent = 0
     for request in candidates:
-        recipient = (request.applicant_email or "").strip()
-        if not recipient:
+        # Pemohon yang login menerima pengingat di semua alamat yang dicentangnya.
+        recipients: list[str] = []
+        if request.requester_user_id:
+            recipients = await MemberService(db).notification_emails(
+                request.requester_user_id, request.tenant_id
+            )
+        if not recipients:
+            email = (request.applicant_email or "").strip()
+            recipients = [email] if email else []
+        if not recipients:
             continue
         try:
             tenant_base = await public_base_url(request.tenant_id)
@@ -134,21 +143,24 @@ async def send_reminders(
                 },
                 track_url=f"{tenant_base}/public/track?kode={request.ticket_code}",
             )
-            await service.enqueue(
-                tenant_id=request.tenant_id,
-                channel=CHANNEL_EMAIL,
-                recipient=recipient,
-                template="reminder_h3",
-                payload={
-                    "subject": subject,
-                    "html_body": html,
-                    "text_body": text,
-                    "ticket_code": request.ticket_code,
-                    "request_id": str(request.id),
-                },
-                idempotency_key=reminder_idempotency_key(request.id),
-            )
-            sent += 1
+            for recipient in recipients:
+                await service.enqueue(
+                    tenant_id=request.tenant_id,
+                    channel=CHANNEL_EMAIL,
+                    recipient=recipient,
+                    template="reminder_h3",
+                    payload={
+                        "subject": subject,
+                        "html_body": html,
+                        "text_body": text,
+                        "ticket_code": request.ticket_code,
+                        "request_id": str(request.id),
+                    },
+                    idempotency_key=(
+                        f"{reminder_idempotency_key(request.id)}:{recipient}"
+                    ),
+                )
+                sent += 1
             logger.info(
                 "Pengingat H-3 diantrekan untuk tiket %s", request.ticket_code
             )

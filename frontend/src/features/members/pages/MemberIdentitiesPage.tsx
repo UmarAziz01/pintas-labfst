@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/PageHeader"
 import { DataTable, type DataTableColumn } from "@/components/shared/DataTable"
 import { MemberIdentityDialog } from "@/features/admin/components/MemberIdentityDialog"
+import { MemberEmailList } from "@/features/members/components/MemberEmailList"
 import { hasPermission } from "@/core/auth/navigation"
 import { useEffectivePermissions } from "@/core/auth/useEffectivePermissions"
 import {
@@ -115,27 +116,12 @@ export default function MemberIdentitiesPage() {
       getValue: (r) =>
         [r.email, ...r.emails.map((e) => e.email_address)].join(" "),
       render: (r) => (
-        <div className="flex flex-col">
-          <span className="text-[11px]">
-            {r.email}
-            <span className="text-muted-foreground"> (akun)</span>
-          </span>
-          {r.emails.slice(0, 2).map((e) => (
-            <span key={e.id} className="text-[11px]">
-              {e.email_address}
-              <span className="text-muted-foreground">
-                {" "}
-                ({e.label})
-                {e.is_primary ? " • untuk email" : ""}
-              </span>
-            </span>
-          ))}
-          {r.emails.length > 2 ? (
-            <span className="text-[11px] text-muted-foreground">
-              +{r.emails.length - 2} lainnya
-            </span>
-          ) : null}
-        </div>
+        <MemberEmailList
+          accountEmail={r.email}
+          emails={r.emails}
+          notifyAccountEmail={r.notify_account_email}
+          compact
+        />
       ),
     },
     {

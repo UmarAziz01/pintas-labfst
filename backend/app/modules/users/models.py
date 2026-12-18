@@ -268,6 +268,10 @@ class MemberProfile(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixi
     province: Mapped[str | None] = mapped_column(String(100), nullable=True)
     postal_code: Mapped[str | None] = mapped_column(String(10), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Apakah email akun (login) ikut dipakai sebagai tujuan notifikasi.
+    notify_account_email: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
 
 
 class MemberIdentity(Base, UUIDMixin, TenantMixin):
@@ -303,6 +307,10 @@ class MemberEmail(Base, UUIDMixin, TenantMixin, TimestampMixin):
     Berbeda dengan ``users.email`` yang dipakai untuk login, tabel ini
     menyimpan alamat lain yang dipakai sebagai tujuan pengiriman email.
     Alamat akun tidak disalin ke sini supaya tidak ada duplikasi.
+
+    ``is_primary`` menandai satu alamat "utama" (dipakai pada form layanan),
+    sedangkan ``use_for_notification`` menandai alamat yang dipakai sebagai
+    tujuan notifikasi — boleh lebih dari satu.
     """
 
     __tablename__ = "member_emails"
@@ -339,6 +347,10 @@ class MemberEmail(Base, UUIDMixin, TenantMixin, TimestampMixin):
         server_default=text("'utama'"),
     )
     is_primary: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    #: Alamat ini dipakai sebagai tujuan notifikasi (boleh lebih dari satu).
+    use_for_notification: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
 

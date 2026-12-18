@@ -17,7 +17,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import TenantContext, get_db, resolve_public_tenant
+from app.api.deps import (
+    CurrentUser,
+    TenantContext,
+    get_db,
+    optional_current_user,
+    resolve_public_tenant,
+)
 from app.common.exceptions import NotFoundError, RateLimitExceeded, TenantNotFound
 from app.common.responses import success_response
 from app.core.redis import check_rate_limit
@@ -88,11 +94,17 @@ async def submit_public_service_request(
     request: Request,
     tenant: Annotated[TenantContext, Depends(resolve_public_tenant)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[
+        CurrentUser | None, Depends(optional_current_user)
+    ] = None,
 ) -> dict:
     """Kirim pengajuan layanan tanpa login.
 
     Field ``website`` adalah honeypot — permintaan yang mengisinya ditolak
     sebagai bot tanpa memberi pemohon pesan teknis.
+
+    Pemohon yang punya sesi login tetap bisa mengirim tanpa login; bila
+    ditemukan, notifikasi dikirim ke semua alamat email yang dicentangnya.
     """
     await _enforce_rate_limit(
         request, "submit", limit=SUBMIT_LIMIT, window_seconds=SUBMIT_WINDOW_SECONDS
@@ -105,6 +117,7 @@ async def submit_public_service_request(
         _tenant_id(tenant),
         payload.model_dump(exclude={"website"}),
         include_tracking_token=True,
+        current_user=current_user,
     )
     await db.commit()
     return success_response(
