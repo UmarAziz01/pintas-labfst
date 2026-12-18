@@ -32,7 +32,7 @@ export default function MemberIdentitiesPage() {
 
   const profilesQ = useMemberProfiles()
   const [groupFilter, setGroupFilter] = useState<string>("all")
-  const [target, setTarget] = useState<MemberProfile | null>(null)
+  const [targetId, setTargetId] = useState<string | null>(null)
 
   const rows = useMemo(() => {
     const all = profilesQ.data ?? []
@@ -48,6 +48,13 @@ export default function MemberIdentitiesPage() {
       empty: all.filter((m) => !m.has_profile).length,
     }
   }, [profilesQ.data])
+
+  // Diturunkan dari data terbaru agar perubahan di dalam dialog langsung
+  // terlihat tanpa harus menutup dan membuka ulang.
+  const target = useMemo(
+    () => (profilesQ.data ?? []).find((m) => m.user_id === targetId) ?? null,
+    [profilesQ.data, targetId],
+  )
 
   const columns: DataTableColumn<MemberRow>[] = [
     {
@@ -103,6 +110,35 @@ export default function MemberIdentitiesPage() {
         ),
     },
     {
+      key: "emails",
+      label: "Email",
+      getValue: (r) =>
+        [r.email, ...r.emails.map((e) => e.email_address)].join(" "),
+      render: (r) => (
+        <div className="flex flex-col">
+          <span className="text-[11px]">
+            {r.email}
+            <span className="text-muted-foreground"> (akun)</span>
+          </span>
+          {r.emails.slice(0, 2).map((e) => (
+            <span key={e.id} className="text-[11px]">
+              {e.email_address}
+              <span className="text-muted-foreground">
+                {" "}
+                ({e.label})
+                {e.is_primary ? " • untuk email" : ""}
+              </span>
+            </span>
+          ))}
+          {r.emails.length > 2 ? (
+            <span className="text-[11px] text-muted-foreground">
+              +{r.emails.length - 2} lainnya
+            </span>
+          ) : null}
+        </div>
+      ),
+    },
+    {
       key: "address",
       label: "Alamat",
       defaultVisible: false,
@@ -138,7 +174,7 @@ export default function MemberIdentitiesPage() {
     <div className="space-y-6">
       <PageHeader
         title="Data Pengenal Anggota"
-        subtitle="Kelola profil, nomor identitas (NIP/NIM/KTP), dan nomor telepon seluruh anggota tenant."
+        subtitle="Kelola profil, nomor identitas (NIP/NIM/KTP), nomor telepon, dan alamat email seluruh anggota tenant."
         icon={IdCard}
         actions={
           canManage ? (
@@ -171,7 +207,7 @@ export default function MemberIdentitiesPage() {
         data={rows as MemberRow[]}
         getRowId={(r) => r.user_id}
         isLoading={profilesQ.isLoading}
-        searchPlaceholder="Cari nama, NIP/NIM/KTP, atau nomor telepon..."
+        searchPlaceholder="Cari nama, NIP/NIM/KTP, nomor telepon, atau email..."
         emptyMessage="Belum ada anggota pada tenant ini."
         toolbarExtra={
           <select
@@ -194,7 +230,7 @@ export default function MemberIdentitiesPage() {
               size="sm"
               variant="outline"
               className="h-7 px-2 text-xs"
-              onClick={() => setTarget(row as MemberProfile)}
+              onClick={() => setTargetId(row.user_id)}
             >
               <Pencil className="h-3.5 w-3.5 mr-1" />
               Kelola
@@ -207,7 +243,7 @@ export default function MemberIdentitiesPage() {
         member={target}
         open={target !== null}
         onOpenChange={(open) => {
-          if (!open) setTarget(null)
+          if (!open) setTargetId(null)
         }}
         canDelete={canManage}
       />

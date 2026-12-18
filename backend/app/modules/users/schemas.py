@@ -1,8 +1,9 @@
-"""Schemas for member identity data (NIP/NIM/KTP, phones, address)."""
+"""Schemas for member identity data (NIP/NIM/KTP, phones, emails, address)."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 
 from app.modules.users.models import (
+    EMAIL_LABELS,
     IDENTITY_TYPES,
     MEMBER_GROUPS,
     PHONE_LABELS,
@@ -25,6 +26,14 @@ class MemberPhoneInput(BaseModel):
     is_primary: bool = False
 
 
+class MemberEmailInput(BaseModel):
+    """Satu alamat email milik anggota."""
+
+    email_address: EmailStr
+    label: str = Field(default="utama")
+    is_primary: bool = False
+
+
 class MemberProfileUpsertRequest(BaseModel):
     """Simpan data pengenal seorang anggota (buat baru atau perbarui)."""
 
@@ -41,6 +50,25 @@ class MemberProfileUpsertRequest(BaseModel):
     notes: str | None = None
     identities: list[MemberIdentityInput] = Field(default_factory=list)
     phones: list[MemberPhoneInput] = Field(default_factory=list)
+    #: ``None`` berarti daftar email tidak diubah; daftar (boleh kosong)
+    #: berarti daftar email diganti dengan isi tersebut.
+    emails: list[MemberEmailInput] | None = None
+
+
+class MemberEmailCreateRequest(BaseModel):
+    """Tambah satu alamat email milik anggota."""
+
+    email_address: EmailStr
+    label: str = Field(default="utama")
+    is_primary: bool = False
+
+
+class MemberEmailUpdateRequest(BaseModel):
+    """Ubah satu alamat email milik anggota."""
+
+    email_address: EmailStr | None = None
+    label: str | None = None
+    is_primary: bool | None = None
 
 
 class MemberIdentityOut(BaseModel):
@@ -53,6 +81,13 @@ class MemberIdentityOut(BaseModel):
 class MemberPhoneOut(BaseModel):
     id: str
     phone_number: str
+    label: str
+    is_primary: bool
+
+
+class MemberEmailOut(BaseModel):
+    id: str
+    email_address: str
     label: str
     is_primary: bool
 
@@ -73,13 +108,16 @@ class MemberProfileOut(BaseModel):
     city: str | None
     province: str | None
     postal_code: str | None
-    #: Email akun anggota — satu-satunya sumber email di database.
+    #: Email akun anggota — dipakai untuk login, bukan salah satu email tambahan.
     email: str
     notes: str | None
     identities: list[MemberIdentityOut]
     phones: list[MemberPhoneOut]
+    emails: list[MemberEmailOut]
     #: Nomor telepon yang ditandai "utama" oleh anggota.
     primary_phone: str | None
+    #: Alamat email tambahan yang ditandai "utama" oleh anggota.
+    primary_email: str | None
     has_profile: bool
 
 
@@ -106,13 +144,26 @@ PHONE_LABEL_TEXT: dict[str, str] = {
     "whatsapp": "WhatsApp",
 }
 
+EMAIL_LABEL_TEXT: dict[str, str] = {
+    "utama": "Utama",
+    "pribadi": "Pribadi",
+    "institusi": "Institusi",
+    "lainnya": "Lainnya",
+}
+
 __all__ = [
+    "EMAIL_LABELS",
+    "EMAIL_LABEL_TEXT",
     "IDENTITY_TYPES",
     "IDENTITY_TYPE_LABEL",
     "MEMBER_GROUPS",
     "MEMBER_GROUP_LABEL",
     "PHONE_LABELS",
     "PHONE_LABEL_TEXT",
+    "MemberEmailCreateRequest",
+    "MemberEmailInput",
+    "MemberEmailOut",
+    "MemberEmailUpdateRequest",
     "MemberIdentityInput",
     "MemberIdentityOut",
     "MemberPhoneInput",

@@ -25,8 +25,16 @@ export const PHONE_LABEL_LABEL: Record<string, string> = {
   whatsapp: "WhatsApp",
 }
 
+export const EMAIL_LABEL_LABEL: Record<string, string> = {
+  utama: "Utama",
+  pribadi: "Pribadi",
+  institusi: "Institusi",
+  lainnya: "Lainnya",
+}
+
 export const IDENTITY_TYPES = Object.keys(IDENTITY_TYPE_LABEL)
 export const PHONE_LABELS = Object.keys(PHONE_LABEL_LABEL)
+export const EMAIL_LABELS = Object.keys(EMAIL_LABEL_LABEL)
 
 export interface MemberIdentity {
   id: string
@@ -40,6 +48,23 @@ export interface MemberPhone {
   phone_number: string
   label: string
   is_primary: boolean
+}
+
+/** Alamat email tambahan anggota (selain email akun). */
+export interface MemberEmail {
+  id: string
+  email_address: string
+  label: string
+  is_primary: boolean
+}
+
+/** Alamat email yang bisa dipilih sebagai tujuan pengiriman email. */
+export interface MemberEmailOption {
+  email_address: string
+  label: string
+  is_primary: boolean
+  /** "account" = email akun, "member" = alamat email tambahan. */
+  source: "account" | "member"
 }
 
 export interface MemberProfile {
@@ -58,14 +83,17 @@ export interface MemberProfile {
   city: string | null
   province: string | null
   postal_code: string | null
-  /** Email akun anggota — sumber tunggal email (tidak disimpan di profil). */
+  /** Email akun anggota — dipakai untuk login dan tujuan notifikasi. */
   email: string
   notes: string | null
   /** Nomor telepon yang ditandai "utama" oleh anggota. */
   primary_phone: string | null
+  /** Alamat email tambahan yang ditandai "utama" oleh anggota. */
+  primary_email: string | null
   has_profile: boolean
   identities: MemberIdentity[]
   phones: MemberPhone[]
+  emails: MemberEmail[]
 }
 
 export interface MemberProfileInput {
@@ -87,6 +115,12 @@ export interface MemberProfileInput {
   }>
   phones: Array<{
     phone_number: string
+    label: string
+    is_primary: boolean
+  }>
+  /** Kosongkan agar daftar email tidak ikut diubah. */
+  emails?: Array<{
+    email_address: string
     label: string
     is_primary: boolean
   }>
@@ -170,5 +204,108 @@ export function useDeleteMemberProfile() {
       queryClient.invalidateQueries({ queryKey: ["members"] })
       queryClient.invalidateQueries({ queryKey: ["managed-users"] })
     },
+  })
+}
+
+// ------------------------------------------------------------------ email
+
+/**
+ * Basis URL daftar email tambahan. Tanpa `userId` yang dituju adalah user
+ * yang sedang login (halaman profil).
+ */
+function emailsPath(userId?: string) {
+  return userId ? `/members/${userId}/emails` : "/members/me/emails"
+}
+
+export interface MemberEmailInput {
+  email_address: string
+  label: string
+  is_primary: boolean
+}
+
+/** Tambah satu alamat email tambahan. */
+export function useAddMemberEmail() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      userId,
+      payload,
+    }: {
+      userId?: string
+      payload: MemberEmailInput
+    }) => {
+      const resp = await apiClient.post<{ data: MemberEmail }>(
+        emailsPath(userId),
+        payload,
+      )
+      return resp.data.data
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["members"] })
+      queryClient.invalidateQueries({ queryKey: ["member-email-options"] })
+    },
+  })
+}
+
+/** Ubah satu alamat email tambahan. */
+export function useUpdateMemberEmail() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      userId,
+      emailId,
+      payload,
+    }: {
+      userId?: string
+      emailId: string
+      payload: Partial<MemberEmailInput>
+    }) => {
+      const resp = await apiClient.patch<{ data: MemberEmail }>(
+        `${emailsPath(userId)}/${emailId}`,
+        payload,
+      )
+      return resp.data.data
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["members"] })
+      queryClient.invalidateQueries({ queryKey: ["member-email-options"] })
+    },
+  })
+}
+
+/** Hapus satu alamat email tambahan. */
+export function useDeleteMemberEmail() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      userId,
+      emailId,
+    }: {
+      userId?: string
+      emailId: string
+    }) => {
+      const resp = await apiClient.delete<{ data: { deleted: boolean } }>(
+        `${emailsPath(userId)}/${emailId}`,
+      )
+      return resp.data.data
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["members"] })
+      queryClient.invalidateQueries({ queryKey: ["member-email-options"] })
+    },
+  })
+}
+
+/** Alamat email yang bisa dipilih sebagai tujuan pengiriman email. */
+export function useMemberEmailOptions(userId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ["member-email-options", userId],
+    queryFn: async () => {
+      const resp = await apiClient.get<{ data: MemberEmailOption[] }>(
+        `/members/${userId}/email-options`,
+      )
+      return resp.data.data
+    },
+    enabled: enabled && Boolean(userId),
   })
 }

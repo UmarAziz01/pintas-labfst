@@ -7,6 +7,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import { MemberEmailManager } from "@/features/members/components/MemberEmailManager"
 import { MemberIdentityForm } from "@/features/members/components/MemberIdentityForm"
 import {
   useDeleteMemberProfile,
@@ -39,7 +40,7 @@ export function MemberIdentityDialog({
   const handleDelete = async () => {
     if (!member) return
     const confirmed = window.confirm(
-      `Hapus data pengenal ${member.full_name}? Nomor identitas dan nomor telepon ikut terhapus.`,
+      `Hapus data pengenal ${member.full_name}? Nomor identitas, nomor telepon, dan alamat email ikut terhapus.`,
     )
     if (!confirmed) return
     await remove.mutateAsync(member.user_id)
@@ -86,6 +87,13 @@ export function MemberIdentityDialog({
                 ) : null
               }
             />
+
+            <div className="space-y-2 border-t pt-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Alamat Email
+              </p>
+              <MemberEmailManager member={member} userId={member.user_id} />
+            </div>
           </>
         ) : null}
       </DialogContent>

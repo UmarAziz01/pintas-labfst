@@ -2,31 +2,39 @@
 
 Menyediakan operasi baca/tulis data pengenal anggota: golongan anggota
 (orang luar / dosen-kalab-staff / mahasiswa-asisten-lab), nomor identitas
-(NIP, NIM, KTP, dan dokumen lain), nomor telepon, alamat rumah, dan email.
+(NIP, NIM, KTP, dan dokumen lain), nomor telepon, alamat email tambahan,
+dan alamat rumah.
 """
 
 import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exceptions import BadRequestError, NotFoundError
 from app.modules.users.models import (
+    EMAIL_LABELS,
     IDENTITY_TYPES,
     MEMBER_GROUP_EXTERNAL,
     MEMBER_GROUP_INTERNAL_STAFF,
     MEMBER_GROUPS,
     PHONE_LABEL_PRIMARY,
     PHONE_LABELS,
+    MemberEmail,
     MemberIdentity,
     MemberPhone,
     MemberProfile,
     TenantMember,
     User,
 )
-from app.modules.users.schemas import MemberProfileUpsertRequest
+from app.modules.users.schemas import (
+    MemberEmailCreateRequest,
+    MemberEmailInput,
+    MemberEmailUpdateRequest,
+    MemberProfileUpsertRequest,
+)
 
 
 class MemberService:
@@ -58,6 +66,7 @@ class MemberService:
         profiles = await self._profiles_by_member(member_ids)
         identities = await self._identities_by_profile(profiles.keys())
         phones = await self._phones_by_profile(profiles.keys())
+        emails = await self._emails_by_profile(profiles.keys())
 
         result: list[dict[str, Any]] = []
         for member, user in rows:
@@ -71,6 +80,7 @@ class MemberService:
                     profile,
                     identities.get(profile.id, []) if profile else [],
                     phones.get(profile.id, []) if profile else [],
+                    emails.get(profile.id, []) if profile else [],
                 )
             )
         return result
@@ -98,12 +108,14 @@ class MemberService:
         profile = profiles.get(member.id)
         identities = await self._identities_by_profile([profile.id] if profile else [])
         phones = await self._phones_by_profile([profile.id] if profile else [])
+        emails = await self._emails_by_profile([profile.id] if profile else [])
         return self._serialize(
             member,
             user,
             profile,
             identities.get(profile.id, []) if profile else [],
             phones.get(profile.id, []) if profile else [],
+            emails.get(profile.id, []) if profile else [],
         )
 
     # -------------------------------------------------------------- write
@@ -147,6 +159,10 @@ class MemberService:
         for phone in payload.phones:
             if phone.label not in PHONE_LABELS:
                 raise BadRequestError(f"Label telepon tidak dikenal: {phone.label}.")
+        if payload.emails is not None:
+            for email in payload.emails:
+                if email.label not in EMAIL_LABELS:
+                    raise BadRequestError(f"Label email tidak dikenal: {email.label}.")
 
         # Satu profil per anggota — baris yang pernah di-soft-delete dihidupkan
         # kembali agar constraint unik (tenant_id, member_id) tetap berlaku.
@@ -216,6 +232,13 @@ class MemberService:
                 )
             )
 
+        # Daftar email hanya diganti bila pemanggil mengirimkannya.
+        if payload.emails is not None:
+            await self.db.execute(
+                delete(MemberEmail).where(MemberEmail.profile_id == profile.id)
+            )
+            await self._save_emails(tenant_id, user_id, profile.id, payload.emails)
+
         await self.db.commit()
         return await self.get_member(tenant_id, user_id)
 
@@ -251,6 +274,9 @@ class MemberService:
         )
         await self.db.execute(
             delete(MemberPhone).where(MemberPhone.profile_id == profile.id)
+        )
+        await self.db.execute(
+            delete(MemberEmail).where(MemberEmail.profile_id == profile.id)
         )
         profile.deleted_at = datetime.now(UTC)
         await self.db.commit()
@@ -397,6 +423,241 @@ class MemberService:
             result.setdefault(user_id, number)
         return result
 
+    # ------------------------------------------------------------ email
+
+    async def list_emails(
+        self, tenant_id: uuid.UUID, user_id: uuid.UUID
+    ) -> list[dict[str, Any]]:
+        """Daftar alamat email tambahan seorang anggota."""
+        profile = await self._profile_of(tenant_id, user_id)
+        if profile is None:
+            return []
+        rows = (await self._emails_by_profile([profile.id])).get(profile.id, [])
+        return [self._serialize_email(row) for row in rows]
+
+    async def create_email(
+        self,
+        tenant_id: uuid.UUID,
+        user_id: uuid.UUID,
+        payload: MemberEmailCreateRequest,
+    ) -> dict[str, Any]:
+        """Tambah satu alamat email tambahan seorang anggota."""
+        if payload.label not in EMAIL_LABELS:
+            raise BadRequestError(f"Label email tidak dikenal: {payload.label}.")
+
+        profile = await self.ensure_profile(tenant_id, user_id)
+        address = self._normalize_address(payload.email_address)
+        await self._assert_address_free(tenant_id, user_id, profile.id, address)
+
+        existing = (await self._emails_by_profile([profile.id])).get(profile.id, [])
+        is_primary = payload.is_primary
+        if is_primary:
+            for row in existing:
+                row.is_primary = False
+        elif not existing:
+            # Email pertama otomatis menjadi alamat utama.
+            is_primary = True
+
+        email = MemberEmail(
+            tenant_id=tenant_id,
+            profile_id=profile.id,
+            email_address=address,
+            label=payload.label,
+            is_primary=is_primary,
+        )
+        self.db.add(email)
+        await self.db.commit()
+        await self.db.refresh(email)
+        return self._serialize_email(email)
+
+    async def update_email(
+        self,
+        tenant_id: uuid.UUID,
+        user_id: uuid.UUID,
+        email_id: uuid.UUID,
+        payload: MemberEmailUpdateRequest,
+    ) -> dict[str, Any]:
+        """Ubah satu alamat email tambahan seorang anggota."""
+        profile = await self._profile_of(tenant_id, user_id)
+        if profile is None:
+            raise NotFoundError("Data pengenal anggota belum pernah dibuat.")
+
+        email = (
+            await self.db.execute(
+                select(MemberEmail).where(
+                    MemberEmail.id == email_id,
+                    MemberEmail.profile_id == profile.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if email is None:
+            raise NotFoundError("Alamat email tidak ditemukan.")
+
+        existing = (await self._emails_by_profile([profile.id])).get(profile.id, [])
+
+        if payload.label is not None:
+            if payload.label not in EMAIL_LABELS:
+                raise BadRequestError(f"Label email tidak dikenal: {payload.label}.")
+            email.label = payload.label
+
+        if payload.email_address is not None:
+            address = self._normalize_address(payload.email_address)
+            if address != email.email_address:
+                await self._assert_address_free(
+                    tenant_id, user_id, profile.id, address, exclude_id=email.id
+                )
+                email.email_address = address
+
+        if payload.is_primary is not None:
+            if payload.is_primary:
+                for row in existing:
+                    if row.id != email.id:
+                        row.is_primary = False
+                email.is_primary = True
+            elif email.is_primary:
+                # Alamat utama hanya bisa dilepas bila ada alamat lain.
+                others = [row for row in existing if row.id != email.id]
+                if others:
+                    email.is_primary = False
+                    others[0].is_primary = True
+
+        await self.db.commit()
+        await self.db.refresh(email)
+        return self._serialize_email(email)
+
+    async def delete_email(
+        self,
+        tenant_id: uuid.UUID,
+        user_id: uuid.UUID,
+        email_id: uuid.UUID,
+    ) -> dict[str, Any]:
+        """Hapus satu alamat email tambahan seorang anggota."""
+        profile = await self._profile_of(tenant_id, user_id)
+        if profile is None:
+            raise NotFoundError("Data pengenal anggota belum pernah dibuat.")
+
+        email = (
+            await self.db.execute(
+                select(MemberEmail).where(
+                    MemberEmail.id == email_id,
+                    MemberEmail.profile_id == profile.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if email is None:
+            raise NotFoundError("Alamat email tidak ditemukan.")
+
+        existing = (await self._emails_by_profile([profile.id])).get(profile.id, [])
+        was_primary = email.is_primary
+        await self.db.delete(email)
+        await self.db.flush()
+
+        if was_primary:
+            # Alamat utama yang dihapus digantikan oleh alamat yang tersisa.
+            others = [row for row in existing if row.id != email.id]
+            if others:
+                others[0].is_primary = True
+
+        await self.db.commit()
+        return {"id": str(email_id), "deleted": True}
+
+    async def primary_email(
+        self,
+        user_id: uuid.UUID,
+        tenant_id: uuid.UUID | None = None,
+    ) -> str | None:
+        """Alamat email tambahan yang ditandai "utama" seorang anggota."""
+        stmt = (
+            select(MemberEmail.email_address)
+            .join(MemberProfile, MemberProfile.id == MemberEmail.profile_id)
+            .join(TenantMember, TenantMember.id == MemberProfile.member_id)
+            .where(
+                TenantMember.user_id == user_id,
+                TenantMember.deleted_at.is_(None),
+                MemberProfile.deleted_at.is_(None),
+                MemberEmail.is_primary.is_(True),
+            )
+        )
+        if tenant_id is not None:
+            stmt = stmt.where(TenantMember.tenant_id == tenant_id)
+        return (await self.db.execute(stmt.limit(1))).scalar_one_or_none()
+
+    async def email_addresses(
+        self,
+        user_id: uuid.UUID,
+        tenant_id: uuid.UUID | None = None,
+    ) -> list[str]:
+        """Semua alamat email tambahan seorang anggota (utama didahulukan)."""
+        stmt = (
+            select(MemberEmail.email_address)
+            .join(MemberProfile, MemberProfile.id == MemberEmail.profile_id)
+            .join(TenantMember, TenantMember.id == MemberProfile.member_id)
+            .where(
+                TenantMember.user_id == user_id,
+                TenantMember.deleted_at.is_(None),
+                MemberProfile.deleted_at.is_(None),
+            )
+            .order_by(MemberEmail.is_primary.desc(), MemberEmail.created_at)
+        )
+        if tenant_id is not None:
+            stmt = stmt.where(TenantMember.tenant_id == tenant_id)
+        return [row for row in (await self.db.execute(stmt)).scalars().all()]
+
+    async def notification_email(
+        self,
+        user_id: uuid.UUID,
+        tenant_id: uuid.UUID | None = None,
+    ) -> str | None:
+        """Alamat email tujuan pengiriman untuk seorang anggota.
+
+        Alamat yang dipilih anggota (ditandai "utama") dipakai lebih dulu;
+        bila belum ada, alamat email akun yang dipakai.
+        """
+        primary = await self.primary_email(user_id, tenant_id)
+        if primary:
+            return primary
+        return (
+            await self.db.execute(select(User.email).where(User.id == user_id))
+        ).scalar_one_or_none()
+
+    async def email_options(
+        self, tenant_id: uuid.UUID, user_id: uuid.UUID
+    ) -> list[dict[str, Any]]:
+        """Daftar alamat email yang bisa dipilih sebagai tujuan pengiriman.
+
+        Memuat alamat email akun dan seluruh alamat email tambahan anggota,
+        sehingga pengirim bisa memilih salah satu sesuai kebutuhan.
+        """
+        await self._member_row(tenant_id, user_id)
+        account_email = (
+            await self.db.execute(select(User.email).where(User.id == user_id))
+        ).scalar_one_or_none()
+
+        options: list[dict[str, Any]] = []
+        if account_email:
+            options.append(
+                {
+                    "email_address": account_email,
+                    "label": "akun",
+                    "is_primary": False,
+                    "source": "account",
+                }
+            )
+
+        profile = await self._profile_of(tenant_id, user_id)
+        if profile is not None:
+            rows = (await self._emails_by_profile([profile.id])).get(profile.id, [])
+            options.extend(
+                {
+                    "email_address": row.email_address,
+                    "label": row.label,
+                    "is_primary": row.is_primary,
+                    "source": "member",
+                }
+                for row in rows
+            )
+        return options
+
     async def notification_target(
         self,
         user_id: uuid.UUID,
@@ -404,18 +665,117 @@ class MemberService:
     ) -> dict[str, str | None]:
         """Tujuan pengiriman informasi & notifikasi seorang anggota.
 
-        Email memakai email akun — satu-satunya sumber email di database.
-        Nomor telepon memakai nomor "utama" yang dipilih anggota.
+        Email memakai alamat yang dipilih anggota (ditandai "utama"); bila
+        belum ada, email akun yang dipakai. Nomor telepon memakai nomor
+        "utama" yang dipilih anggota.
         """
-        email = (
-            await self.db.execute(select(User.email).where(User.id == user_id))
-        ).scalar_one_or_none()
         return {
-            "email": email,
+            "email": await self.notification_email(user_id, tenant_id),
             "phone": await self.primary_phone(user_id, tenant_id),
         }
 
     # ------------------------------------------------------------ helpers
+
+    async def _member_row(
+        self, tenant_id: uuid.UUID, user_id: uuid.UUID
+    ) -> TenantMember:
+        """Keanggotaan tenant seorang anggota."""
+        member = (
+            await self.db.execute(
+                select(TenantMember).where(
+                    TenantMember.tenant_id == tenant_id,
+                    TenantMember.user_id == user_id,
+                    TenantMember.deleted_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if member is None:
+            raise NotFoundError("Anggota tidak ditemukan pada tenant ini.")
+        return member
+
+    async def _profile_of(
+        self, tenant_id: uuid.UUID, user_id: uuid.UUID
+    ) -> MemberProfile | None:
+        """Profil pengenal seorang anggota — ``None`` bila belum pernah dibuat."""
+        member = await self._member_row(tenant_id, user_id)
+        return (
+            await self.db.execute(
+                select(MemberProfile).where(
+                    MemberProfile.tenant_id == tenant_id,
+                    MemberProfile.member_id == member.id,
+                    MemberProfile.deleted_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+
+    async def _save_emails(
+        self,
+        tenant_id: uuid.UUID,
+        user_id: uuid.UUID,
+        profile_id: uuid.UUID,
+        emails: list[MemberEmailInput],
+    ) -> None:
+        """Simpan daftar alamat email seorang anggota (dipakai simpan profil)."""
+        seen: set[str] = set()
+        primary_taken = False
+        for email in emails:
+            address = self._normalize_address(email.email_address)
+            if address in seen:
+                raise BadRequestError(f"Alamat email {address} dobel dalam daftar.")
+            seen.add(address)
+            await self._assert_address_free(tenant_id, user_id, profile_id, address)
+            is_primary = email.is_primary and not primary_taken
+            primary_taken = primary_taken or is_primary
+            self.db.add(
+                MemberEmail(
+                    tenant_id=tenant_id,
+                    profile_id=profile_id,
+                    email_address=address,
+                    label=email.label,
+                    is_primary=is_primary,
+                )
+            )
+
+    @staticmethod
+    def _normalize_address(value: str) -> str:
+        return (value or "").strip().lower()
+
+    async def _assert_address_free(
+        self,
+        tenant_id: uuid.UUID,
+        user_id: uuid.UUID,
+        profile_id: uuid.UUID,
+        address: str,
+        *,
+        exclude_id: uuid.UUID | None = None,
+    ) -> None:
+        """Pastikan alamat email belum dipakai dan bukan email akun anggota."""
+        account_email = (
+            await self.db.execute(select(User.email).where(User.id == user_id))
+        ).scalar_one_or_none()
+        if account_email and address == account_email.strip().lower():
+            raise BadRequestError(
+                "Alamat ini sama dengan email akun. Email akun sudah dipakai untuk "
+                "login dan sebagai tujuan notifikasi, jadi tidak perlu didaftarkan lagi."
+            )
+
+        stmt = select(MemberEmail).where(
+            MemberEmail.profile_id == profile_id,
+            func.lower(MemberEmail.email_address) == address,
+        )
+        if exclude_id is not None:
+            stmt = stmt.where(MemberEmail.id != exclude_id)
+        if (await self.db.execute(stmt)).scalar_one_or_none() is not None:
+            raise BadRequestError(f"Alamat email {address} sudah dipakai anggota ini.")
+
+    @staticmethod
+    def _serialize_email(email: MemberEmail) -> dict[str, Any]:
+        return {
+            "id": str(email.id),
+            "email_address": email.email_address,
+            "label": email.label,
+            "is_primary": email.is_primary,
+        }
 
     async def _profiles_by_member(
         self, member_ids: list[uuid.UUID]
@@ -466,6 +826,23 @@ class MemberService:
             grouped.setdefault(row.profile_id, []).append(row)
         return grouped
 
+    async def _emails_by_profile(
+        self, profile_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, list[MemberEmail]]:
+        if not profile_ids:
+            return {}
+        rows = (
+            await self.db.execute(
+                select(MemberEmail)
+                .where(MemberEmail.profile_id.in_(profile_ids))
+                .order_by(MemberEmail.is_primary.desc(), MemberEmail.created_at)
+            )
+        ).scalars().all()
+        grouped: dict[uuid.UUID, list[MemberEmail]] = {}
+        for row in rows:
+            grouped.setdefault(row.profile_id, []).append(row)
+        return grouped
+
     @staticmethod
     def _serialize(
         member: TenantMember,
@@ -473,6 +850,7 @@ class MemberService:
         profile: MemberProfile | None,
         identities: list[MemberIdentity],
         phones: list[MemberPhone],
+        emails: list[MemberEmail],
     ) -> dict[str, Any]:
         return {
             "member_id": str(member.id),
@@ -490,7 +868,8 @@ class MemberService:
             "city": profile.city if profile else None,
             "province": profile.province if profile else None,
             "postal_code": profile.postal_code if profile else None,
-            # Email anggota diambil dari akun user — satu-satunya sumber email.
+            # Email akun anggota — dipakai untuk login dan tujuan notifikasi.
+            # Alamat email tambahan ada di member_emails.
             "email": user.email,
             "notes": profile.notes if profile else None,
             "has_profile": profile is not None,
@@ -516,4 +895,16 @@ class MemberService:
                 }
                 for p in phones
             ],
+            "emails": [
+                {
+                    "id": str(e.id),
+                    "email_address": e.email_address,
+                    "label": e.label,
+                    "is_primary": e.is_primary,
+                }
+                for e in emails
+            ],
+            "primary_email": next(
+                (e.email_address for e in emails if e.is_primary), None
+            ),
         }

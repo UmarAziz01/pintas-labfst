@@ -69,6 +69,7 @@ from app.modules.approvals.models import (
     serialize_timeline,
 )
 from app.modules.approvals.repository import ApprovalRepository
+from app.modules.users.service import MemberService
 
 logger = logging.getLogger(__name__)
 
@@ -939,6 +940,7 @@ class ApprovalService:
             if item["assignee_user_id"]
         ]
         contacts = await self.repo.user_contacts(tenant_id, list(set(user_ids)))
+        members = MemberService(self.db)
 
         notifier = NotificationService(self.db)
         results: list[dict[str, Any]] = []
@@ -956,11 +958,16 @@ class ApprovalService:
             contact = contacts.get(uuid.UUID(assignee))
             if not contact:
                 continue
+            # Alamat yang dipilih approver (ditandai "utama") dipakai kalau ada;
+            # selain itu memakai alamat email akunnya.
+            recipient = (
+                await members.notification_email(uuid.UUID(assignee), tenant_id)
+            ) or contact[0]
             approve_url = actions.get(ACTION_APPROVE, {}).get("action_url", "")
             reject_url = actions.get(ACTION_REJECT, {}).get("action_url", "")
             sent = await notifier.send_approval_request(
                 tenant_id,
-                recipient=contact[0],
+                recipient=recipient,
                 request_data={
                     "ticket_code": request.entity_id,
                     "title": f"Persetujuan {request.entity_type} {request.entity_id}",
@@ -971,7 +978,7 @@ class ApprovalService:
                 approve_url=approve_url,
                 reject_url=reject_url,
             )
-            results.append({"task_id": task_id, "recipient": contact[0], "sent": sent})
+            results.append({"task_id": task_id, "recipient": recipient, "sent": sent})
         await self.db.flush()
         return results
 

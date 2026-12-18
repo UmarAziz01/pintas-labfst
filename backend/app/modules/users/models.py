@@ -212,13 +212,25 @@ PHONE_LABELS = (
     PHONE_LABEL_WHATSAPP,
 )
 
+#: Label alamat email.
+EMAIL_LABEL_PRIMARY = "utama"
+EMAIL_LABEL_PERSONAL = "pribadi"
+EMAIL_LABEL_INSTITUTION = "institusi"
+EMAIL_LABEL_OTHER = "lainnya"
+EMAIL_LABELS = (
+    EMAIL_LABEL_PRIMARY,
+    EMAIL_LABEL_PERSONAL,
+    EMAIL_LABEL_INSTITUTION,
+    EMAIL_LABEL_OTHER,
+)
+
 
 class MemberProfile(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixin):
     """Data pengenal anggota: golongan, NIP/NIM/KTP, dan alamat.
 
-    Satu baris per anggota (``tenant_members``). Nomor identitas dan nomor
-    telepon yang bisa lebih dari satu disimpan di tabel anak
-    (``member_identities`` dan ``member_phones``).
+    Satu baris per anggota (``tenant_members``). Nomor identitas, nomor
+    telepon, dan alamat email yang bisa lebih dari satu disimpan di tabel anak
+    (``member_identities``, ``member_phones``, dan ``member_emails``).
     """
 
     __tablename__ = "member_profiles"
@@ -280,6 +292,52 @@ class MemberIdentity(Base, UUIDMixin, TenantMixin):
         server_default=text("'ktp'"),
     )
     identity_number: Mapped[str] = mapped_column(String(60), nullable=False)
+    is_primary: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+
+
+class MemberEmail(Base, UUIDMixin, TenantMixin, TimestampMixin):
+    """Alamat email tambahan seorang anggota — boleh lebih dari satu.
+
+    Berbeda dengan ``users.email`` yang dipakai untuk login, tabel ini
+    menyimpan alamat lain yang dipakai sebagai tujuan pengiriman email.
+    Alamat akun tidak disalin ke sini supaya tidak ada duplikasi.
+    """
+
+    __tablename__ = "member_emails"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_member_emails_tenant_id"),
+        Index("ix_member_emails_tenant_profile", "tenant_id", "profile_id"),
+        Index("ix_member_emails_tenant_address", "tenant_id", "email_address"),
+        # Satu profil tidak boleh punya alamat yang sama dua kali (case-insensitive).
+        Index(
+            "uq_member_emails_profile_address",
+            "profile_id",
+            text("lower(email_address)"),
+            unique=True,
+        ),
+        # Hanya satu alamat yang boleh ditandai "utama" per profil.
+        Index(
+            "uq_member_emails_one_primary",
+            "profile_id",
+            unique=True,
+            postgresql_where=text("is_primary"),
+        ),
+    )
+
+    profile_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("member_profiles.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    email_address: Mapped[str] = mapped_column(String(150), nullable=False)
+    label: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=EMAIL_LABEL_PRIMARY,
+        server_default=text("'utama'"),
+    )
     is_primary: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
