@@ -9,6 +9,7 @@
 import { useMemo, useState, type ReactNode } from "react"
 import { IdCard, Pencil } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { OptionSelect } from "@/components/ui/option-select"
 import { PageHeader } from "@/components/PageHeader"
 import { DataTable, type DataTableColumn } from "@/components/shared/DataTable"
 import { MemberIdentityDialog } from "@/features/admin/components/MemberIdentityDialog"
@@ -198,19 +199,19 @@ export default function MemberIdentitiesPage() {
         searchPlaceholder="Cari nama, NIP/NIM/KTP, nomor telepon, atau email..."
         emptyMessage="Belum ada anggota pada tenant ini."
         toolbarExtra={
-          <select
+          <OptionSelect
             aria-label="Filter golongan"
             value={groupFilter}
-            onChange={(e) => setGroupFilter(e.target.value)}
-            className="h-8 rounded-md border bg-background px-2 text-xs"
-          >
-            <option value="all">Semua Golongan</option>
-            {GROUP_ORDER.map((group) => (
-              <option key={group} value={group}>
-                {MEMBER_GROUP_LABEL[group]}
-              </option>
-            ))}
-          </select>
+            onChange={setGroupFilter}
+            options={[
+              { value: "all", label: "Semua Golongan" },
+              ...GROUP_ORDER.map((group) => ({
+                value: group,
+                label: MEMBER_GROUP_LABEL[group],
+              })),
+            ]}
+            className="h-8 w-auto min-w-[150px]"
+          />
         }
         rowActions={(row) =>
           canManage ? (

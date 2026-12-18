@@ -53,7 +53,7 @@ export function MemberIdentityDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
+      <DialogContent className="sm:max-w-6xl max-h-[92vh] flex flex-col overflow-hidden">
         {member && (
           <>
             <DialogHeader>

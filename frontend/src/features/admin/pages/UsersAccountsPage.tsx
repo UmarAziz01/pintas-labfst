@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react"
 import { Link } from "react-router-dom"
-import { Building2, FlaskConical, IdCard, KeyRound, Search, Shield, Trash2, Users, X } from "lucide-react"
+import { Building2, FileDown, IdCard, KeyRound, Search, Trash2, Users, X } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { OptionSelect } from "@/components/ui/option-select"
 import { PageHeader } from "@/components/PageHeader"
 import { Spinner } from "@/components/Spinner"
 import { StatusBadge } from "@/components/shared/StatusBadge"
@@ -16,6 +17,7 @@ import {
   useWorkspaces,
 } from "@/features/auth/api/useAuthMutations"
 import { MemberIdentityDialog } from "@/features/admin/components/MemberIdentityDialog"
+import { AccountImportExportDialog } from "@/features/admin/components/AccountImportExportDialog"
 import { MemberEmailList } from "@/features/members/components/MemberEmailList"
 import { AccessManagementDialog } from "@/features/admin/components/AccessManagementDialog"
 import {
@@ -52,7 +54,7 @@ type FormState = {
 
 type PanelState = { mode: "create" } | { mode: "edit"; id: string } | null
 
-const selectCls = "h-9 w-full rounded-md border bg-background px-2 text-sm"
+const selectCls = "h-9 text-sm"
 
 /**
  * Urutan wewenang role untuk penugasan member. Level makin kecil berarti
@@ -202,6 +204,7 @@ export default function UsersAccountsPage() {
   const [newPassword, setNewPassword] = useState("")
   const [identityOpen, setIdentityOpen] = useState(false)
   const [accessOpen, setAccessOpen] = useState(false)
+  const [importExportOpen, setImportExportOpen] = useState(false)
   const [accessUserIds, setAccessUserIds] = useState<string[]>([])
   const [bulkBusy, setBulkBusy] = useState(false)
 
@@ -306,31 +309,26 @@ export default function UsersAccountsPage() {
     setForm({ ...form, role_code: code, org_unit_id: stillAllowed ? form.org_unit_id : "" })
   }
 
-  const headerMeta: Record<HierarchyTier, { title: string; subtitle: string; icon: typeof Users }> = {
+  const headerMeta: Record<HierarchyTier, { title: string; subtitle: string }> = {
     platform: {
       title: "Akun & Pengguna Global",
       subtitle: "Kelola seluruh akun lintas tenant.",
-      icon: Shield,
     },
     tenant: {
       title: `Akun & Member Tenant (${tenant?.name ?? "Tenant"})`,
       subtitle: "Kelola seluruh akun organisasi, departemen, dan member.",
-      icon: Building2,
     },
     org: {
       title: `Akun Organisasi (${activeDepartment?.name ?? tenant?.name ?? "Organisasi"})`,
       subtitle: "Kelola akun departemen/lab dan member di bawah organisasi ini.",
-      icon: Users,
     },
     department: {
       title: `Akun Departemen / Lab (${activeDepartment?.name ?? "Unit Lab"})`,
       subtitle: "Kelola asisten lab, dosen, mahasiswa, dan peserta eksternal unit ini.",
-      icon: FlaskConical,
     },
     member: {
       title: `Akun & Member (${tenant?.name ?? "Tenant"})`,
       subtitle: "Direktori akun anggota tenant ini.",
-      icon: Users,
     },
   }
 
@@ -493,7 +491,7 @@ export default function UsersAccountsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title={activeHeader.title} subtitle={activeHeader.subtitle} icon={activeHeader.icon} />
+      <PageHeader title={activeHeader.title} subtitle={activeHeader.subtitle} />
 
       {tier !== "platform" && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -532,9 +530,14 @@ export default function UsersAccountsPage() {
               <CardDescription>Klik baris untuk melihat detail.</CardDescription>
             </div>
             {canManageMembers && (
-              <Button size="sm" onClick={openCreate}>
-                + Buat Akun Baru
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="outline" onClick={() => setImportExportOpen(true)}>
+                  <FileDown className="mr-1 h-3.5 w-3.5" /> Impor / Ekspor
+                </Button>
+                <Button size="sm" onClick={openCreate}>
+                  + Buat Akun Baru
+                </Button>
+              </div>
             )}
           </div>
 
@@ -550,30 +553,31 @@ export default function UsersAccountsPage() {
             </div>
             {tier !== "platform" && (
               <>
-                <select
+                <OptionSelect
                   aria-label="Filter tipe member"
                   value={memberTypeFilter}
-                  onChange={(e) => setMemberTypeFilter(e.target.value as "all" | MemberType)}
-                  className="h-9 rounded-md border bg-background px-2 text-xs"
-                >
-                  <option value="all">Semua Member</option>
-                  <option value="internal">Internal</option>
-                  <option value="external">Eksternal</option>
-                </select>
+                  onChange={(next) => setMemberTypeFilter(next as "all" | MemberType)}
+                  options={[
+                    { value: "all", label: "Semua Member" },
+                    { value: "internal", label: "Internal" },
+                    { value: "external", label: "Eksternal" },
+                  ]}
+                  className="h-9 w-auto min-w-[150px]"
+                />
                 {tier === "tenant" && orgUnits.length > 0 && (
-                  <select
+                  <OptionSelect
                     aria-label="Filter org/dept"
                     value={unitFilter}
-                    onChange={(e) => setUnitFilter(e.target.value)}
-                    className="h-9 rounded-md border bg-background px-2 text-xs"
-                  >
-                    <option value="all">Semua Org/Dept</option>
-                    {orgUnits.map((ou) => (
-                      <option key={ou.id} value={ou.id}>
-                        {ou.code} — {ou.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setUnitFilter}
+                    options={[
+                      { value: "all", label: "Semua Org/Dept" },
+                      ...orgUnits.map((ou) => ({
+                        value: ou.id,
+                        label: `${ou.code} — ${ou.name}`,
+                      })),
+                    ]}
+                    className="h-9 w-auto min-w-[200px]"
+                  />
                 )}
               </>
             )}
@@ -806,53 +810,70 @@ export default function UsersAccountsPage() {
                 <Input value={form.phone} placeholder="0812..." onChange={(e) => setForm({ ...form, phone: e.target.value })} />
               </Field>
               <Field label="Tipe Member">
-                <select className={selectCls} value={form.member_type} onChange={(e) => setForm({ ...form, member_type: e.target.value as MemberType })}>
-                  <option value="internal">Internal</option>
-                  <option value="external">Eksternal</option>
-                </select>
+                <OptionSelect
+                  value={form.member_type}
+                  onChange={(next) => setForm({ ...form, member_type: next as MemberType })}
+                  options={[
+                    { value: "internal", label: "Internal" },
+                    { value: "external", label: "Eksternal" },
+                  ]}
+                  className={selectCls}
+                />
               </Field>
               {!isCreate && (
                 <Field label="Status">
-                  <select className={selectCls} value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as UserStatus })}>
-                    <option value="active">Active</option>
-                    <option value="suspended">Suspended</option>
-                    <option value="inactive">Inactive</option>
-                  </select>
+                  <OptionSelect
+                    value={form.status}
+                    onChange={(next) => setForm({ ...form, status: next as UserStatus })}
+                    options={[
+                      { value: "active", label: "Active" },
+                      { value: "suspended", label: "Suspended" },
+                      { value: "inactive", label: "Inactive" },
+                    ]}
+                    className={selectCls}
+                  />
                 </Field>
               )}
               {tier !== "platform" && (
                 <>
                   <Field label="Role">
-                    <select className={selectCls} value={form.role_code} onChange={(e) => handleRoleChange(e.target.value)}>
-                      {roleSelectOptions.map((r) => (
-                        <option key={r.value} value={r.value}>
-                          {r.label}
-                        </option>
-                      ))}
-                    </select>
+                    <OptionSelect
+                      value={form.role_code}
+                      onChange={handleRoleChange}
+                      options={roleSelectOptions}
+                      className={selectCls}
+                    />
                   </Field>
                   <Field label="Org / Dept">
-                    <select className={selectCls} value={form.org_unit_id} onChange={(e) => setForm({ ...form, org_unit_id: e.target.value })}>
-                      <option value="">Seluruh Tenant (Root)</option>
-                      {orgUnitSelectOptions.map((ou) => (
-                        <option key={ou.id} value={ou.id}>
-                          {ou.code} — {ou.name}
-                        </option>
-                      ))}
-                    </select>
+                    <OptionSelect
+                      value={form.org_unit_id}
+                      onChange={(next) => setForm({ ...form, org_unit_id: next })}
+                      options={[
+                        { value: "", label: "Seluruh Tenant (Root)" },
+                        ...orgUnitSelectOptions.map((ou) => ({
+                          value: ou.id,
+                          label: `${ou.code} — ${ou.name}`,
+                        })),
+                      ]}
+                      className={selectCls}
+                    />
                   </Field>
                 </>
               )}
               {isCreate && tier === "platform" && (
                 <Field label="Tenant">
-                  <select className={selectCls} value={form.tenant_id} onChange={(e) => setForm({ ...form, tenant_id: e.target.value })}>
-                    <option value="">— Tanpa Tenant (Global) —</option>
-                    {platformTenants.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} ({t.code})
-                      </option>
-                    ))}
-                  </select>
+                  <OptionSelect
+                    value={form.tenant_id}
+                    onChange={(next) => setForm({ ...form, tenant_id: next })}
+                    options={[
+                      { value: "", label: "— Tanpa Tenant (Global) —" },
+                      ...platformTenants.map((t) => ({
+                        value: t.id,
+                        label: `${t.name} (${t.code})`,
+                      })),
+                    ]}
+                    className={selectCls}
+                  />
                 </Field>
               )}
               {isCreate && (
@@ -908,6 +929,18 @@ export default function UsersAccountsPage() {
           onCompleted={() => {
             if (accessUserIds.length > 1) setSelectedIds([])
           }}
+        />
+      )}
+
+      {canManageMembers && (
+        <AccountImportExportDialog
+          open={importExportOpen}
+          onOpenChange={setImportExportOpen}
+          users={allUsers}
+          roles={apiRoles}
+          orgUnits={tier === "platform" ? platformDepts : orgUnits}
+          tenants={platformTenants}
+          canManageDepartments={tier === "platform"}
         />
       )}
     </div>

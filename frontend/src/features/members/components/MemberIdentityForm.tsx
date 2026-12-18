@@ -15,6 +15,7 @@ import { IdCard, Phone, Plus, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { OptionSelect } from "@/components/ui/option-select"
 import { Switch } from "@/components/ui/switch"
 import {
   IDENTITY_TYPES,
@@ -121,16 +122,29 @@ const ADDRESS_FIELDS: {
   { key: "postalCode", id: "member-postal", label: "Kode Pos", maxLength: 10 },
 ]
 
-const selectClass =
-  "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm disabled:opacity-60"
+const selectClass = "text-sm"
+
+const MEMBER_GROUP_OPTIONS = MEMBER_GROUPS.map((group) => ({
+  value: group,
+  label: MEMBER_GROUP_LABEL[group],
+}))
+
+const IDENTITY_TYPE_OPTIONS = IDENTITY_TYPES.map((type) => ({
+  value: type,
+  label: IDENTITY_TYPE_LABEL[type],
+}))
+
+const PHONE_LABEL_OPTIONS = PHONE_LABELS.map((label) => ({
+  value: label,
+  label: PHONE_LABEL_LABEL[label],
+}))
 
 /**
  * Select di dalam baris (jenis identitas / label telepon). Tidak boleh memakai
  * `w-full`: bersama `shrink-0` select akan memakan seluruh lebar baris dan
  * input di sebelahnya tersqueeze ke lebar 0.
  */
-const rowSelectClass =
-  "h-8 w-32 shrink-0 rounded-lg border border-input bg-transparent px-2.5 text-sm"
+const rowSelectClass = "w-32 shrink-0 text-sm"
 
 const textareaClass =
   "w-full rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -304,19 +318,14 @@ export function MemberIdentityForm({
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1.5">
             <Label htmlFor="member-group">Golongan Anggota</Label>
-            <select
+            <OptionSelect
               id="member-group"
               value={values.memberGroup}
+              onChange={(next) => set("memberGroup", next as MemberGroup)}
+              options={MEMBER_GROUP_OPTIONS}
               disabled={selfManaged}
-              onChange={(e) => set("memberGroup", e.target.value as MemberGroup)}
               className={selectClass}
-            >
-              {MEMBER_GROUPS.map((group) => (
-                <option key={group} value={group}>
-                  {MEMBER_GROUP_LABEL[group]}
-                </option>
-              ))}
-            </select>
+            />
             {selfManaged && (
               <p className="text-[11px] text-muted-foreground">
                 Golongan anggota ditetapkan oleh admin tenant.
@@ -353,18 +362,13 @@ export function MemberIdentityForm({
           </div>
           {values.identities.map((row, index) => (
             <div key={index} className="flex items-center gap-2">
-              <select
+              <OptionSelect
                 aria-label="Jenis identitas"
                 value={row.identity_type}
-                onChange={(e) => updateIdentity(index, { identity_type: e.target.value })}
+                onChange={(next) => updateIdentity(index, { identity_type: next })}
+                options={IDENTITY_TYPE_OPTIONS}
                 className={rowSelectClass}
-              >
-                {IDENTITY_TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {IDENTITY_TYPE_LABEL[type]}
-                  </option>
-                ))}
-              </select>
+              />
               <Input
                 aria-label="Nomor identitas"
                 value={row.identity_number}
@@ -409,18 +413,13 @@ export function MemberIdentityForm({
                 maxLength={30}
                 className="h-8 flex-1"
               />
-              <select
+              <OptionSelect
                 aria-label="Label telepon"
                 value={row.label}
-                onChange={(e) => updatePhone(index, { label: e.target.value })}
+                onChange={(next) => updatePhone(index, { label: next })}
+                options={PHONE_LABEL_OPTIONS}
                 className={rowSelectClass}
-              >
-                {PHONE_LABELS.map((label) => (
-                  <option key={label} value={label}>
-                    {PHONE_LABEL_LABEL[label]}
-                  </option>
-                ))}
-              </select>
+              />
               <PrimaryToggle
                 checked={row.is_primary}
                 onChange={(checked) => updatePhone(index, { is_primary: checked })}

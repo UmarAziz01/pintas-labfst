@@ -1,6 +1,7 @@
 import * as React from "react"
 import { Combobox } from "@base-ui/react/combobox"
-import { ChevronDown, Search, X } from "lucide-react"
+import { Select } from "@base-ui/react/select"
+import { Check, ChevronDown, Search, X } from "lucide-react"
 import { cn } from "cn"
 
 export interface OptionSelectOption {
@@ -18,16 +19,19 @@ export interface OptionSelectProps {
   id?: string
   className?: string
   "aria-label"?: string
-  /** Minimal jumlah opsi sebelum dropdown diganti combo box yang bisa dicari. */
+  /** Minimal jumlah opsi sebelum dropdown otomatis memakai kolom pencarian. */
   searchThreshold?: number
 }
 
+const POPUP_ANIMATION =
+  "origin-[var(--transform-origin)] transition-[opacity,transform] duration-150 ease-out data-starting-style:opacity-0 data-starting-style:-translate-y-1 data-starting-style:scale-[0.98] data-ending-style:opacity-0 data-ending-style:-translate-y-1 data-ending-style:scale-[0.98]"
+
 /**
- * Dropdown pilihan.
+ * Dropdown pilihan kustom (bukan elemen `<select>` bawaan browser).
  *
- * Opsi sedikit (≤ 5) memakai `<select>` biasa; opsi banyak memakai Combobox
- * base-ui dengan kolom pencarian — daftar panjang seperti tenant/unit/role tidak
- * bisa dinavigasi dengan scroll dropdown biasa.
+ * Opsi sedikit (≤ 4) memakai Select base-ui; opsi banyak otomatis memakai
+ * Combobox dengan kolom pencarian — daftar panjang seperti tenant/unit/role
+ * tidak bisa dinavigasi dengan scroll dropdown biasa.
  */
 export function OptionSelect({
   value,
@@ -38,31 +42,22 @@ export function OptionSelect({
   id,
   className,
   "aria-label": ariaLabel,
-  searchThreshold = 5,
+  searchThreshold = 4,
 }: OptionSelectProps) {
   const searchable = options.length > searchThreshold
 
   if (!searchable) {
-    const known = options.some((o) => o.value === value)
     return (
-      <select
-        id={id}
-        aria-label={ariaLabel}
+      <PlainOptionSelect
         value={value}
+        onChange={onChange}
+        options={options}
+        placeholder={placeholder}
         disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-        className={cn(
-          "h-8 w-full rounded-lg border border-input bg-background px-2.5 text-xs transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
-          className
-        )}
-      >
-        {!known ? <option value={value}>{value || placeholder}</option> : null}
-        {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
+        id={id}
+        className={className}
+        aria-label={ariaLabel}
+      />
     )
   }
 
@@ -80,7 +75,86 @@ export function OptionSelect({
   )
 }
 
-type SearchableOptionSelectProps = OptionSelectProps
+type OptionSelectBaseProps = Omit<OptionSelectProps, "searchThreshold">
+
+function PlainOptionSelect({
+  value,
+  onChange,
+  options,
+  placeholder,
+  disabled,
+  id,
+  className,
+  "aria-label": ariaLabel,
+}: OptionSelectBaseProps) {
+  // Nilai yang tidak ada di daftar tetap ditampilkan agar tidak hilang.
+  const known = options.some((o) => o.value === value)
+  const items = React.useMemo(
+    () => (!known && value ? [{ value, label: value }, ...options] : options),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- daftar opsi ikut berubah saat ada nilai baru
+    [known, value, options]
+  )
+
+  return (
+    <Select.Root
+      items={items}
+      value={value === "" ? null : value}
+      onValueChange={(next) => {
+        const resolved =
+          typeof next === "string" ? next : ((next as OptionSelectOption | null)?.value ?? "")
+        onChange(resolved)
+      }}
+      disabled={disabled}
+    >
+      <Select.Trigger
+        id={id}
+        aria-label={ariaLabel}
+        className={cn(
+          "flex h-8 w-full items-center justify-between gap-2 rounded-lg border border-input bg-background px-2.5 text-left text-xs transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
+          className
+        )}
+      >
+        <Select.Value
+          placeholder={placeholder}
+          className="truncate data-placeholder:text-muted-foreground"
+        />
+        <Select.Icon className="shrink-0 text-muted-foreground">
+          <ChevronDown className="h-3.5 w-3.5" />
+        </Select.Icon>
+      </Select.Trigger>
+
+      <Select.Portal>
+        <Select.Positioner sideOffset={4} className="z-50 w-[var(--anchor-width)]">
+          <Select.Popup
+            className={cn(
+              "max-h-64 overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md outline-none",
+              POPUP_ANIMATION
+            )}
+          >
+            <Select.List className="outline-none">
+              {items.map((opt) => (
+                <Select.Item
+                  key={opt.value}
+                  value={opt.value}
+                  className="flex cursor-default select-none items-center gap-2 rounded-md px-2 py-1.5 text-xs outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
+                >
+                  <Select.ItemIndicator className="shrink-0 text-primary">
+                    <Check className="h-3.5 w-3.5" />
+                  </Select.ItemIndicator>
+                  <Select.ItemText className="min-w-0 flex-1 truncate">
+                    {opt.label}
+                  </Select.ItemText>
+                </Select.Item>
+              ))}
+            </Select.List>
+          </Select.Popup>
+        </Select.Positioner>
+      </Select.Portal>
+    </Select.Root>
+  )
+}
+
+type SearchableOptionSelectProps = OptionSelectBaseProps
 
 function SearchableOptionSelect({
   value,
@@ -92,7 +166,7 @@ function SearchableOptionSelect({
   className,
   "aria-label": ariaLabel,
 }: SearchableOptionSelectProps) {
-  // Koleksi Combobox harus stabil;重建 tiap render akan mereset teks pencarian.
+  // Koleksi Combobox harus stabil; rebuild tiap render akan mereset teks pencarian.
   const signature = options.map((o) => `${o.value}|${o.label}`).join("||")
   const items = React.useMemo(
     () =>
@@ -149,7 +223,12 @@ function SearchableOptionSelect({
 
       <Combobox.Portal>
         <Combobox.Positioner sideOffset={4} className="z-50 w-[var(--anchor-width)]">
-          <Combobox.Popup className="max-h-64 overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md">
+          <Combobox.Popup
+            className={cn(
+              "max-h-64 overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md outline-none",
+              POPUP_ANIMATION
+            )}
+          >
             <Combobox.Empty className="px-2 py-3 text-xs text-muted-foreground">
               Tidak ada opsi yang cocok.
             </Combobox.Empty>
