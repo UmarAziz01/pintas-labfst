@@ -53,11 +53,7 @@ const LetterNumberingPage = lazy(
   () => import("@/features/lettering/pages/LetterNumberingPage"),
 )
 
-const BookingsListPage = lazy(() =>
-  import("@/features/operations/pages/OperationPages").then((m) => ({
-    default: m.BookingsListPage,
-  })),
-)
+const BookingsListPage = lazy(() => import("@/features/bookings/pages/BookingsListPage"))
 const RoomsCatalogPage = lazy(() => import("@/features/rooms/pages/RoomsCatalogPage"))
 const PracticumCatalogPage = lazy(
   () => import("@/features/practicums/pages/PracticumCatalogPage"),

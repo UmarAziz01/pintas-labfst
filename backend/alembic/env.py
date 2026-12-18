@@ -4,8 +4,10 @@ from logging.config import fileConfig
 import app.modules.app_config.models  # noqa: F401
 import app.modules.assets.models  # noqa: F401
 import app.modules.auth.models  # noqa: F401
+import app.modules.bookings.models  # noqa: F401
 import app.modules.iam.models  # noqa: F401
 import app.modules.lettering.models  # noqa: F401
+import app.modules.letters.models  # noqa: F401
 import app.modules.notifications.models  # noqa: F401
 import app.modules.org_units.models  # noqa: F401
 import app.modules.practicums.models  # noqa: F401

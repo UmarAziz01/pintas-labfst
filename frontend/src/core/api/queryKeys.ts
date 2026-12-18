@@ -82,9 +82,13 @@ export const queryKeys = {
       ["inventory", tenantSlug, "borrowers", itemId] as const,
   },
   bookings: {
-    list: (tenantSlug = getActiveTenantSlug()) => ["bookings", tenantSlug, "list"] as const,
-    detail: (tenantSlug = getActiveTenantSlug(), id: string) =>
+    all: (tenantSlug = getActiveTenantSlug()) => ["bookings", tenantSlug] as const,
+    list: (filters?: unknown, tenantSlug = getActiveTenantSlug()) =>
+      ["bookings", tenantSlug, "list", filters ?? {}] as const,
+    detail: (id: string | null, tenantSlug = getActiveTenantSlug()) =>
       ["bookings", tenantSlug, "detail", id] as const,
+    summary: (tenantSlug = getActiveTenantSlug()) =>
+      ["bookings", tenantSlug, "summary"] as const,
   },
   orgUnits: {
     tree: (tenantSlug = getActiveTenantSlug()) => ["orgUnits", tenantSlug, "tree"] as const,
