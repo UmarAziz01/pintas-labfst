@@ -485,52 +485,52 @@ export default function UsersAccountsPage() {
             renderBulkActions={
               canManageMembers
                 ? ({ selectedIds, clearSelection }) => (
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                      <div className="flex items-center gap-2 text-xs font-semibold">
-                        <span className="rounded-full bg-primary text-primary-foreground px-2.5 py-0.5">
-                          {selectedIds.length} user dipilih
-                        </span>
-                        <button
-                          type="button"
-                          onClick={clearSelection}
-                          className="text-muted-foreground hover:text-foreground underline font-normal"
-                        >
-                          Batal
-                        </button>
-                      </div>
+                    <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 w-[calc(100%-2rem)] max-w-2xl rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur supports-[backdrop-filter]:bg-background/80">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 text-xs font-semibold">
+                          <span className="rounded-full bg-primary px-2.5 py-0.5 text-primary-foreground">
+                            {selectedIds.length} user dipilih
+                          </span>
+                          <button
+                            type="button"
+                            onClick={clearSelection}
+                            className="font-normal text-muted-foreground underline hover:text-foreground"
+                          >
+                            Batal
+                          </button>
+                        </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        {tier === "platform" && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {tier === "platform" && (
+                            <Button
+                              size="sm"
+                              className="h-8 text-xs"
+                              disabled={bulkBusy}
+                              onClick={() => openAccessDialog("bulk", selectedIds)}
+                            >
+                              <Building2 className="mr-1 h-3.5 w-3.5" /> Atur Akses ({selectedIds.length})
+                            </Button>
+                          )}
                           <Button
                             size="sm"
+                            variant="destructive"
                             className="h-8 text-xs"
                             disabled={bulkBusy}
-                            onClick={() =>
-                              openAccessDialog("bulk", selectedIds)
-                            }
-                          >
-                            <Building2 className="h-3.5 w-3.5 mr-1" /> Atur Akses ({selectedIds.length})
-                          </Button>
-                        )}
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          className="h-8 text-xs"
-                          disabled={bulkBusy}
-                          onClick={async () => {
-                            setBulkBusy(true)
-                            try {
-                              for (const uid of selectedIds) {
-                                await deleteUser.mutateAsync(uid)
+                            onClick={async () => {
+                              setBulkBusy(true)
+                              try {
+                                for (const uid of selectedIds) {
+                                  await deleteUser.mutateAsync(uid)
+                                }
+                                clearSelection()
+                              } finally {
+                                setBulkBusy(false)
                               }
-                              clearSelection()
-                            } finally {
-                              setBulkBusy(false)
-                            }
-                          }}
-                        >
-                          Soft Delete ({selectedIds.length})
-                        </Button>
+                            }}
+                          >
+                            Soft Delete ({selectedIds.length})
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   )
