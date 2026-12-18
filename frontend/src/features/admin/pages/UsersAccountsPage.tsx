@@ -1,10 +1,31 @@
 import { useEffect, useMemo, useState } from "react"
+import * as XLSX from "xlsx"
 import { Link } from "react-router-dom"
-import { Building2, FileDown, IdCard, KeyRound, Search, Trash2, Users, X } from "lucide-react"
+import {
+  Building2,
+  Download,
+  IdCard,
+  KeyRound,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+  Users,
+  X,
+} from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
+  ColumnConfigMenu,
+  useColumnConfig,
+} from "@/components/shared/columnConfig"
 import { PageHeader } from "@/components/PageHeader"
 import { Spinner } from "@/components/Spinner"
 import { StatusBadge } from "@/components/shared/StatusBadge"
@@ -18,6 +39,15 @@ import {
 } from "@/features/auth/api/useAuthMutations"
 import { MemberIdentityDialog } from "@/features/admin/components/MemberIdentityDialog"
 import { AccountImportExportDialog } from "@/features/admin/components/AccountImportExportDialog"
+import {
+  ACCOUNT_COLUMNS,
+  ACCOUNT_IMPORT_COLUMNS,
+  accountExportRows,
+  buildTemplateWorkbook,
+  catalogRows,
+  downloadRows,
+  type TransferFormat,
+} from "@/features/admin/utils/accountTransfer"
 import { MemberEmailList } from "@/features/members/components/MemberEmailList"
 import { AccessManagementDialog } from "@/features/admin/components/AccessManagementDialog"
 import {
@@ -55,6 +85,16 @@ type FormState = {
 type PanelState = { mode: "create" } | { mode: "edit"; id: string } | null
 
 const selectCls = "h-9 text-sm"
+
+/** Kolom tabel akun; urutan & visibilitas disimpan per pengguna di localStorage. */
+const ACCOUNT_COLUMN_DEFS = [
+  { key: "full_name", label: "Nama Lengkap" },
+  { key: "username", label: "Username" },
+  { key: "member_type", label: "Tipe" },
+  { key: "role", label: "Role" },
+  { key: "status", label: "Status" },
+  { key: "org_unit", label: "Org / Dept", defaultVisible: false },
+]
 
 /**
  * Urutan wewenang role untuk penugasan member. Level makin kecil berarti
@@ -142,6 +182,37 @@ function SlideOver({
   )
 }
 
+/** Isi sel tabel akun sesuai kolom yang tampil. */
+function renderAccountCell(key: string, u: ManagedUserRow) {
+  switch (key) {
+    case "full_name":
+      return (
+        <div>
+          <div className="font-semibold">{u.full_name}</div>
+          <div className="text-xs text-muted-foreground">{u.email}</div>
+        </div>
+      )
+    case "username":
+      return <span className="font-mono text-xs text-muted-foreground">{u.username || "-"}</span>
+    case "member_type":
+      return <StatusBadge status={u.member_type ?? "internal"} />
+    case "role":
+      return (
+        <span className="font-mono text-[11px]">{(u.role_codes ?? []).join(", ") || "-"}</span>
+      )
+    case "status":
+      return <StatusBadge status={u.status} />
+    case "org_unit":
+      return (
+        <span className="font-mono text-[11px]">
+          {u.org_unit_code ? `${u.org_unit_code} — ${u.org_unit_name ?? ""}` : "-"}
+        </span>
+      )
+    default:
+      return "-"
+  }
+}
+
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block space-y-1">
@@ -205,6 +276,9 @@ export default function UsersAccountsPage() {
   const [identityOpen, setIdentityOpen] = useState(false)
   const [accessOpen, setAccessOpen] = useState(false)
   const [importExportOpen, setImportExportOpen] = useState(false)
+
+  const accountColumns = useColumnConfig("users_accounts", ACCOUNT_COLUMN_DEFS)
+  const tableColSpan = accountColumns.visibleColumns.length + (canManageMembers ? 1 : 0)
   const [accessUserIds, setAccessUserIds] = useState<string[]>([])
   const [bulkBusy, setBulkBusy] = useState(false)
 
@@ -236,8 +310,10 @@ export default function UsersAccountsPage() {
     })
   }, [allUsers, search, memberTypeFilter, unitFilter, tier, activeDepartment])
 
-  const internalCount = allUsers.filter((u) => u.member_type === "internal").length
-  const externalCount = allUsers.filter((u) => u.member_type === "external").length
+  // Di tier unit lab, angka ringkasan mengikuti daftar yang terlihat (unit ini).
+  const statsSource = tier === "department" ? scopedUsers : allUsers
+  const internalCount = statsSource.filter((u) => u.member_type === "internal").length
+  const externalCount = statsSource.filter((u) => u.member_type === "external").length
 
   const apiRoles = useMemo(
     () =>
@@ -458,6 +534,37 @@ export default function UsersAccountsPage() {
     }
   }
 
+  /* ----- ekspor & template akun ----- */
+  const handleExport = (format: TransferFormat) => {
+    downloadRows(
+      accountExportRows(scopedUsers),
+      ACCOUNT_COLUMNS,
+      format,
+      "akun-pengguna",
+    )
+  }
+
+  const handleDownloadTemplate = () => {
+    const sample: Record<string, string> = {
+      full_name: "Budi Santoso",
+      email: "budi.santoso@example.com",
+      username: "budi.santoso",
+      phone: "081234567890",
+      member_type: "internal",
+      status: "active",
+      role_code: apiRoles[0]?.code ?? "MAHASISWA",
+      org_unit_code: orgUnits[0]?.code ?? "",
+      password: "Sinflab123!",
+    }
+    const wb = buildTemplateWorkbook(
+      "users",
+      sample,
+      ACCOUNT_IMPORT_COLUMNS,
+      catalogRows(apiRoles, orgUnits, platformTenants),
+    )
+    XLSX.writeFile(wb, "template-akun-pengguna.xlsx")
+  }
+
   /* ----- guard (setelah semua hook) ----- */
   if (effectivePermissions === undefined) {
     return (
@@ -498,7 +605,7 @@ export default function UsersAccountsPage() {
           <Card>
             <CardHeader className="pb-2">
               <CardDescription className="text-xs">Total Member</CardDescription>
-              <CardTitle className="text-xl">{allUsers.length}</CardTitle>
+              <CardTitle className="text-xl">{statsSource.length}</CardTitle>
             </CardHeader>
           </Card>
           <Card>
@@ -515,40 +622,30 @@ export default function UsersAccountsPage() {
           </Card>
           <Card>
             <CardHeader className="pb-2">
-              <CardDescription className="text-xs">Org & Departemen</CardDescription>
-              <CardTitle className="text-xl">{orgUnits.length}</CardTitle>
+              <CardDescription className="text-xs">
+                {tier === "department" ? "Unit Lab" : "Org & Departemen"}
+              </CardDescription>
+              <CardTitle className="text-xl">
+                {tier === "department"
+                  ? activeDepartment?.code ?? "—"
+                  : orgUnits.length}
+              </CardTitle>
             </CardHeader>
           </Card>
         </div>
       )}
 
-      <Card>
-        <CardHeader className="gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <CardTitle className="text-base">Daftar Akun ({scopedUsers.length})</CardTitle>
-              <CardDescription>Klik baris untuk melihat detail.</CardDescription>
-            </div>
-            {canManageMembers && (
-              <div className="flex items-center gap-2">
-                <Button size="sm" variant="outline" onClick={() => setImportExportOpen(true)}>
-                  <FileDown className="mr-1 h-3.5 w-3.5" /> Impor / Ekspor
-                </Button>
-                <Button size="sm" onClick={openCreate}>
-                  + Buat Akun Baru
-                </Button>
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[200px] flex-1">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+      <div className="space-y-3">
+        {/* Toolbar: pencarian + filter (kiri), import/export/kolom (kanan) */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 flex-1 max-w-md">
+            <div className="relative flex-1">
+              <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Cari nama, username, atau email..."
-                className="h-9 pl-8"
+                className="pl-8 h-8 text-xs"
               />
             </div>
             {tier !== "platform" && (
@@ -562,7 +659,7 @@ export default function UsersAccountsPage() {
                     { value: "internal", label: "Internal" },
                     { value: "external", label: "Eksternal" },
                   ]}
-                  className="h-9 w-auto min-w-[150px]"
+                  className="h-8 w-auto min-w-[150px]"
                 />
                 {tier === "tenant" && orgUnits.length > 0 && (
                   <OptionSelect
@@ -576,91 +673,176 @@ export default function UsersAccountsPage() {
                         label: `${ou.code} — ${ou.name}`,
                       })),
                     ]}
-                    className="h-9 w-auto min-w-[200px]"
+                    className="h-8 w-auto min-w-[200px]"
                   />
                 )}
               </>
             )}
           </div>
-        </CardHeader>
 
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="border-y bg-muted/40 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-                <tr>
-                  {canManageMembers && (
-                    <th className="w-10 px-4 py-2.5">
-                      <input
-                        type="checkbox"
-                        aria-label="Pilih semua"
-                        checked={allVisibleSelected}
-                        onChange={toggleSelectAll}
-                      />
-                    </th>
-                  )}
-                  <th className="px-4 py-2.5 font-medium">Nama Lengkap</th>
-                  <th className="px-4 py-2.5 font-medium">Username</th>
-                  <th className="px-4 py-2.5 font-medium">Tipe</th>
-                  <th className="px-4 py-2.5 font-medium">Role</th>
-                  <th className="px-4 py-2.5 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {usersQ.isLoading && (
+          <div className="flex items-center gap-2 flex-wrap">
+            {canManageMembers && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5">
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>Import</span>
+                    </Button>
+                  }
+                />
+                <DropdownMenuContent align="end" className="w-52 p-1.5 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => setImportExportOpen(true)}
+                    className="w-full text-left rounded px-2 py-1.5 text-xs hover:bg-accent"
+                  >
+                    Pilih File XLSX / CSV / JSON...
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadTemplate}
+                    className="w-full text-left rounded px-2 py-1.5 text-xs hover:bg-accent text-muted-foreground"
+                  >
+                    Unduh Template XLSX
+                  </button>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5">
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Export</span>
+                    </Button>
+                  }
+                />
+                <DropdownMenuContent align="end" className="w-40 p-1.5 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => handleExport("xlsx")}
+                    className="w-full text-left rounded px-2 py-1.5 text-xs hover:bg-accent font-medium"
+                  >
+                    Export XLSX
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExport("csv")}
+                    className="w-full text-left rounded px-2 py-1.5 text-xs hover:bg-accent"
+                  >
+                    Export CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExport("json")}
+                    className="w-full text-left rounded px-2 py-1.5 text-xs hover:bg-accent"
+                  >
+                    Export JSON
+                  </button>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              <ColumnConfigMenu
+                orderedColumns={accountColumns.orderedColumns}
+                hiddenKeys={accountColumns.hiddenKeys}
+                visibleCount={accountColumns.visibleColumns.length}
+                totalCount={ACCOUNT_COLUMN_DEFS.length}
+                onToggle={accountColumns.toggleColumnVisibility}
+                onMove={accountColumns.moveColumn}
+                onReset={accountColumns.resetColumns}
+              />
+
+              {canManageMembers && (
+                <Button size="sm" className="h-8 text-xs gap-1.5" onClick={openCreate}>
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Buat Akun Baru</span>
+                </Button>
+              )}
+            </div>
+          </div>
+
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Daftar Akun ({scopedUsers.length})</CardTitle>
+            <CardDescription>Klik baris untuk melihat detail.</CardDescription>
+          </CardHeader>
+
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-muted/50 border-b">
                   <tr>
-                    <td colSpan={6} className="py-10 text-center">
-                      <Spinner size="sm" />
-                    </td>
+                    {canManageMembers && (
+                      <th className="w-9 px-3 py-2.5 text-center">
+                        <input
+                          type="checkbox"
+                          aria-label="Pilih semua baris"
+                          checked={allVisibleSelected}
+                          onChange={toggleSelectAll}
+                          className="rounded border-border accent-primary cursor-pointer"
+                        />
+                      </th>
+                    )}
+                    {accountColumns.visibleColumns.map((col) => (
+                      <th key={col.key} className="text-left font-semibold px-3 py-2.5 whitespace-nowrap">
+                        {col.label}
+                      </th>
+                    ))}
                   </tr>
-                )}
-                {!usersQ.isLoading && scopedUsers.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="py-10 text-center text-muted-foreground">
-                      Tidak ada akun yang cocok.
-                    </td>
-                  </tr>
-                )}
-                {scopedUsers.map((u) => {
-                  const checked = selectedIds.includes(u.id)
-                  return (
-                    <tr
-                      key={u.id}
-                      onClick={() => openEdit(u)}
-                      className={`cursor-pointer border-b transition-colors hover:bg-muted/50 ${
-                        checked ? "bg-primary/5" : ""
-                      }`}
-                    >
-                      {canManageMembers && (
-                        <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="checkbox"
-                            aria-label={`Pilih ${u.full_name}`}
-                            checked={checked}
-                            onChange={() => toggleSelect(u.id)}
-                          />
-                        </td>
-                      )}
-                      <td className="px-4 py-3">
-                        <div className="font-semibold">{u.full_name}</div>
-                        <div className="text-xs text-muted-foreground">{u.email}</div>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{u.username || "-"}</td>
-                      <td className="px-4 py-3">
-                        <StatusBadge status={u.member_type ?? "internal"} />
-                      </td>
-                      <td className="px-4 py-3 font-mono text-[11px]">{(u.role_codes ?? []).join(", ") || "-"}</td>
-                      <td className="px-4 py-3">
-                        <StatusBadge status={u.status} />
+                </thead>
+                <tbody className="divide-y">
+                  {usersQ.isLoading && (
+                    <tr>
+                      <td colSpan={tableColSpan} className="px-3 py-8 text-center">
+                        <Spinner size="sm" />
                       </td>
                     </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        </CardContent>
-      </Card>
+                  )}
+                  {!usersQ.isLoading && scopedUsers.length === 0 && (
+                    <tr>
+                      <td colSpan={tableColSpan} className="px-3 py-8 text-center text-muted-foreground">
+                        Tidak ada akun yang cocok.
+                      </td>
+                    </tr>
+                  )}
+                  {scopedUsers.map((u) => {
+                    const checked = selectedIds.includes(u.id)
+                    return (
+                      <tr
+                        key={u.id}
+                        onClick={(e) => {
+                          if ((e.target as HTMLElement).closest("button, a, input, select, textarea")) return
+                          openEdit(u)
+                        }}
+                        className={`hover:bg-muted/30 transition-colors cursor-pointer ${checked ? "bg-primary/5" : ""}`}
+                      >
+                        {canManageMembers && (
+                          <td className="px-3 py-2.5 text-center align-middle">
+                            <input
+                              type="checkbox"
+                              aria-label={`Pilih ${u.full_name}`}
+                              checked={checked}
+                              onChange={() => toggleSelect(u.id)}
+                              className="rounded border-border accent-primary cursor-pointer"
+                            />
+                          </td>
+                        )}
+                        {accountColumns.visibleColumns.map((col) => (
+                          <td key={col.key} className="px-3 py-2.5 align-middle">
+                            {renderAccountCell(col.key, u)}
+                          </td>
+                        ))}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
 
       {/* Bulk action bar */}
       {canManageMembers && selectedIds.length > 0 && (
@@ -936,7 +1118,8 @@ export default function UsersAccountsPage() {
         <AccountImportExportDialog
           open={importExportOpen}
           onOpenChange={setImportExportOpen}
-          users={allUsers}
+          users={scopedUsers}
+          existingUsers={allUsers}
           roles={apiRoles}
           orgUnits={tier === "platform" ? platformDepts : orgUnits}
           tenants={platformTenants}

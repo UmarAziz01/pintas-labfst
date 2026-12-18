@@ -3,12 +3,12 @@
  *
  * Pengelolaan data pengenal anggota (profil, nomor identitas, nomor telepon,
  * alamat, dan email) untuk admin tenant. Tabel adalah sumber data tunggal:
- * tambah (belum ada profil), ubah, dan hapus dilakukan lewat dialog "Kelola".
+ * menambah, mengubah, dan menghapus dilakukan lewat dialog yang dibuka
+ * dengan mengeklik baris.
  */
 
 import { useMemo, useState, type ReactNode } from "react"
-import { IdCard, Pencil } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { IdCard } from "lucide-react"
 import { OptionSelect } from "@/components/ui/option-select"
 import { PageHeader } from "@/components/PageHeader"
 import { DataTable, type DataTableColumn } from "@/components/shared/DataTable"
@@ -171,14 +171,6 @@ export default function MemberIdentitiesPage() {
         title="Data Pengenal Anggota"
         subtitle="Kelola profil, nomor identitas (NIP/NIM/KTP), nomor telepon, dan alamat email seluruh anggota tenant."
         icon={IdCard}
-        actions={
-          canManage ? (
-            <span className="text-xs text-muted-foreground">
-              Pilih baris lalu klik <span className="font-medium">Kelola</span> untuk menambah atau
-              mengubah data.
-            </span>
-          ) : null
-        }
       />
 
       <div className="grid grid-cols-3 gap-3">
@@ -213,19 +205,7 @@ export default function MemberIdentitiesPage() {
             className="h-8 w-auto min-w-[150px]"
           />
         }
-        rowActions={(row) =>
-          canManage ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 px-2 text-xs"
-              onClick={() => setTargetId(row.user_id)}
-            >
-              <Pencil className="mr-1 h-3.5 w-3.5" />
-              Kelola
-            </Button>
-          ) : null
-        }
+        onRowClick={canManage ? (row) => setTargetId(row.user_id) : undefined}
       />
 
       <MemberIdentityDialog

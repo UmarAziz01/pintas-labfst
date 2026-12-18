@@ -1,15 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useMemo, useRef, useState, type ReactNode } from "react"
 import * as XLSX from "xlsx"
 import {
-  ArrowDown,
-  ArrowUp,
   ArrowUpDown,
   Check,
-  Columns3,
   Download,
   Pencil,
   Plus,
-  RotateCcw,
   Search,
   Trash2,
   Upload,
@@ -19,6 +15,10 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { LoadingOverlay } from "@/components/LoadingOverlay"
 import { OptionSelect } from "@/components/ui/option-select"
+import {
+  ColumnConfigMenu,
+  useColumnConfig,
+} from "@/components/shared/columnConfig"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -69,38 +69,9 @@ interface DataTableProps<T extends Record<string, unknown>> {
     clearSelection: () => void
   }) => ReactNode
   rowActions?: (row: T) => ReactNode
+  /** Dipanggil saat baris diklik (mis. membuka dialog detail). */
+  onRowClick?: (row: T) => void
   toolbarExtra?: ReactNode
-}
-
-interface ColumnConfigState {
-  order: string[]
-  hidden: string[]
-}
-
-function loadColConfig(tableId: string, columns: DataTableColumn<any>[]): ColumnConfigState {
-  const defaultOrder = columns.map((c) => c.key)
-  const defaultHidden = columns.filter((c) => c.defaultVisible === false).map((c) => c.key)
-  if (typeof window === "undefined") {
-    return { order: defaultOrder, hidden: defaultHidden }
-  }
-  try {
-    const raw = window.localStorage.getItem(`pintas_table_cfg_${tableId}`)
-    if (!raw) return { order: defaultOrder, hidden: defaultHidden }
-    const parsed = JSON.parse(raw) as Partial<ColumnConfigState>
-    const validSet = new Set(defaultOrder)
-    const savedOrder = Array.isArray(parsed.order)
-      ? parsed.order.filter((k) => validSet.has(k))
-      : []
-    const missing = defaultOrder.filter((k) => !savedOrder.includes(k))
-    return {
-      order: [...savedOrder, ...missing],
-      hidden: Array.isArray(parsed.hidden)
-        ? parsed.hidden.filter((k) => validSet.has(k))
-        : defaultHidden,
-    }
-  } catch {
-    return { order: defaultOrder, hidden: defaultHidden }
-  }
 }
 
 export function DataTable<T extends Record<string, unknown>>({
@@ -122,14 +93,20 @@ export function DataTable<T extends Record<string, unknown>>({
   enableSelection = false,
   renderBulkActions,
   rowActions,
+  onRowClick,
   toolbarExtra,
 }: DataTableProps<T>) {
   const [search, setSearch] = useState("")
   const [sortKey, setSortKey] = useState<string | null>(null)
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc")
-  const [colConfig, setColConfig] = useState<ColumnConfigState>(() =>
-    loadColConfig(tableId, columns),
-  )
+  const {
+    orderedColumns,
+    visibleColumns,
+    hiddenKeys,
+    toggleColumnVisibility,
+    moveColumn,
+    resetColumns,
+  } = useColumnConfig(tableId, columns)
 
   const [isCreating, setIsCreating] = useState(false)
   const [createValues, setCreateValues] = useState<Record<string, string>>({})
@@ -140,28 +117,7 @@ export function DataTable<T extends Record<string, unknown>>({
   const [submitting, setSubmitting] = useState(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(`pintas_table_cfg_${tableId}`, JSON.stringify(colConfig))
-    } catch {
-      /* ignore */
-    }
-  }, [tableId, colConfig])
-
   const colMap = useMemo(() => new Map(columns.map((c) => [c.key, c])), [columns])
-
-  const orderedColumns = useMemo(
-    () =>
-      colConfig.order
-        .map((key) => colMap.get(key))
-        .filter((c): c is DataTableColumn<T> => Boolean(c)),
-    [colConfig.order, colMap],
-  )
-
-  const visibleColumns = useMemo(
-    () => orderedColumns.filter((c) => !colConfig.hidden.includes(c.key)),
-    [orderedColumns, colConfig.hidden],
-  )
 
   const filteredData = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -184,37 +140,6 @@ export function DataTable<T extends Record<string, unknown>>({
       return sortDir === "asc" ? cmp : -cmp
     })
   }, [data, search, sortKey, sortDir, columns, colMap])
-
-  const toggleColumnVisibility = (key: string) => {
-    setColConfig((prev) => {
-      const isHidden = prev.hidden.includes(key)
-      if (!isHidden && prev.order.length - prev.hidden.length <= 1) {
-        return prev // Keep at least 1 column visible
-      }
-      return {
-        ...prev,
-        hidden: isHidden ? prev.hidden.filter((k) => k !== key) : [...prev.hidden, key],
-      }
-    })
-  }
-
-  const moveColumn = (key: string, dir: -1 | 1) => {
-    setColConfig((prev) => {
-      const idx = prev.order.indexOf(key)
-      const target = idx + dir
-      if (idx < 0 || target < 0 || target >= prev.order.length) return prev
-      const next = [...prev.order]
-      ;[next[idx], next[target]] = [next[target], next[idx]]
-      return { ...prev, order: next }
-    })
-  }
-
-  const resetColumns = () => {
-    setColConfig({
-      order: columns.map((c) => c.key),
-      hidden: columns.filter((c) => c.defaultVisible === false).map((c) => c.key),
-    })
-  }
 
   const startCreate = () => {
     const defaults: Record<string, string> = {}
@@ -561,69 +486,15 @@ export function DataTable<T extends Record<string, unknown>>({
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5">
-                  <Columns3 className="h-3.5 w-3.5" />
-                  <span>Kolom ({visibleColumns.length}/{columns.length})</span>
-                </Button>
-              }
-            />
-            <DropdownMenuContent align="end" className="w-64 p-2 space-y-1.5">
-              <div className="flex items-center justify-between px-1 pb-1 border-b">
-                <span className="text-xs font-semibold">Atur Kolom & Urutan</span>
-                <button
-                  type="button"
-                  onClick={resetColumns}
-                  className="text-[11px] text-primary hover:underline inline-flex items-center gap-1"
-                >
-                  <RotateCcw className="h-3 w-3" /> Reset
-                </button>
-              </div>
-              <div className="max-h-64 overflow-y-auto space-y-1">
-                {orderedColumns.map((col, idx) => {
-                  const visible = !colConfig.hidden.includes(col.key)
-                  return (
-                    <div
-                      key={col.key}
-                      className="flex items-center justify-between gap-1 rounded px-1.5 py-1 hover:bg-accent/60 text-xs"
-                    >
-                      <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
-                        <input
-                          type="checkbox"
-                          checked={visible}
-                          onChange={() => toggleColumnVisibility(col.key)}
-                          className="rounded border-border accent-primary"
-                        />
-                        <span className="truncate">{col.label}</span>
-                      </label>
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() => moveColumn(col.key, -1)}
-                          className="p-0.5 rounded hover:bg-background disabled:opacity-30"
-                          title="Geser ke atas / kiri"
-                        >
-                          <ArrowUp className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === orderedColumns.length - 1}
-                          onClick={() => moveColumn(col.key, 1)}
-                          className="p-0.5 rounded hover:bg-background disabled:opacity-30"
-                          title="Geser ke bawah / kanan"
-                        >
-                          <ArrowDown className="h-3 w-3" />
-                        </button>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <ColumnConfigMenu
+            orderedColumns={orderedColumns}
+            hiddenKeys={hiddenKeys}
+            visibleCount={visibleColumns.length}
+            totalCount={columns.length}
+            onToggle={toggleColumnVisibility}
+            onMove={moveColumn}
+            onReset={resetColumns}
+          />
 
           {onInlineCreate && !isCreating && (
             <Button size="sm" className="h-8 text-xs gap-1.5" onClick={startCreate}>
@@ -736,7 +607,14 @@ export function DataTable<T extends Record<string, unknown>>({
                   return (
                     <tr
                       key={rowId}
-                      className={`hover:bg-muted/30 transition-colors ${isSelected ? "bg-primary/5" : ""}`}
+                      onClick={(e) => {
+                        if (!onRowClick || isEditing) return
+                        // Jangan memicu dialog saat klik elemen interaktif.
+                        if ((e.target as HTMLElement).closest("button, a, input, select, textarea"))
+                          return
+                        onRowClick(row)
+                      }}
+                      className={`hover:bg-muted/30 transition-colors ${isSelected ? "bg-primary/5" : ""} ${onRowClick ? "cursor-pointer" : ""}`}
                     >
                       {enableSelection && (
                         <td className="px-3 py-2.5 text-center align-middle">

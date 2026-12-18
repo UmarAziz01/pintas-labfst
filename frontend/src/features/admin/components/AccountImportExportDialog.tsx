@@ -14,7 +14,6 @@ import { Label } from "@/components/ui/label"
 import { OptionSelect } from "@/components/ui/option-select"
 import type { WorkspaceDepartment } from "@/core/auth/authStore"
 import {
-  downloadTextFile,
   parseImportFile,
   useCreateManagedUser,
   useImportDepartments,
@@ -22,21 +21,32 @@ import {
   type ManagedUserRow,
   type PlatformRoleSummary,
 } from "@/features/tenants/api/useTenantAdmin"
+import {
+  ACCOUNT_COLUMNS,
+  ACCOUNT_IMPORT_COLUMNS,
+  DATASET_LABEL,
+  DEPARTMENT_COLUMNS,
+  accountExportRows,
+  buildTemplateWorkbook,
+  catalogRows,
+  departmentExportRows,
+  downloadRows,
+  pick,
+  type TenantSummary,
+  type TransferDataset,
+  type TransferFormat,
+} from "@/features/admin/utils/accountTransfer"
 
-type DatasetId = "users" | "departments"
-type ExportFormat = "xlsx" | "csv" | "json"
-
-interface TenantSummary {
-  id: string
-  code: string
-  name: string
-}
+type DatasetId = TransferDataset
+type ExportFormat = TransferFormat
 
 interface AccountImportExportDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Akun yang sedang ditampilkan di halaman (scope tenant/platform). */
   users: ManagedUserRow[]
+  /** Daftar seluruh akun untuk pencocokan saat impor (default: `users`). */
+  existingUsers?: ManagedUserRow[]
   /** Katalog role (kode role) untuk validasi & isi sheet Katalog. */
   roles: PlatformRoleSummary[]
   /** Katalog unit organisasi (kode dept/lab). */
@@ -47,26 +57,8 @@ interface AccountImportExportDialogProps {
   canManageDepartments?: boolean
 }
 
-const USER_COLUMNS = [
-  "full_name",
-  "email",
-  "username",
-  "phone",
-  "member_type",
-  "status",
-  "role_code",
-  "org_unit_code",
-] as const
-
-const USER_IMPORT_COLUMNS = [...USER_COLUMNS, "password"] as const
-
-const DEPARTMENT_COLUMNS = [
-  "tenant_code",
-  "code",
-  "name",
-  "type",
-  "parent_code",
-] as const
+const USER_COLUMNS = ACCOUNT_COLUMNS
+const USER_IMPORT_COLUMNS = ACCOUNT_IMPORT_COLUMNS
 
 const MEMBER_TYPES = ["internal", "external"]
 const USER_STATUSES = ["active", "suspended", "inactive"]
@@ -82,15 +74,11 @@ interface ParsedRow {
   issues: string[]
 }
 
-const DATASET_LABEL: Record<DatasetId, string> = {
-  users: "Akun Pengguna",
-  departments: "Departemen / Lab",
-}
-
 export function AccountImportExportDialog({
   open,
   onOpenChange,
   users,
+  existingUsers,
   roles,
   orgUnits,
   tenants = [],
@@ -120,11 +108,13 @@ export function AccountImportExportDialog({
     for (const ou of orgUnits) if (!map.has(ou.code)) map.set(ou.code, ou)
     return map
   }, [orgUnits])
-  const tenantByCode = useMemo(() => {
+  const tenantById = useMemo(() => {
     const map = new Map<string, TenantSummary>()
-    for (const t of tenants) map.set(t.code, t)
+    for (const t of tenants) map.set(t.id, t)
     return map
   }, [tenants])
+
+  const tenantCodes = useMemo(() => new Set(tenants.map((t) => t.code)), [tenants])
 
   const reset = () => {
     setRows(null)
@@ -135,63 +125,24 @@ export function AccountImportExportDialog({
 
   /* ---------------- ekspor ---------------- */
 
-  const buildUserRows = (): Array<Record<string, string>> =>
-    users.map((u) => ({
-      full_name: u.full_name ?? "",
-      email: u.email ?? "",
-      username: u.username ?? "",
-      phone: u.phone ?? "",
-      member_type: u.member_type ?? "internal",
-      status: u.status ?? "active",
-      role_code: (u.role_codes ?? []).join(", "),
-      org_unit_code: u.org_unit_code ?? "",
-    }))
-
-  const buildDepartmentRows = (): Array<Record<string, string>> =>
-    orgUnits.map((ou) => ({
-      tenant_code: tenantByCode.get(
-        tenants.find((t) => t.id === ou.tenant_id)?.code ?? "",
-      )?.code ?? "",
-      code: ou.code ?? "",
-      name: ou.name ?? "",
-      type: ou.type ?? "other",
-      parent_code: "",
-    }))
-
   const currentRows = useMemo(
-    () => (dataset === "users" ? buildUserRows() : buildDepartmentRows()),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- daftar ikut berubah saat data/filter berubah
-    [dataset, users, orgUnits, tenantByCode]
+    () =>
+      dataset === "users"
+        ? accountExportRows(users)
+        : departmentExportRows(orgUnits, tenantById),
+    [dataset, users, orgUnits, tenantById],
   )
 
+  const catalog = useMemo(() => catalogRows(roles, orgUnits, tenants), [roles, orgUnits, tenants])
+
   const handleExport = () => {
-    if (format === "json") {
-      downloadTextFile(
-        JSON.stringify(currentRows, null, 2),
-        `ekspor-${dataset}.json`,
-        "application/json",
-      )
-      return
-    }
-    if (format === "csv") {
-      const headers = dataset === "users" ? USER_COLUMNS : DEPARTMENT_COLUMNS
-      const lines = [headers.join(","), ...currentRows.map((r) => headers.map((h) => csvCell(r[h] ?? "")).join(","))]
-      downloadTextFile(lines.join("\n"), `ekspor-${dataset}.csv`)
-      return
-    }
-    const wb = XLSX.utils.book_new()
-    const ws = XLSX.utils.json_to_sheet(
-      currentRows.length ? currentRows : [emptyRow(dataset === "users" ? USER_COLUMNS : DEPARTMENT_COLUMNS)],
-    )
-    XLSX.utils.book_append_sheet(wb, ws, "Data")
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(catalogRows()), "Katalog")
-    XLSX.writeFile(wb, `ekspor-${dataset}.xlsx`)
+    const headers = dataset === "users" ? USER_COLUMNS : DEPARTMENT_COLUMNS
+    downloadRows(currentRows, headers, format, `ekspor-${dataset}`)
   }
 
   const handleTemplate = () => {
-    const wb = XLSX.utils.book_new()
     const headers = dataset === "users" ? USER_IMPORT_COLUMNS : DEPARTMENT_COLUMNS
-    const sample =
+    const sample: Record<string, string> =
       dataset === "users"
         ? {
             full_name: "Budi Santoso",
@@ -211,86 +162,8 @@ export function AccountImportExportDialog({
             type: "laboratory",
             parent_code: "",
           }
-    const ws = XLSX.utils.json_to_sheet([sample])
-    ws["!cols"] = headers.map((h) => ({ wch: Math.max(14, h.length + 4) }))
-    XLSX.utils.book_append_sheet(wb, ws, "Data")
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(petunjukRows()), "Petunjuk")
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(catalogRows()), "Katalog")
+    const wb = buildTemplateWorkbook(dataset, sample, headers, catalog)
     XLSX.writeFile(wb, `template-${dataset}.xlsx`)
-  }
-
-  const catalogRows = () => {
-    const rowsOut: Array<Record<string, string>> = []
-    for (const r of roles) {
-      rowsOut.push({
-        kategori: "Role",
-        kode: r.code,
-        nama: r.name ?? "",
-        keterangan: (r.allowed_scope_types ?? []).join(", ") || "seluruh tenant",
-      })
-    }
-    for (const ou of orgUnits) {
-      rowsOut.push({
-        kategori: "Departemen / Lab",
-        kode: ou.code ?? "",
-        nama: ou.name ?? "",
-        keterangan: ou.type ?? "",
-      })
-    }
-    for (const t of tenants) {
-      rowsOut.push({ kategori: "Tenant", kode: t.code, nama: t.name, keterangan: "" })
-    }
-    return rowsOut
-  }
-
-  const petunjukRows = () => {
-    const steps = [
-      ["1", "Isi hanya sheet 'Data'. Jangan ubah nama kolom header."],
-      ["2", "Kolom 'kode_role' dan 'kode_org_dept' wajib memakai KODE dari sheet 'Katalog', bukan ID/UUID."],
-      ["3", "Kolom 'email' wajib diisi dan unik. Jika email sudah terdaftar, data akun diperbarui, bukan dibuat baru."],
-      ["4", "Kolom 'password' hanya dipakai untuk akun baru (minimal 8 karakter). Kosongkan bila ingin memakai kata sandi bawaan 'Sinflab123!'."],
-      ["5", "Isi 'tipe_member' dengan internal atau external, 'status' dengan active, suspended, atau inactive."],
-      ["6", "Simpan file sebagai XLSX atau CSV, lalu unggah kembali lewat tombol 'Impor Data'."],
-      ["7", "Baris yang tidak valid dilewati dan ditampilkan pada laporan galat di bawah tabel."],
-    ]
-    const fields =
-      dataset === "users"
-        ? [
-            ["full_name", "Nama lengkap akun (wajib, minimal 2 karakter)."],
-            ["email", "Email akun (wajib, kunci pencocokan)."],
-            ["username", "Username unik, opsional (a-z, 0-9, titik, garis bawah, minus)."],
-            ["phone", "Nomor telepon, opsional."],
-            ["member_type", "internal atau external."],
-            ["status", "active, suspended, atau inactive."],
-            ["role_code", "Kode role sesuai sheet Katalog."],
-            ["org_unit_code", "Kode departemen/lab sesuai sheet Katalog."],
-            ["password", "Kata sandi awal untuk akun baru."],
-          ]
-        : [
-            ["tenant_code", "Kode tenant sesuai sheet Katalog (wajib)."],
-            ["code", "Kode unit organisasi, unik per tenant (wajib)."],
-            ["name", "Nama unit organisasi (wajib)."],
-            ["type", "faculty, study_program, laboratory, department, atau other."],
-            ["parent_code", "Kode unit induk, opsional."],
-          ]
-    return [
-      { bagian: "Tata Cara", langkah: "Keterangan", kode: "", nama: "", keterangan: "" },
-      ...steps.map(([langkah, ket]) => ({
-        bagian: "Tata Cara",
-        langkah,
-        kode: "",
-        nama: "",
-        keterangan: ket,
-      })),
-      { bagian: "Arti Kolom", langkah: "", kode: "", nama: "", keterangan: "" },
-      ...fields.map(([kol, ket]) => ({
-        bagian: "Arti Kolom",
-        langkah: "",
-        kode: kol,
-        nama: "",
-        keterangan: ket,
-      })),
-    ]
   }
 
   /* ---------------- impor ---------------- */
@@ -347,7 +220,7 @@ export function AccountImportExportDialog({
       if (!code) issues.push("code wajib diisi")
       if (!name) issues.push("name wajib diisi")
       if (!tenantCode) issues.push("tenant_code wajib diisi")
-      else if (!tenantByCode.has(tenantCode)) {
+      else if (!tenantCodes.has(tenantCode)) {
         issues.push(`tenant_code "${tenantCode}" tidak ada di Katalog`)
       }
       return { row: index + 2, data, issues }
@@ -402,7 +275,9 @@ export function AccountImportExportDialog({
         const password = pick(row.data, "password", "kata_sandi")
         const orgUnit = orgUnitCode ? orgUnitByCode.get(orgUnitCode) : undefined
 
-        const existing = users.find((u) => u.email?.toLowerCase() === email.toLowerCase())
+        const existing = (existingUsers ?? users).find(
+          (u) => u.email?.toLowerCase() === email.toLowerCase(),
+        )
         if (existing) {
           await updateUser.mutateAsync({
             id: existing.id,
@@ -565,21 +440,3 @@ export function AccountImportExportDialog({
   )
 }
 
-/* ---------------- util ---------------- */
-
-function pick(row: Record<string, string>, ...keys: string[]): string {
-  for (const key of keys) {
-    const value = row[key]
-    if (value !== undefined && value !== "") return value.trim()
-  }
-  return ""
-}
-
-function csvCell(value: string): string {
-  if (/[",\n;]/.test(value)) return `"${value.replace(/"/g, '""')}"`
-  return value
-}
-
-function emptyRow(headers: readonly string[]): Record<string, string> {
-  return Object.fromEntries(headers.map((h) => [h, ""]))
-}
