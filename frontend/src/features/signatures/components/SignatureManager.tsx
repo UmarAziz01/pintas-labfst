@@ -1,15 +1,16 @@
 /**
  * @features/signatures/components/SignatureManager
  *
- * Kelola profil tanda tangan milik pengguna sendiri: unggah coretan, lihat
- * pratinjau, dan hapus.
+ * Kelola profil tanda tangan milik pengguna sendiri: unggah berkas, gores
+ * di layar, lihat pratinjau, dan hapus.
  */
 
 import { useState } from "react"
-import { Loader2, Trash2, Upload } from "lucide-react"
+import { Loader2, PenLine, Trash2, Upload } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Card,
   CardContent,
@@ -24,6 +25,7 @@ import {
   type SignatureProfile,
 } from "@/features/signatures/api/useSignatures"
 import { SignatureImage } from "./SignatureImage"
+import { SignaturePad } from "./SignaturePad"
 
 export function SignatureManager() {
   const profilesQ = useMySignatureProfiles()
@@ -33,8 +35,10 @@ export function SignatureManager() {
   const [label, setLabel] = useState("")
   const [file, setFile] = useState<File | null>(null)
   const [fileKey, setFileKey] = useState(0)
+  const [padKey, setPadKey] = useState(0)
 
   const profiles = profilesQ.data ?? []
+  const pending = create.isPending
 
   const handleUpload = async () => {
     if (!file) return
@@ -47,28 +51,27 @@ export function SignatureManager() {
     setFileKey((k) => k + 1)
   }
 
+  const handleDrawn = async (blob: Blob) => {
+    await create.mutateAsync({
+      file: new File([blob], "tanda-tangan.png", { type: "image/png" }),
+      payload: { label: label.trim() || "Tanda Tangan", source: "drawn" },
+    })
+    setLabel("")
+    setPadKey((k) => k + 1)
+  }
+
   return (
     <div className="space-y-4">
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Unggah Tanda Tangan</CardTitle>
+          <CardTitle className="text-base">Tambah Tanda Tangan</CardTitle>
           <CardDescription>
-            Gunakan gambar tanda tangan transparan (PNG atau JPEG). Gambar ini
-            dipakai pada surat yang Anda tanda tangani dan dapat diverifikasi lewat
-            QR.
+            Unggah gambar tanda tangan transparan (PNG atau JPEG), atau gores
+            langsung di layar. Tanda tangan dipakai pada surat yang Anda tanda
+            tangani dan dapat diverifikasi lewat QR.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="signature-file">Berkas Gambar *</Label>
-            <Input
-              key={fileKey}
-              id="signature-file"
-              type="file"
-              accept="image/png,image/jpeg"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            />
-          </div>
+        <CardContent className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="signature-label">Label</Label>
             <Input
@@ -78,17 +81,48 @@ export function SignatureManager() {
               onChange={(e) => setLabel(e.target.value)}
             />
           </div>
-          <Button
-            onClick={() => void handleUpload()}
-            disabled={!file || create.isPending}
-          >
-            {create.isPending ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Upload className="h-4 w-4" />
-            )}
-            Simpan Tanda Tangan
-          </Button>
+          <Tabs defaultValue="upload">
+            <TabsList className="grid w-full grid-cols-2">
+              <TabsTrigger value="upload" className="gap-1.5">
+                <Upload className="h-4 w-4" />
+                Unggah Berkas
+              </TabsTrigger>
+              <TabsTrigger value="draw" className="gap-1.5">
+                <PenLine className="h-4 w-4" />
+                Gores di Layar
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="upload" className="mt-4 space-y-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="signature-file">Berkas Gambar *</Label>
+                <Input
+                  key={fileKey}
+                  id="signature-file"
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                />
+              </div>
+              <Button
+                onClick={() => void handleUpload()}
+                disabled={!file || pending}
+              >
+                {pending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Upload className="h-4 w-4" />
+                )}
+                Simpan Tanda Tangan
+              </Button>
+            </TabsContent>
+            <TabsContent value="draw" className="mt-4">
+              <SignaturePad
+                key={padKey}
+                disabled={pending}
+                onSave={(blob) => void handleDrawn(blob)}
+              />
+            </TabsContent>
+          </Tabs>
         </CardContent>
       </Card>
 

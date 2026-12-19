@@ -529,9 +529,13 @@ def build_watermarked_signature(
         )
         y += line_height
 
-    combined = Image.alpha_composite(base, overlay).convert("RGB")
+    combined = Image.alpha_composite(base, overlay)
+    # Coretan di layar menghasilkan PNG transparan. Tanpa flatten ke putih,
+    # ``convert("RGB")`` membuang kanal alpha dan menyisakan piksel hitam.
+    flattened = Image.new("RGB", combined.size, (255, 255, 255))
+    flattened.paste(combined, mask=combined.getchannel("A"))
     buffer = io.BytesIO()
-    combined.save(buffer, format="PNG")
+    flattened.save(buffer, format="PNG")
     return buffer.getvalue()
 
 
