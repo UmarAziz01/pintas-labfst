@@ -53,7 +53,7 @@ export default function PublicTicketTrackerPage() {
               initialTicketCode={initialTicket}
               onResubmit={(ticketCode, applicantId) =>
                 navigate(
-                  `/public/requests?kode=${encodeURIComponent(ticketCode)}&nim=${encodeURIComponent(applicantId)}`,
+                  `/forms?kode=${encodeURIComponent(ticketCode)}&nim=${encodeURIComponent(applicantId)}`,
                 )
               }
             />

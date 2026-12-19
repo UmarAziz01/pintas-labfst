@@ -194,8 +194,14 @@ export function ServiceRequestDrawer({
             {request.service_label} — {request.title}
           </DrawerTitle>
           <DrawerDescription>
-            Jadwal {formatDate(request.scheduled_date)} •{" "}
-            {formatTimeRange(request.scheduled_start, request.scheduled_end)}
+            {request.scheduled_date ? (
+              <>
+                Jadwal {formatDate(request.scheduled_date)} •{" "}
+                {formatTimeRange(request.scheduled_start, request.scheduled_end)}
+              </>
+            ) : (
+              "Layanan tanpa jadwal"
+            )}
           </DrawerDescription>
         </DrawerHeader>
 
@@ -263,16 +269,33 @@ export function ServiceRequestDrawer({
                 <span className="block text-muted-foreground">Ruang Lab</span>
                 <span className="font-medium">{request.room_name ?? "-"}</span>
               </div>
-              <div>
-                <span className="block text-muted-foreground">Jadwal</span>
-                <span className="font-medium">
-                  {formatDate(request.scheduled_date)} •{" "}
-                  {formatTimeRange(request.scheduled_start, request.scheduled_end)}
-                </span>
-              </div>
+              {request.scheduled_date && (
+                <div>
+                  <span className="block text-muted-foreground">Jadwal</span>
+                  <span className="font-medium">
+                    {formatDate(request.scheduled_date)} •{" "}
+                    {formatTimeRange(request.scheduled_start, request.scheduled_end)}
+                  </span>
+                </div>
+              )}
+              {Object.keys(request.form_data ?? {}).length > 0 && (
+                <div className="sm:col-span-2">
+                  <span className="block text-muted-foreground">Isian Tambahan</span>
+                  <span className="font-medium">
+                    {Object.entries(request.form_data ?? {})
+                      .map(([key, value]) => `${key}: ${String(value)}`)
+                      .join(" • ")}
+                  </span>
+                </div>
+              )}
               <div className="sm:col-span-2">
                 <span className="block text-muted-foreground">Dosen / Verifikator</span>
                 <span className="font-medium">{request.verifier_name || "-"}</span>
+                {request.verifier_nip ? (
+                  <span className="block text-[11px] text-muted-foreground">
+                    NIP {request.verifier_nip}
+                  </span>
+                ) : null}
               </div>
               {request.assignees.length > 0 && (
                 <div className="sm:col-span-2">

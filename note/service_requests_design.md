@@ -427,8 +427,8 @@ Router: taruh di grup "Public routes (tanpa login)" di `frontend/src/app/router.
 berdampingan dengan `/public/calendar` dan `/public/verify/:qrToken` yang sudah ada.
 
 > Konvensi URL yang dipakai landing sekarang: `/public/calendar`, `/public/verify/:qrToken`.
-> Agar konsisten, opsi lain adalah `/public/requests` & `/public/track`.
-> Rekomendasi: **gunakan `/public/requests` & `/public/track`** agar seluruh halaman
+> Agar konsisten, opsi lain adalah `/forms` & `/public/track`.
+> Rekomendasi: **gunakan `/forms` & `/public/track`** agar seluruh halaman
 > publik berada di satu prefiks, dan hero landing menautkan ke sana.
 
 ### 7.2 Admin (protected)
@@ -454,7 +454,7 @@ berdampingan dengan `/public/calendar` dan `/public/verify/:qrToken` yang sudah 
   tulis timeline, sinkron stok, generate email verifikasi.
 4. **Router admin** `router.py` (protected) — endpoint tabel §5.2.
 5. **Router publik** `public_router.py` — endpoint tabel §5.1 + rate limit + anti-enumerasi.
-6. **Frontend publik** `/public/requests`, `/public/track` + CTA di landing.
+6. **Frontend publik** `/forms`, `/public/track` + CTA di landing.
 7. **Frontend admin** `/services`, `/services/:id` (tabel tracing, drawer detail, panel tindakan).
 8. **Integrasi** one-click approval email & `AssetService` untuk stok.
 
@@ -463,7 +463,7 @@ berdampingan dengan `/public/calendar` dan `/public/verify/:qrToken` yang sudah 
 ## 9. Keputusan yang Masih Perlu Dikonfirmasi
 
 1. **URL publik**: `/pengajuan` & `/lacak-tiket` (bahasa Indonesia, ramah) atau
-   `/public/requests` & `/public/track` (konsisten dengan prefiks `/public/*` yang ada).
+   `/forms` & `/public/track` (konsisten dengan prefiks `/public/*` yang ada).
 2. **Anti-enumerasi**: apakah `track` wajib `applicant_id` sebagai syarat kedua, atau cukup
    `ticket_code` + `letter_no`?
 3. **Nomor surat**: nomor urut global per kode surat (menjadi `081`, `082`, …) seperti

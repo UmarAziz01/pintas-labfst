@@ -29,11 +29,10 @@ import {
   INTERNAL_SERVICES,
   LAB_FACILITIES,
 } from "@/features/landing/data/pintasLandingData"
-import { SERVICE_CATALOG } from "@/features/service-requests/data/serviceCatalog"
 
 type Audience = "all" | "internal" | "external"
 
-const APPLY_TARGET = "/public/requests"
+const APPLY_TARGET = "/forms"
 
 const PAGE_LINKS = [
   { to: "/public/calendar", label: "Kalender Publik" },
@@ -41,16 +40,10 @@ const PAGE_LINKS = [
   { to: "/verify", label: "Verifikasi Surat QR" },
 ]
 
-// Cocokkan judul layanan di landing dengan slug di katalog pengajuan.
-const SLUG_BY_TITLE = new Map(
-  SERVICE_CATALOG.map((s) => [s.title.trim().toLowerCase(), s.slug]),
-)
-
-/** Mengembalikan link langsung ke halaman pengajuan layanan. Fallback ke halaman umum. */
-const getApplyLink = (title: string) => {
-  const slug = SLUG_BY_TITLE.get(title.trim().toLowerCase())
-  return slug ? `/public/requests/${slug}` : APPLY_TARGET
-}
+// Tiap kartu layanan di landing memakai slug katalog pengajuan, sehingga
+// tombol "Ajukan Layanan" langsung ke halaman layanan yang sesuai.
+const getApplyLink = (slug: string) =>
+  slug ? `/forms/${slug}` : APPLY_TARGET
 
 export default function HomePage() {
   useDocumentTitle("Beranda Layanan — Pintas Lab FST")
@@ -126,7 +119,7 @@ export default function HomePage() {
                   {INTERNAL_SERVICES.map((s) => (
                     <Link
                       key={s.title}
-                      to={getApplyLink(s.title)}
+                      to={getApplyLink(s.slug)}
                       className="block rounded-lg px-2 py-1.5 text-xs text-foreground hover:bg-accent transition-colors"
                     >
                       {s.title}
@@ -140,7 +133,7 @@ export default function HomePage() {
                   {EXTERNAL_SERVICES.map((s) => (
                     <Link
                       key={s.title}
-                      to={getApplyLink(s.title)}
+                      to={getApplyLink(s.slug)}
                       className="block rounded-lg px-2 py-1.5 text-xs text-foreground hover:bg-accent transition-colors"
                     >
                       {s.title}
@@ -281,7 +274,7 @@ export default function HomePage() {
                 {INTERNAL_SERVICES.map((s) => (
                   <Link
                     key={s.title}
-                    to={getApplyLink(s.title)}
+                    to={getApplyLink(s.slug)}
                     onClick={closeMenu}
                     className="block rounded-lg px-3 py-2.5 text-sm leading-snug hover:bg-accent break-words"
                   >
@@ -297,7 +290,7 @@ export default function HomePage() {
                 {EXTERNAL_SERVICES.map((s) => (
                   <Link
                     key={s.title}
-                    to={getApplyLink(s.title)}
+                    to={getApplyLink(s.slug)}
                     onClick={closeMenu}
                     className="block rounded-lg px-3 py-2.5 text-sm leading-snug hover:bg-accent break-words"
                   >
@@ -447,7 +440,7 @@ export default function HomePage() {
                       <strong className="text-foreground">Ketentuan / SOP:</strong> {srv.sop}
                     </div>
                     <Link
-                      to={getApplyLink(srv.title)}
+                      to={getApplyLink(srv.slug)}
                       className="mt-auto inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
                     >
                       Ajukan Layanan <ArrowRight className="h-3.5 w-3.5" />

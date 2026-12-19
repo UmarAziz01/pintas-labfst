@@ -11,7 +11,7 @@ import { findServiceBySlug } from "@/features/service-requests/data/serviceCatal
 import { useDocumentTitle } from "@/hooks/useDocumentTitle"
 
 /**
- * Halaman form pengajuan per jenis layanan (`/public/requests/:slug`).
+ * Halaman form pengajuan per jenis layanan (`/forms/:slug`).
  *
  * Tiap layanan punya tautan sendiri supaya pemohon dapat langsung menuju
  * formulir yang tepat tanpa memilih jenis layanan lagi.
@@ -39,7 +39,7 @@ export default function PublicServiceTypePage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <Button render={<Link to="/public/requests" />}>
+              <Button render={<Link to="/forms" />}>
                 <ArrowLeft className="h-4 w-4 mr-1.5" /> Daftar Semua Layanan
               </Button>
             </CardContent>
@@ -58,7 +58,7 @@ export default function PublicServiceTypePage() {
             subtitle={entry.description}
             icon={Ticket}
           />
-          <Button variant="outline" size="sm" render={<Link to="/public/requests" />}>
+          <Button variant="outline" size="sm" render={<Link to="/forms" />}>
             <ArrowLeft className="h-4 w-4 mr-1.5" /> Daftar Layanan
           </Button>
         </div>

@@ -40,6 +40,7 @@ class ServiceTypeCreateRequest(BaseModel):
     requires_tools: bool = False
     requires_room: bool = True
     requires_members: bool = False
+    requires_schedule: bool = True
     is_active: bool = True
 
 
@@ -55,6 +56,7 @@ class ServiceTypeUpdateRequest(BaseModel):
     requires_tools: bool | None = None
     requires_room: bool | None = None
     requires_members: bool | None = None
+    requires_schedule: bool | None = None
     is_active: bool | None = None
 
 
@@ -113,12 +115,14 @@ class ServiceRequestCreateRequest(BaseModel):
     applicant_org: str | None = Field(default=None, max_length=150)
     org_unit_id: uuid.UUID | None = None
     room_id: uuid.UUID | None = None
-    scheduled_date: date
+    scheduled_date: date | None = None
     scheduled_start: time | None = None
     scheduled_end: time | None = None
+    verifier_user_id: uuid.UUID | None = None
     verifier_name: str | None = Field(default=None, max_length=150)
     verifier_email: str | None = Field(default=None, max_length=200)
     nomor_surat_pengantar: str | None = Field(default=None, max_length=60)
+    form_data: dict[str, Any] = Field(default_factory=dict)
     items: list[RequestItemInput] = Field(default_factory=list)
     assignees: list[AssigneeInput] = Field(default_factory=list)
     members: list[MemberInput] = Field(default_factory=list)
@@ -132,6 +136,7 @@ class ServiceRequestUpdateRequest(BaseModel):
     scheduled_date: date | None = None
     scheduled_start: time | None = None
     scheduled_end: time | None = None
+    verifier_user_id: uuid.UUID | None = None
     verifier_name: str | None = Field(default=None, max_length=150)
     verifier_email: str | None = Field(default=None, max_length=200)
     applicant_email: str | None = Field(default=None, max_length=200)
@@ -187,11 +192,13 @@ class PublicServiceRequestCreate(BaseModel):
     applicant_phone: str | None = Field(default=None, max_length=30)
     applicant_org: str | None = Field(default=None, max_length=150)
     room_id: uuid.UUID | None = None
-    scheduled_date: date
+    scheduled_date: date | None = None
     scheduled_start: time | None = None
     scheduled_end: time | None = None
+    verifier_user_id: uuid.UUID | None = None
     verifier_name: str | None = Field(default=None, max_length=150)
     verifier_email: str | None = Field(default=None, max_length=200)
+    form_data: dict[str, Any] = Field(default_factory=dict)
     items: list[RequestItemInput] = Field(default_factory=list)
     assignees: list[AssigneeInput] = Field(default_factory=list)
     members: list[MemberInput] = Field(default_factory=list)

@@ -71,6 +71,7 @@ from app.modules.service_requests.models import (
 )
 from app.modules.service_requests.repository import ServiceRequestRepository
 from app.modules.users.service import MemberService
+from app.modules.users.verifiers import resolve_verifier
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +89,7 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_tools": True,
         "requires_room": True,
         "requires_members": False,
+        "requires_schedule": True,
     },
     {
         "category": "internal",
@@ -99,6 +101,7 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_tools": True,
         "requires_room": True,
         "requires_members": False,
+        "requires_schedule": True,
     },
     {
         "category": "internal",
@@ -110,6 +113,7 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_tools": True,
         "requires_room": True,
         "requires_members": False,
+        "requires_schedule": True,
     },
     {
         "category": "internal",
@@ -121,6 +125,7 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_tools": False,
         "requires_room": True,
         "requires_members": False,
+        "requires_schedule": True,
     },
     {
         "category": "internal",
@@ -132,6 +137,7 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_tools": True,
         "requires_room": True,
         "requires_members": False,
+        "requires_schedule": True,
     },
     {
         "category": "internal",
@@ -143,6 +149,7 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_tools": False,
         "requires_room": True,
         "requires_members": False,
+        "requires_schedule": True,
     },
     {
         "category": "internal",
@@ -154,6 +161,7 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_tools": False,
         "requires_room": True,
         "requires_members": True,
+        "requires_schedule": True,
     },
     {
         "category": "external",
@@ -165,6 +173,7 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_tools": True,
         "requires_room": True,
         "requires_members": False,
+        "requires_schedule": True,
     },
     {
         "category": "external",
@@ -176,6 +185,7 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_tools": True,
         "requires_room": True,
         "requires_members": False,
+        "requires_schedule": True,
     },
     {
         "category": "external",
@@ -187,6 +197,7 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_tools": True,
         "requires_room": True,
         "requires_members": False,
+        "requires_schedule": True,
     },
     {
         "category": "external",
@@ -198,6 +209,19 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_tools": True,
         "requires_room": True,
         "requires_members": False,
+        "requires_schedule": True,
+    },
+    {
+        "category": "internal",
+        "code": "BEBAS",
+        "sub_type": None,
+        "label": "Surat Keterangan Bebas Tanggungan Lab",
+        "pool": None,
+        "needs_approval": True,
+        "requires_tools": False,
+        "requires_room": False,
+        "requires_members": False,
+        "requires_schedule": False,
     },
 ]
 
@@ -273,13 +297,31 @@ class ServiceRequestService:
         return [serialize_service_type(row) for row in rows]
 
     async def ensure_default_service_types(self, tenant_id: uuid.UUID) -> None:
-        """Isi katalog jenis layanan bila tenant belum punya satu pun."""
-        existing = await self.repo.list_service_types(tenant_id, is_active=None)
-        if existing:
-            return
+        """Pastikan katalog jenis layanan memuat seluruh entri bawaan.
+
+        Entri yang sudah pernah dihapus (soft delete) tidak di-seed ulang,
+        sehingga jenis layanan yang sengaja dihapus admin tidak muncul lagi.
+        """
+        from sqlalchemy import select
+
         from app.modules.service_requests.models import ServiceType
 
-        for definition in DEFAULT_SERVICE_TYPES:
+        rows = (
+            await self.db.execute(
+                select(ServiceType.category, ServiceType.code, ServiceType.sub_type).where(
+                    ServiceType.tenant_id == tenant_id
+                )
+            )
+        ).all()
+        existing = {(row.category, row.code, row.sub_type) for row in rows}
+        missing = [
+            definition
+            for definition in DEFAULT_SERVICE_TYPES
+            if (definition["category"], definition["code"], definition["sub_type"]) not in existing
+        ]
+        if not missing:
+            return
+        for definition in missing:
             self.db.add(ServiceType(tenant_id=tenant_id, **definition))
         await self.db.flush()
 
@@ -314,6 +356,7 @@ class ServiceRequestService:
             requires_tools=payload.get("requires_tools", False),
             requires_room=payload.get("requires_room", True),
             requires_members=payload.get("requires_members", False),
+            requires_schedule=payload.get("requires_schedule", True),
             is_active=payload.get("is_active", True),
         )
         self.db.add(row)
@@ -336,6 +379,7 @@ class ServiceRequestService:
             "requires_tools",
             "requires_room",
             "requires_members",
+            "requires_schedule",
             "is_active",
         ):
             if field in payload and payload[field] is not None:
@@ -433,6 +477,44 @@ class ServiceRequestService:
             room_name=room_name,
         )
 
+    async def _resolve_verifier(
+        self, tenant_id: uuid.UUID, payload: dict[str, Any], *, db_only: bool
+    ) -> dict[str, Any]:
+        """Tentukan data pembimbing dari basis data pengguna.
+
+        Pemohon hanya memilih dari daftar yang sudah ada, jadi nama, email,
+        dan NIP selalu disalin dari ``users``/``member_profiles`` — bukan
+        dari ketikan klien. Kalau ``verifier_user_id`` tidak diberikan
+        tetapi nama/email dikirim, payload ditolak (mode ``db_only``).
+        """
+        verifier_user_id = payload.get("verifier_user_id")
+        name = (payload.get("verifier_name") or "").strip() or None
+        email = (payload.get("verifier_email") or "").strip() or None
+
+        if verifier_user_id is None:
+            if db_only and (name or email):
+                raise BadRequestError(
+                    "Pembimbing harus dipilih dari daftar yang tersedia."
+                )
+            return {
+                "verifier_user_id": None,
+                "verifier_name": name,
+                "verifier_email": email,
+                "verifier_nip": None,
+            }
+
+        verifier = await resolve_verifier(self.db, tenant_id, uuid.UUID(str(verifier_user_id)))
+        if verifier is None:
+            raise BadRequestError(
+                "Pembimbing yang dipilih tidak tersedia. Pilih dari daftar yang tersedia."
+            )
+        return {
+            "verifier_user_id": uuid.UUID(verifier["id"]),
+            "verifier_name": verifier["name"],
+            "verifier_email": verifier["email"],
+            "verifier_nip": verifier["nip"],
+        }
+
     async def create_request(
         self,
         tenant_id: uuid.UUID,
@@ -440,6 +522,7 @@ class ServiceRequestService:
         *,
         current_user: CurrentUser | None = None,
         include_tracking_token: bool = False,
+        db_only_verifier: bool = False,
     ) -> dict[str, Any]:
         """Buat tiket pengajuan baru dan terbitkan nomor surat."""
         service_type = await self.repo.get_service_type(
@@ -453,15 +536,21 @@ class ServiceRequestService:
         year = datetime.now(UTC).year
         items_payload = list(payload.get("items") or [])
         members_payload = list(payload.get("members") or [])
+        scheduled_date = payload.get("scheduled_date")
 
         self._validate_members(service_type, members_payload)
         self._validate_item_pools(service_type, items_payload)
+
+        # Jenis layanan tanpa jadwal (mis. surat bebas tanggungan) tidak butuh
+        # tanggal; sisanya wajib punya tanggal penggunaan.
+        if service_type.requires_schedule and scheduled_date is None:
+            raise BadRequestError("Tanggal penggunaan wajib diisi untuk layanan ini.")
 
         # Anti-bentrok: ruang lab tidak boleh dipakai dua tiket pada jam sama.
         await self._assert_room_available(
             tenant_id,
             room_id=payload.get("room_id"),
-            scheduled_date=payload["scheduled_date"],
+            scheduled_date=scheduled_date,
             scheduled_start=payload.get("scheduled_start"),
             scheduled_end=payload.get("scheduled_end"),
         )
@@ -490,6 +579,10 @@ class ServiceRequestService:
             PICKUP_NOT_TAKEN if (requires_tools and items_payload) else PICKUP_NOT_REQUIRED
         )
 
+        verifier = await self._resolve_verifier(
+            tenant_id, payload, db_only=db_only_verifier
+        )
+
         request = ServiceRequest(
             tenant_id=tenant_id,
             ticket_code=ticket_code,
@@ -509,11 +602,14 @@ class ServiceRequestService:
             requester_user_id=uuid.UUID(current_user.user_id) if current_user else None,
             org_unit_id=payload.get("org_unit_id"),
             room_id=payload.get("room_id"),
-            scheduled_date=payload["scheduled_date"],
+            scheduled_date=scheduled_date,
             scheduled_start=payload.get("scheduled_start"),
             scheduled_end=payload.get("scheduled_end"),
-            verifier_name=payload.get("verifier_name") or None,
-            verifier_email=payload.get("verifier_email") or None,
+            form_data=payload.get("form_data") or {},
+            verifier_user_id=verifier["verifier_user_id"],
+            verifier_name=verifier["verifier_name"],
+            verifier_email=verifier["verifier_email"],
+            verifier_nip=verifier["verifier_nip"],
             nomor_surat_pengantar=payload.get("nomor_surat_pengantar") or None,
             approval_status=APPROVAL_PENDING,
             pickup_status=pickup_status,
@@ -633,7 +729,7 @@ class ServiceRequestService:
         tenant_id: uuid.UUID,
         *,
         room_id: uuid.UUID | None,
-        scheduled_date: date,
+        scheduled_date: date | None,
         scheduled_start: time | None = None,
         scheduled_end: time | None = None,
         exclude_request_id: uuid.UUID | None = None,
@@ -642,6 +738,8 @@ class ServiceRequestService:
         """Pastikan ruang lab bebas pada jadwal tersebut (anti-bentrok)."""
         if room_id is None:
             return
+        if scheduled_date is None:
+            raise BadRequestError("Tanggal penggunaan wajib diisi bila ruang dipilih.")
         conflicts = await self.repo.find_room_conflicts(
             tenant_id,
             room_id=room_id,
@@ -949,14 +1047,26 @@ class ServiceRequestService:
             "scheduled_date",
             "scheduled_start",
             "scheduled_end",
-            "verifier_name",
-            "verifier_email",
             "applicant_email",
             "applicant_phone",
             "nomor_surat_pengantar",
         ):
             if field in payload and payload[field] is not None:
                 setattr(request, field, payload[field])
+
+        if payload.get("verifier_user_id") is not None:
+            verifier = await self._resolve_verifier(
+                tenant_id, payload, db_only=False
+            )
+            request.verifier_user_id = verifier["verifier_user_id"]
+            request.verifier_name = verifier["verifier_name"]
+            request.verifier_email = verifier["verifier_email"]
+            request.verifier_nip = verifier["verifier_nip"]
+        else:
+            for field in ("verifier_name", "verifier_email"):
+                if field in payload and payload[field] is not None:
+                    setattr(request, field, payload[field])
+
         await self.db.flush()
         return await self._serialize_detail(request, room_name)
 
@@ -1576,15 +1686,20 @@ class ServiceRequestService:
             "applicant_batch": request.applicant_batch,
             "applicant_org": request.applicant_org,
             "room_id": str(request.room_id) if request.room_id else None,
-            "scheduled_date": request.scheduled_date.isoformat(),
+            "scheduled_date": (
+                request.scheduled_date.isoformat() if request.scheduled_date else None
+            ),
             "scheduled_start": (
                 request.scheduled_start.strftime("%H:%M") if request.scheduled_start else None
             ),
             "scheduled_end": (
                 request.scheduled_end.strftime("%H:%M") if request.scheduled_end else None
             ),
+            "form_data": request.form_data or {},
+            "verifier_user_id": str(request.verifier_user_id) if request.verifier_user_id else None,
             "verifier_name": request.verifier_name,
             "verifier_email": request.verifier_email,
+            "verifier_nip": request.verifier_nip,
             "items": [serialize_request_item(item) for item in items],
             "members": [serialize_member(member) for member in members],
             "assignees": [serialize_assignee(item) for item in assignees],

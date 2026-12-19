@@ -149,7 +149,7 @@ export default function ServiceRequestsPage() {
             <Search className="h-4 w-4 text-teal-700" />
             Cek Status Tiket (Tampilan Pemohon)
           </Button>
-          <Button render={<Link to="/public/requests" />}>
+          <Button render={<Link to="/forms" />}>
             <Plus className="h-4 w-4" />
             Form Pengajuan Publik (Tanpa Login)
           </Button>

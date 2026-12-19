@@ -95,7 +95,7 @@ export default function PublicServiceRequestPage() {
                 {internal.map((entry) => (
                   <Link
                     key={entry.slug}
-                    to={`/public/requests/${entry.slug}`}
+                    to={`/forms/${entry.slug}`}
                     className="group flex items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2 text-xs transition-colors hover:border-primary/40 hover:bg-accent"
                   >
                     <span className="font-medium">{entry.title}</span>
@@ -113,7 +113,7 @@ export default function PublicServiceRequestPage() {
                 {external.map((entry) => (
                   <Link
                     key={entry.slug}
-                    to={`/public/requests/${entry.slug}`}
+                    to={`/forms/${entry.slug}`}
                     className="group flex items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2 text-xs transition-colors hover:border-primary/40 hover:bg-accent"
                   >
                     <span className="font-medium">{entry.title}</span>

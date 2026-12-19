@@ -196,7 +196,7 @@ export function PublicTicketTracker({
           <p className="text-[11px] text-muted-foreground">
             Belum punya pengajuan?{" "}
             <Link
-              to="/public/requests"
+              to="/forms"
               className="font-medium text-primary underline underline-offset-4"
             >
               Ajukan layanan sekarang

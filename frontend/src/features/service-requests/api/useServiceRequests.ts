@@ -110,6 +110,7 @@ export interface ServiceType {
   requires_tools: boolean
   requires_room: boolean
   requires_members: boolean
+  requires_schedule: boolean
   is_active: boolean
 }
 
@@ -186,9 +187,11 @@ export interface ServiceRequest {
   scheduled_date: string | null
   scheduled_start: string | null
   scheduled_end: string | null
+  form_data: Record<string, unknown>
   verifier_user_id: string | null
   verifier_name: string | null
   verifier_email: string | null
+  verifier_nip: string | null
   approval_status: ApprovalStatus
   approved_at: string | null
   rejection_reason: string | null
@@ -270,9 +273,14 @@ export interface PublicServiceRequestInput {
   applicant_phone?: string | null
   applicant_org?: string | null
   room_id?: string | null
-  scheduled_date: string
+  /** Wajib untuk layanan berjadwal; kosong untuk layanan tanpa jadwal. */
+  scheduled_date?: string | null
   scheduled_start?: string | null
   scheduled_end?: string | null
+  /** Isian khas per jenis layanan (mis. "keperluan"). */
+  form_data?: Record<string, unknown>
+  /** ID pengguna pembimbing — diambil dari daftar yang tersedia di server. */
+  verifier_user_id?: string | null
   verifier_name?: string | null
   /** Email verifikator — dipakai untuk mengirim email persetujuan satu-klik. */
   verifier_email?: string | null
@@ -315,11 +323,14 @@ export interface PublicPrefillResult {
   applicant_batch: string | null
   applicant_org: string | null
   room_id: string | null
-  scheduled_date: string
+  scheduled_date: string | null
   scheduled_start: string | null
   scheduled_end: string | null
+  form_data: Record<string, unknown>
+  verifier_user_id: string | null
   verifier_name: string | null
   verifier_email: string | null
+  verifier_nip: string | null
   items: ServiceRequestItem[]
   members: ServiceRequestMember[]
   assignees: ServiceRequestAssignee[]

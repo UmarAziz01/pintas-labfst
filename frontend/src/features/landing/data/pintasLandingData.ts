@@ -24,54 +24,76 @@ export const LAB_FACILITIES = [
 
 export const INTERNAL_SERVICES = [
   {
+    slug: "praktikum",
     title: "Praktikum",
     desc: "Penjadwalan ruang, modul praktikum, dan presensi sesi laboratorium mahasiswa.",
     sop: "Pengajuan jadwal minimal H-7 semester berjalan melalui Koordinator Aslab & Kalab.",
   },
   {
+    slug: "penelitian-mahasiswa",
     title: "Penelitian Mahasiswa",
     desc: "Akses fasilitas lab dan pendampingan riset tugas akhir/skripsi mahasiswa.",
     sop: "Wajib melampirkan persetujuan Dosen Pembimbing dan verifikasi bebas tanggungan.",
   },
   {
+    slug: "penelitian-dosen",
     title: "Penelitian Dosen",
     desc: "Dukungan ruang, alat riset, serta izin penggunaan fasilitas untuk hibah/penelitian dosen.",
     sop: "Pengajuan melalui surat tugas penelitian dan penjadwalan slot anti-bentrok.",
   },
   {
+    slug: "peminjaman-alat-lapangan",
     title: "Peminjaman Alat ke Lapangan",
     desc: "Peminjaman instrumen ukur atau perangkat portabel untuk survei/praktik lapangan.",
     sop: "Serah terima QR check-out dan inspeksi kondisi fisik saat pengembalian.",
   },
   {
+    slug: "peminjaman-ruang",
     title: "Peminjaman Ruang & Fasilitas Non Praktikum",
     desc: "Penggunaan ruang lab untuk seminar, workshop, rapat himpunan, atau sertifikasi.",
     sop: "Disetujui berjenjang oleh pengelola unit tanpa mengganggu jadwal kuliah.",
   },
   {
-    title: "Izin Lembur",
-    desc: "Permohonan akses laboratorium di luar jam operasional reguler atau akhir pekan.",
+    slug: "izin-lembur-individu",
+    title: "Izin Lembur Individu",
+    desc: "Permohonan akses laboratorium di luar jam operasional reguler oleh satu pemohon.",
     sop: "Wajib mendapatkan persetujuan Dosen PJ & Kepala Lab sebelum jam kerja berakhir.",
+  },
+  {
+    slug: "izin-lembur-kolektif",
+    title: "Izin Lembur Kolektif",
+    desc: "Permohonan akses laboratorium di luar jam operasional reguler untuk sebuah tim.",
+    sop: "Pemohon sebagai ketua tim, wajib menyertakan persetujuan Dosen PJ & Kepala Lab.",
+  },
+  {
+    slug: "surat-bebas-tanggungan",
+    title: "Surat Keterangan Bebas Tanggungan Lab",
+    desc: "Pengajuan surat keterangan bebas tanggungan laboratorium untuk pengajuan wisuda atau proposal penelitian.",
+    sop: "Seluruh pengajuan sebelumnya wajib bebas tanggungan, lalu surat diterbitkan petugas.",
   },
 ] as const
 
 export const EXTERNAL_SERVICES = [
   {
+    slug: "praktikum-eksternal",
     title: "Praktikum Eksternal",
     desc: "Layanan pelaksanaan praktikum bagi sekolah mitra atau institusi pendidikan luar.",
     sop: "Pendaftaran akun eksternal, konfirmasi jadwal publik, dan surat pengantar instansi.",
   },
   {
+    slug: "penelitian-eksternal",
     title: "Penelitian Eksternal",
     desc: "Pemanfaatan fasilitas riset laboratorium oleh peneliti luar atau alumni.",
     sop: "Verifikasi identitas eksternal, persetujuan Kalab, dan kepatuhan K3 lab.",
   },
   {
+    slug: "pengujian",
     title: "Pengujian",
     desc: "Layanan uji sampel (F-06), kalibrasi, atau analisis teknis sesuai standar lab.",
     sop: "Input form sampel dinamis, pelacakan status pengujian, dan terbit hasil ber-QR.",
   },
   {
+    slug: "peminjaman-alat-eksternal",
     title: "Peminjaman Alat Eksternal",
     desc: "Peminjaman perangkat khusus yang dibuka untuk pihak eksternal sesuai aturan booking.",
     sop: "Hanya tersedia pada aset dengan izin `external` dan jaminan serah terima.",

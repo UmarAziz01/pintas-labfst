@@ -140,8 +140,8 @@ export function AppRouter() {
 
           {/* Public routes (tanpa login) */}
           <Route path="/public/calendar" element={<PublicCalendarPage />} />
-          <Route path="/public/requests" element={<PublicServiceRequestPage />} />
-          <Route path="/public/requests/:slug" element={<PublicServiceTypePage />} />
+          <Route path="/forms" element={<PublicServiceRequestPage />} />
+          <Route path="/forms/:slug" element={<PublicServiceTypePage />} />
           <Route path="/public/track" element={<PublicTicketTrackerPage />} />
           <Route path="/public/verify/:qrToken" element={<VerifyDocumentPage />} />
           <Route path="/verify" element={<QrScannerPage />} />

@@ -35,7 +35,10 @@ export interface PublicVerifier {
   id: string
   name: string
   email: string
-  role_code: string
+  nip: string | null
+  member_group: string | null
+  role_code: string | null
+  role_codes: string[]
 }
 
 export interface OneClickApprovalInfo {

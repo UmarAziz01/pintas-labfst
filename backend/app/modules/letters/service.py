@@ -94,6 +94,7 @@ from app.modules.letters.service_folders import (
     folder_slug_for_service,
 )
 from app.modules.service_requests.models import (
+    CLEARANCE_SERVICE_CODES,
     LIABILITY_COMPLETE,
     STATUS_APPROVED,
     STATUS_CANCELLED,
@@ -1702,16 +1703,22 @@ class LettersService:
         )
         if not requests and applicant_name:
             requests = await self._requests_by_name(tenant_id, applicant_name)
-        if not requests:
-            outstanding.append(
-                "Belum ada pengajuan layanan yang tercatat untuk pemohon."
-            )
+        counted = 0
         for request in requests:
+            # Tiket pengajuan surat bebas tanggungan tidak boleh menghitung
+            # dirinya sebagai tanggungan yang menggagalkan penerbitan surat.
+            if request.service_code in CLEARANCE_SERVICE_CODES:
+                continue
+            counted += 1
             if request.liability_status != LIABILITY_COMPLETE:
                 outstanding.append(
                     f"Pengajuan {request.ticket_code} ({request.title}) belum bebas "
                     f"tanggungan (status tanggungan: {request.liability_status})."
                 )
+        if counted == 0:
+            outstanding.append(
+                "Belum ada pengajuan layanan yang tercatat untuk pemohon."
+            )
 
         outputs, _ = await self.repo.list_research_outputs(
             tenant_id,
@@ -1753,6 +1760,36 @@ class LettersService:
             ServiceRequest.applicant_name == applicant_name.strip(),
         )
         return list((await self.db.execute(stmt)).scalars().all())
+
+    async def _clearance_request_id(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        requester_user_id: uuid.UUID | None = None,
+        applicant_id: str | None = None,
+        applicant_name: str | None = None,
+    ) -> uuid.UUID | None:
+        """Tiket pengajuan surat bebas tanggungan milik pemohon (jika ada).
+
+        Surat yang diterbitkan ditautkan ke tiket ini supaya jejaknya
+        (tiket → surat) tetap satu arah.
+        """
+        requests = await self.repo.list_service_requests_for(
+            tenant_id,
+            requester_user_id=requester_user_id,
+            applicant_id=applicant_id,
+        )
+        if not requests and applicant_name:
+            requests = await self._requests_by_name(tenant_id, applicant_name)
+        candidates = [
+            request
+            for request in requests
+            if request.service_code in CLEARANCE_SERVICE_CODES
+            and request.status not in (STATUS_CANCELLED, STATUS_REJECTED)
+        ]
+        if not candidates:
+            return None
+        return max(candidates, key=lambda request: request.created_at).id
 
     async def issue_clearance_letter(
         self,
@@ -1801,6 +1838,13 @@ class LettersService:
         if applicant_id and "applicant_id" not in body_data:
             body_data["applicant_id"] = applicant_id
 
+        source_request_id = await self._clearance_request_id(
+            tenant_id,
+            requester_user_id=requester_user_id,
+            applicant_id=applicant_id,
+            applicant_name=applicant_name,
+        )
+
         letter = await self.create_letter(
             tenant_id,
             {
@@ -1808,6 +1852,7 @@ class LettersService:
                 "subject": "Surat Bebas Tanggungan Laboratorium",
                 "recipients": payload.get("recipients") or [],
                 "body_data": body_data,
+                "source_service_request_id": source_request_id,
             },
         )
         issued = await self.issue_letter(

@@ -254,9 +254,20 @@ class ServiceRequestRepository:
         if service_code:
             filters.append(ServiceRequest.service_code == service_code.strip().upper())
         if date_from:
-            filters.append(ServiceRequest.scheduled_date >= date_from)
+            # Tiket tanpa jadwal (mis. surat bebas tanggungan) tetap ditampilkan.
+            filters.append(
+                or_(
+                    ServiceRequest.scheduled_date.is_(None),
+                    ServiceRequest.scheduled_date >= date_from,
+                )
+            )
         if date_to:
-            filters.append(ServiceRequest.scheduled_date <= date_to)
+            filters.append(
+                or_(
+                    ServiceRequest.scheduled_date.is_(None),
+                    ServiceRequest.scheduled_date <= date_to,
+                )
+            )
         if requester_user_id is not None:
             filters.append(ServiceRequest.requester_user_id == requester_user_id)
         if search:

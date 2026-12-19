@@ -41,6 +41,13 @@ const CATEGORY_OPTIONS: { value: ServiceCategory; label: string }[] = [
   { value: "external", label: "Eksternal (Mitra / Instansi Luar)" },
 ]
 
+/** Keperluan surat bebas tanggungan — disimpan pada ``form_data``. */
+const CLEARANCE_PURPOSE_OPTIONS: { value: string; label: string }[] = [
+  { value: "praktikum", label: "Praktikum" },
+  { value: "penelitian", label: "Penelitian" },
+  { value: "pengujian", label: "Pengujian" },
+]
+
 const YEAR = new Date().getFullYear()
 
 /**
@@ -62,7 +69,7 @@ export function PublicServiceRequestForm({
   prefill?: PublicPrefillResult | null
   /**
    * Jenis layanan yang terkunci — dipakai pada halaman per layanan
-   * (`/public/requests/:slug`) supaya kategori & jenis layanan tidak
+   * (`/forms/:slug`) supaya kategori & jenis layanan tidak
    * perlu dipilih lagi.
    */
   lockedService?: {
@@ -96,6 +103,8 @@ export function PublicServiceRequestForm({
   const [members, setMembers] = useState<MemberDraft[]>([])
   const [items, setItems] = useState<ItemDraft[]>([])
   const [website, setWebsite] = useState("")
+  /** Keperluan surat bebas tanggungan (jenis layanan BEBAS). */
+  const [clearancePurpose, setClearancePurpose] = useState("")
   /** Pratinjau nomor surat, diikat ke kode layanan agar tidak tertinggal. */
   const [letterPreview, setLetterPreview] = useState<{
     code: string
@@ -133,12 +142,15 @@ export function PublicServiceRequestForm({
     setApplicantBatch(prefill.applicant_batch ?? "")
     setApplicantOrg(prefill.applicant_org ?? "")
     setTitle(prefill.title)
+    setVerifierId(prefill.verifier_user_id ?? "")
     setVerifierName(prefill.verifier_name ?? "")
     setVerifierEmail(prefill.verifier_email ?? "")
     setRoomId(prefill.room_id ?? "")
-    setScheduledDate(prefill.scheduled_date)
+    setScheduledDate(prefill.scheduled_date ?? "")
     setScheduledStart(prefill.scheduled_start ?? "09:00")
     setScheduledEnd(prefill.scheduled_end ?? "12:00")
+    const purpose = prefill.form_data?.keperluan
+    setClearancePurpose(typeof purpose === "string" ? purpose : "")
     setMembers(
       prefill.members.map((m) => ({ name: m.name, member_id: m.member_id ?? "" })),
     )
@@ -205,6 +217,13 @@ export function PublicServiceRequestForm({
   const isFieldActivity =
     selectedType?.code === "PAL" || selectedType?.code === "PAL-EKS"
 
+  /** Jenis layanan tanpa jadwal (mis. surat bebas tanggungan). */
+  const requiresSchedule = selectedType?.requires_schedule ?? true
+  /** Jenis layanan yang memakai alokasi stok alat. */
+  const showsTools = !selectedType || pool !== null
+  const isPracticum = selectedType?.code === "P" || selectedType?.code === "P-EKS"
+  const isClearance = selectedType?.code === "BEBAS"
+
   const roomOptions = useMemo(
     () => [
       {
@@ -238,7 +257,12 @@ export function PublicServiceRequestForm({
       ...(verifiersQ.data ?? []).map((v) => ({
         value: v.id,
         label: v.name,
-        description: `${v.role_code} • ${v.email}`,
+        description: [
+          v.role_codes.join(", ") || v.role_code || "Dosen",
+          v.nip ? `NIP ${v.nip}` : null,
+        ]
+          .filter(Boolean)
+          .join(" • "),
       })),
     ],
     [verifiersQ.data],
@@ -253,6 +277,12 @@ export function PublicServiceRequestForm({
     )
     if (match) setVerifierId(match.id)
   }, [verifierId, verifierEmail, verifierName, verifiersQ.data])
+
+  /** Detail pembimbing terpilih — diambil dari daftar, bukan diketik manual. */
+  const selectedVerifier = useMemo(
+    () => (verifiersQ.data ?? []).find((v) => v.id === verifierId) ?? null,
+    [verifiersQ.data, verifierId],
+  )
 
   const practicumProgramOptions = useMemo(
     () =>
@@ -361,9 +391,11 @@ export function PublicServiceRequestForm({
       applicant_phone: applicantPhone.trim() || null,
       applicant_org: applicantOrg.trim() || null,
       room_id: roomId || null,
-      scheduled_date: scheduledDate,
-      scheduled_start: scheduledStart || null,
-      scheduled_end: scheduledEnd || null,
+      scheduled_date: requiresSchedule ? scheduledDate : null,
+      scheduled_start: requiresSchedule ? scheduledStart || null : null,
+      scheduled_end: requiresSchedule ? scheduledEnd || null : null,
+      form_data: clearancePurpose ? { keperluan: clearancePurpose } : {},
+      verifier_user_id: verifierId || null,
       verifier_name: verifierName.trim() || null,
       verifier_email: verifierEmail.trim() || null,
       items: payloadItems,
@@ -374,7 +406,7 @@ export function PublicServiceRequestForm({
     onSuccess?.({ ticket_code: result.ticket_code, letter_no: result.letter_no })
   }
 
-  const requiresMembers = selectedType?.code === "L" && selectedType?.sub_type === "Kolektif"
+  const requiresMembers = selectedType?.requires_members ?? false
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
@@ -562,51 +594,68 @@ export function PublicServiceRequestForm({
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      {isPracticum && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Label htmlFor="form-practicum-program" className="text-xs">
+              Program Studi Praktikum
+            </Label>
+            <OptionSelect
+              id="form-practicum-program"
+              value={practicumProgramId}
+              onChange={(v) => {
+                setPracticumProgramId(v)
+                setPracticumCourseId("")
+              }}
+              options={practicumProgramOptions}
+              placeholder={
+                practicumProgramsQ.isLoading
+                  ? "Memuat program studi..."
+                  : "Pilih program studi"
+              }
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="form-practicum-course" className="text-xs">
+              Judul Acara Praktikum
+            </Label>
+            <OptionSelect
+              id="form-practicum-course"
+              value={practicumCourseId}
+              onChange={setPracticumCourseId}
+              options={practicumCourseOptions}
+              disabled={!practicumProgramId}
+              placeholder={
+                !practicumProgramId
+                  ? "Pilih program studi terlebih dahulu"
+                  : practicumCoursesQ.isLoading
+                    ? "Memuat judul acara..."
+                    : "Pilih judul acara"
+              }
+            />
+          </div>
+        </div>
+      )}
+
+      {isClearance && (
         <div className="space-y-1">
-          <Label htmlFor="form-practicum-program" className="text-xs">
-            Program Studi Praktikum
+          <Label htmlFor="form-clearance-purpose" className="text-xs">
+            Keperluan Surat *
           </Label>
           <OptionSelect
-            id="form-practicum-program"
-            value={practicumProgramId}
-            onChange={(v) => {
-              setPracticumProgramId(v)
-              setPracticumCourseId("")
-            }}
-            options={practicumProgramOptions}
-            placeholder={
-              practicumProgramsQ.isLoading
-                ? "Memuat program studi..."
-                : "Pilih program studi"
-            }
+            id="form-clearance-purpose"
+            value={clearancePurpose}
+            onChange={setClearancePurpose}
+            options={CLEARANCE_PURPOSE_OPTIONS}
+            placeholder="Pilih keperluan..."
           />
         </div>
-        <div className="space-y-1">
-          <Label htmlFor="form-practicum-course" className="text-xs">
-            Judul Acara Praktikum
-          </Label>
-          <OptionSelect
-            id="form-practicum-course"
-            value={practicumCourseId}
-            onChange={setPracticumCourseId}
-            options={practicumCourseOptions}
-            disabled={!practicumProgramId}
-            placeholder={
-              !practicumProgramId
-                ? "Pilih program studi terlebih dahulu"
-                : practicumCoursesQ.isLoading
-                  ? "Memuat judul acara..."
-                  : "Pilih judul acara"
-            }
-          />
-        </div>
-      </div>
+      )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-1">
           <Label htmlFor="form-title" className="text-xs">
-            Mata Kuliah / Judul Acara / Penelitian *
+            {isClearance ? "Judul Kegiatan *" : "Mata Kuliah / Judul Acara / Penelitian *"}
           </Label>
           <Input
             id="form-title"
@@ -627,120 +676,126 @@ export function PublicServiceRequestForm({
             options={verifierOptions}
             placeholder={verifiersQ.isLoading ? "Memuat verifikator..." : "Pilih verifikator"}
           />
-          {verifierEmail && (
+          {selectedVerifier && (
             <p className="text-[11px] text-muted-foreground">
-              Email verifikator: {verifierEmail}
+              {[selectedVerifier.nip ? `NIP ${selectedVerifier.nip}` : null, selectedVerifier.email]
+                .filter(Boolean)
+                .join(" • ")}
             </p>
           )}
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="space-y-1">
-          <Label htmlFor="form-room" className="text-xs">
-            Ruang Lab / Lokasi *
-          </Label>
-          <OptionSelect
-            id="form-room"
-            value={roomId}
-            onChange={setRoomId}
-            options={roomOptions}
-          />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="form-date" className="text-xs">
-            Tanggal Kegiatan *
-          </Label>
-          <Input
-            id="form-date"
-            type="date"
-            value={scheduledDate}
-            onChange={(e) => setScheduledDate(e.target.value)}
-            required
-          />
-        </div>
-        <div className="space-y-1">
-          <Label className="text-xs">Jam Kegiatan *</Label>
-          <div className="flex items-center gap-1">
-            <Input
-              type="time"
-              value={scheduledStart}
-              onChange={(e) => setScheduledStart(e.target.value)}
-              aria-label="Jam mulai"
-            />
-            <Input
-              type="time"
-              value={scheduledEnd}
-              onChange={(e) => setScheduledEnd(e.target.value)}
-              aria-label="Jam selesai"
+      {requiresSchedule && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="space-y-1">
+            <Label htmlFor="form-room" className="text-xs">
+              Ruang Lab / Lokasi *
+            </Label>
+            <OptionSelect
+              id="form-room"
+              value={roomId}
+              onChange={setRoomId}
+              options={roomOptions}
             />
           </div>
-        </div>
-      </div>
-
-      <div className="space-y-2.5 rounded-xl border bg-muted/30 p-3.5">
-        <div className="flex items-center justify-between">
-          <Label className="text-xs font-semibold">
-            Pilih Alat &amp; Bahan (opsional untuk praktikum)
-          </Label>
-          <Badge variant="secondary" className="text-[11px]">
-            Alokasi Stok: {pool === "penelitian" ? "Penelitian" : "Praktikum"}
-          </Badge>
-        </div>
-        {items.length === 0 && (
-          <p className="text-[11px] text-muted-foreground">
-            Belum ada alat/bahan dipilih. Klik "Tambah" bila pengajuan memakai alat.
-          </p>
-        )}
-        {items.map((row, index) => (
-          <div key={index} className="flex items-end gap-2">
-            <div className="flex-1">
-              <OptionSelect
-                value={row.asset_item_id}
-                onChange={(v) => handleAssetPick(v, index)}
-                options={assetOptions}
-                placeholder="Pilih alat dari inventaris"
-              />
-            </div>
-            <div className="w-24 space-y-1">
+          <div className="space-y-1">
+            <Label htmlFor="form-date" className="text-xs">
+              Tanggal Kegiatan *
+            </Label>
+            <Input
+              id="form-date"
+              type="date"
+              value={scheduledDate}
+              onChange={(e) => setScheduledDate(e.target.value)}
+              required
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Jam Kegiatan *</Label>
+            <div className="flex items-center gap-1">
               <Input
-                type="number"
-                min={1}
-                value={row.quantity}
-                onChange={(e) =>
-                  setItems((prev) =>
-                    prev.map((r, i) => (i === index ? { ...r, quantity: e.target.value } : r)),
-                  )
-                }
-                aria-label="Jumlah"
+                type="time"
+                value={scheduledStart}
+                onChange={(e) => setScheduledStart(e.target.value)}
+                aria-label="Jam mulai"
+              />
+              <Input
+                type="time"
+                value={scheduledEnd}
+                onChange={(e) => setScheduledEnd(e.target.value)}
+                aria-label="Jam selesai"
               />
             </div>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              onClick={() => setItems((prev) => prev.filter((_, i) => i !== index))}
-              aria-label="Hapus alat"
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
           </div>
-        ))}
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() =>
-            setItems((prev) => [
-              ...prev,
-              { asset_item_id: "", item_name: "", item_code: null, pool, quantity: "1" },
-            ])
-          }
-        >
-          <Plus className="h-4 w-4" />
-          Tambah Alat / Bahan
-        </Button>
-      </div>
+        </div>
+      )}
+
+      {showsTools && (
+        <div className="space-y-2.5 rounded-xl border bg-muted/30 p-3.5">
+          <div className="flex items-center justify-between">
+            <Label className="text-xs font-semibold">
+              Pilih Alat &amp; Bahan (opsional untuk praktikum)
+            </Label>
+            <Badge variant="secondary" className="text-[11px]">
+              Alokasi Stok: {pool === "penelitian" ? "Penelitian" : "Praktikum"}
+            </Badge>
+          </div>
+          {items.length === 0 && (
+            <p className="text-[11px] text-muted-foreground">
+              Belum ada alat/bahan dipilih. Klik "Tambah" bila pengajuan memakai alat.
+            </p>
+          )}
+          {items.map((row, index) => (
+            <div key={index} className="flex items-end gap-2">
+              <div className="flex-1">
+                <OptionSelect
+                  value={row.asset_item_id}
+                  onChange={(v) => handleAssetPick(v, index)}
+                  options={assetOptions}
+                  placeholder="Pilih alat dari inventaris"
+                />
+              </div>
+              <div className="w-24 space-y-1">
+                <Input
+                  type="number"
+                  min={1}
+                  value={row.quantity}
+                  onChange={(e) =>
+                    setItems((prev) =>
+                      prev.map((r, i) => (i === index ? { ...r, quantity: e.target.value } : r)),
+                    )
+                  }
+                  aria-label="Jumlah"
+                />
+              </div>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                onClick={() => setItems((prev) => prev.filter((_, i) => i !== index))}
+                aria-label="Hapus alat"
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </div>
+          ))}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              setItems((prev) => [
+                ...prev,
+                { asset_item_id: "", item_name: "", item_code: null, pool, quantity: "1" },
+              ])
+            }
+          >
+            <Plus className="h-4 w-4" />
+            Tambah Alat / Bahan
+          </Button>
+        </div>
+      )}
 
       <div className="flex items-center justify-end gap-2.5 border-t pt-2">
         <Button type="submit" disabled={submit.isPending || !serviceTypeId}>

@@ -118,6 +118,7 @@ async def submit_public_service_request(
         payload.model_dump(exclude={"website"}),
         include_tracking_token=True,
         current_user=current_user,
+        db_only_verifier=True,
     )
     await db.commit()
     return success_response(

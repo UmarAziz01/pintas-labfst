@@ -3,7 +3,7 @@
  *
  * Katalog jenis layanan untuk form pengajuan publik. Setiap jenis layanan
  * punya satu slug sehingga tiap layanan punya halaman & tautan sendiri
- * (`/public/requests/<slug>`).
+ * (`/forms/<slug>`).
  *
  * `code` + `sub_type` dipakai mencocokkan entri katalog ini dengan data
  * `/public/service-types` (yang diambil dari database tenant), sehingga label
@@ -125,6 +125,19 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
     requiresTools: false,
     requiresRoom: true,
     requiresMembers: true,
+  },
+  {
+    slug: "surat-bebas-tanggungan",
+    code: "BEBAS",
+    subType: null,
+    category: "internal",
+    title: "Surat Keterangan Bebas Tanggungan Lab",
+    description:
+      "Pengajuan surat keterangan bebas tanggungan laboratorium. Pengajuan diverifikasi petugas lab, lalu surat diterbitkan.",
+    pool: null,
+    requiresTools: false,
+    requiresRoom: false,
+    requiresMembers: false,
   },
   {
     slug: "praktikum-eksternal",

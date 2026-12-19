@@ -52,6 +52,11 @@ CATEGORY_INTERNAL = "internal"
 CATEGORY_EXTERNAL = "external"
 CATEGORIES = (CATEGORY_INTERNAL, CATEGORY_EXTERNAL)
 
+#: Kode jenis layanan yang相信自己 sendiri: tiket pengajuan surat bebas
+#: tanggungan tidak boleh dihitung sebagai "tanggungan" yang menggagalkan
+#: penerbitan surat bebas tanggungan itu sendiri.
+CLEARANCE_SERVICE_CODES = frozenset({"BEBAS"})
+
 #: Alokasi stok yang relevan untuk suatu jenis layanan.
 POOL_PRACTICUM = "praktikum"
 POOL_RESEARCH = "penelitian"
@@ -149,6 +154,11 @@ class ServiceType(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixin)
     requires_members: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+    #: Apakah jenis layanan ini memerlukan jadwal (tanggal + jam).
+    #: Surat keterangan bebas tanggungan, misalnya, tidak punya jadwal.
+    requires_schedule: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
     )
@@ -198,15 +208,24 @@ class ServiceRequest(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMix
         UUID(as_uuid=True), ForeignKey("rooms.id", ondelete="SET NULL"), nullable=True
     )
 
-    scheduled_date: Mapped[date] = mapped_column(Date, nullable=False)
+    scheduled_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     scheduled_start: Mapped[time | None] = mapped_column(nullable=True)
     scheduled_end: Mapped[time | None] = mapped_column(nullable=True)
+
+    #: Isian tambahan per jenis layanan (mis. "keperluan" pada surat
+    #: bebas tanggungan). Disimpan sebagai JSON agar tiap jenis layanan punya
+    #: kolom khusus tanpa perlu menambah tabel/kolom baru.
+    form_data: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
 
     verifier_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     verifier_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     verifier_email: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    #: NIP pembimbing — disalin dari ``member_profiles`` saat tiket dibuat.
+    verifier_nip: Mapped[str | None] = mapped_column(String(30), nullable=True)
 
     approval_status: Mapped[str] = mapped_column(
         String(20), nullable=False, default=APPROVAL_PENDING, server_default=text("'pending'")
@@ -426,6 +445,7 @@ def serialize_service_type(row: ServiceType) -> dict[str, Any]:
         "requires_tools": row.requires_tools,
         "requires_room": row.requires_room,
         "requires_members": row.requires_members,
+        "requires_schedule": row.requires_schedule,
         "is_active": row.is_active,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
@@ -530,9 +550,11 @@ def serialize_request(
         "scheduled_date": row.scheduled_date.isoformat() if row.scheduled_date else None,
         "scheduled_start": row.scheduled_start.strftime("%H:%M") if row.scheduled_start else None,
         "scheduled_end": row.scheduled_end.strftime("%H:%M") if row.scheduled_end else None,
+        "form_data": row.form_data or {},
         "verifier_user_id": str(row.verifier_user_id) if row.verifier_user_id else None,
         "verifier_name": row.verifier_name,
         "verifier_email": row.verifier_email,
+        "verifier_nip": row.verifier_nip,
         "approval_status": row.approval_status,
         "approved_at": row.approved_at.isoformat() if row.approved_at else None,
         "rejection_reason": row.rejection_reason,
