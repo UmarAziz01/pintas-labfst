@@ -96,6 +96,9 @@ class StudyProgram(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixin
         server_default=text("'practicum'"),
     )
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Kode prodi pada NIM UINSA (mis. "06" = Sistem Informasi). Dipakai untuk
+    #: mengenali prodi asal mahasiswa langsung dari NIM-nya.
+    nim_code: Mapped[str | None] = mapped_column(String(10), nullable=True)
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
     )
@@ -327,6 +330,7 @@ def serialize_study_program(
         "name": program.name,
         "scope": program.scope,
         "description": program.description,
+        "nim_code": program.nim_code,
         "is_active": program.is_active,
         "org_units": org_units or [],
         "created_at": program.created_at.isoformat() if program.created_at else None,

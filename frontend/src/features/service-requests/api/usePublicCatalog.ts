@@ -62,6 +62,44 @@ export interface PublicPracticumProgram {
   name: string
 }
 
+/** Program studi asal mahasiswa — scope ``student``. */
+export interface PublicStudyProgram {
+  id: string
+  code: string
+  name: string
+  /** Kode prodi pada NIM UINSA (mis. "06" = Sistem Informasi). */
+  nim_code: string | null
+}
+
+/** Hasil pencarian identitas pemohon dari NIM/NIP. */
+export interface PublicIdentityLookup {
+  /** Sumber data: ``member``, ``asprak``, atau ``nim`` (NIM tak terdaftar). */
+  source: "member" | "asprak" | "nim"
+  full_name: string | null
+  email: string | null
+  phone: string | null
+  study_program: {
+    id: string | null
+    code: string | null
+    name: string | null
+    nim_code: string | null
+  } | null
+  cohort_year: number | null
+  member_group: string | null
+  identifier: string | null
+  nim: {
+    nim: string
+    faculty_code: string
+    faculty_name: string | null
+    entry_path_code: string
+    entry_path_name: string | null
+    study_program_code: string
+    study_program_name: string | null
+    cohort_year: number | null
+    sequence: string
+  } | null
+}
+
 export interface PublicPracticumCourse {
   id: string
   code: string
@@ -120,6 +158,38 @@ export function usePublicVerifiers() {
       return resp.data.data
     },
     staleTime: 10 * 60_000,
+  })
+}
+
+export function usePublicStudyPrograms(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.public.studyPrograms(),
+    queryFn: async () => {
+      const resp = await apiClient.get<{ data: PublicStudyProgram[] }>(
+        "/public/study-programs",
+        { params: { scope: "student" } },
+      )
+      return resp.data.data
+    },
+    enabled,
+    staleTime: 10 * 60_000,
+  })
+}
+
+export function usePublicIdentityLookup(identifier: string | null) {
+  const key = identifier?.trim() ?? ""
+  return useQuery({
+    queryKey: queryKeys.public.identityLookup(key),
+    queryFn: async () => {
+      const resp = await apiClient.get<{ data: PublicIdentityLookup }>(
+        "/public/identity/lookup",
+        { params: { nim_or_nip: key } },
+      )
+      return resp.data.data
+    },
+    enabled: key.length > 0,
+    staleTime: 5 * 60_000,
+    retry: false,
   })
 }
 

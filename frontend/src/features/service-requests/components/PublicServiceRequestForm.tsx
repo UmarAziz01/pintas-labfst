@@ -7,10 +7,12 @@ import { Label } from "@/components/ui/label"
 import { OptionSelect } from "@/components/ui/option-select"
 import {
   usePublicAssetItems,
+  usePublicIdentityLookup,
   usePublicPracticumCourses,
   usePublicPracticumModules,
   usePublicPracticumPrograms,
   usePublicRooms,
+  usePublicStudyPrograms,
   usePublicVerifiers,
 } from "@/features/service-requests/api/usePublicCatalog"
 import {
@@ -50,6 +52,15 @@ const CLEARANCE_PURPOSE_OPTIONS: { value: string; label: string }[] = [
 
 const YEAR = new Date().getFullYear()
 
+/** Penanda field yang terisi otomatis dari lookup NIM. */
+function AutoFilledBadge() {
+  return (
+    <Badge variant="secondary" className="mt-1 bg-teal-100 text-teal-800">
+      Terisi otomatis
+    </Badge>
+  )
+}
+
 /**
  * Form pengajuan layanan tanpa login.
  *
@@ -82,12 +93,22 @@ export function PublicServiceRequestForm({
     lockedService?.category ?? "internal",
   )
   const [serviceTypeId, setServiceTypeId] = useState("")
-  const [applicantName, setApplicantName] = useState("")
   const [applicantId, setApplicantId] = useState("")
-  const [applicantBatch, setApplicantBatch] = useState("")
-  const [applicantEmail, setApplicantEmail] = useState("")
-  const [applicantPhone, setApplicantPhone] = useState("")
   const [applicantOrg, setApplicantOrg] = useState("")
+  /**
+   * Isian manual pemohon pada blok identitas. Field yang belum disentuh
+   * (`undefined`) memakai nilai dari lookup NIM; kalau sudah diisi manual,
+   * nilai pemohon yang dipakai.
+   */
+  const [manualName, setManualName] = useState<string | undefined>(undefined)
+  const [manualEmail, setManualEmail] = useState<string | undefined>(undefined)
+  const [manualPhone, setManualPhone] = useState<string | undefined>(undefined)
+  const [manualBatch, setManualBatch] = useState<string | undefined>(undefined)
+  const [manualProgramValue, setManualProgramValue] = useState<string | undefined>(undefined)
+  const [manualProgramName, setManualProgramName] = useState<string | undefined>(undefined)
+  const [manualProgramId, setManualProgramId] = useState<string | null | undefined>(undefined)
+  /** NIM yang sudah dinormalisasi untuk lookup (didebounce). */
+  const [lookupIdentifier, setLookupIdentifier] = useState("")
   const [title, setTitle] = useState("")
   const [verifierId, setVerifierId] = useState("")
   const [verifierName, setVerifierName] = useState("")
@@ -120,6 +141,17 @@ export function PublicServiceRequestForm({
   const practicumCoursesQ = usePublicPracticumCourses(practicumProgramId)
   const practicumModulesQ = usePublicPracticumModules(practicumCourseId)
 
+  /** Program studi asal mahasiswa — dipakai dropdown identitas pemohon. */
+  const studyProgramsQ = usePublicStudyPrograms()
+  const studyProgramOptions = useMemo(
+    () =>
+      (studyProgramsQ.data ?? []).map((program) => ({
+        value: program.id,
+        label: program.name,
+      })),
+    [studyProgramsQ.data],
+  )
+
   const serviceTypes = useMemo(() => serviceTypesQ.data ?? [], [serviceTypesQ.data])
   const selectedType = serviceTypes.find((t) => t.id === serviceTypeId)
 
@@ -137,9 +169,9 @@ export function PublicServiceRequestForm({
 
     setCategory(prefill.category)
     setServiceTypeId(prefill.service_type_id)
-    setApplicantName(prefill.applicant_name)
+    setManualName(prefill.applicant_name)
     setApplicantId(prefill.applicant_id)
-    setApplicantBatch(prefill.applicant_batch ?? "")
+    setManualBatch(prefill.applicant_batch ?? "")
     setApplicantOrg(prefill.applicant_org ?? "")
     setTitle(prefill.title)
     setVerifierId(prefill.verifier_user_id ?? "")
@@ -151,6 +183,17 @@ export function PublicServiceRequestForm({
     setScheduledEnd(prefill.scheduled_end ?? "12:00")
     const purpose = prefill.form_data?.keperluan
     setClearancePurpose(typeof purpose === "string" ? purpose : "")
+    const savedProgram = prefill.form_data?.program_studi
+    const savedProgramId = prefill.form_data?.program_studi_id
+    setManualProgramName(typeof savedProgram === "string" ? savedProgram : undefined)
+    setManualProgramId(typeof savedProgramId === "string" ? savedProgramId : null)
+    setManualProgramValue(
+      typeof savedProgramId === "string"
+        ? savedProgramId
+        : typeof savedProgram === "string"
+          ? `nim:${savedProgram}`
+          : undefined,
+    )
     setMembers(
       prefill.members.map((m) => ({ name: m.name, member_id: m.member_id ?? "" })),
     )
@@ -164,6 +207,88 @@ export function PublicServiceRequestForm({
       })),
     )
   }, [prefill])
+
+  // Lookup identitas: NIM diketik lebih dulu → blok identitas terisi otomatis.
+  useEffect(() => {
+    const value = applicantId.trim()
+    const ready = value.length >= 6
+    const timer = setTimeout(
+      () => setLookupIdentifier(ready ? value : ""),
+      ready ? 600 : 0,
+    )
+    return () => clearTimeout(timer)
+  }, [applicantId])
+
+  const identityQ = usePublicIdentityLookup(lookupIdentifier)
+  const lookup = identityQ.data
+
+  /** Prodi dari NIM yang belum terdaftar di tenant → tetap ditampilkan. */
+  const extraProgram = useMemo(() => {
+    const program = lookup?.study_program
+    if (!program?.nim_code) return null
+    const known = (studyProgramsQ.data ?? []).some(
+      (row) => row.id === program.id || row.nim_code === program.nim_code,
+    )
+    if (known) return null
+    return {
+      value: `nim:${program.nim_code}`,
+      label: program.name || `Prodi ${program.nim_code}`,
+    }
+  }, [lookup, studyProgramsQ.data])
+
+  /** Program studi terpilih — dari lookup NIM, atau pilihan manual pemohon. */
+  const programStudi = useMemo(() => {
+    if (manualProgramValue !== undefined) {
+      return {
+        value: manualProgramValue,
+        name: manualProgramName ?? "",
+        id: manualProgramId ?? null,
+      }
+    }
+    const program = lookup?.study_program
+    if (!program) return undefined
+    const known = (studyProgramsQ.data ?? []).find(
+      (row) => row.id === program.id || row.nim_code === program.nim_code,
+    )
+    if (known) return { value: known.id, name: known.name, id: known.id }
+    if (program.nim_code) {
+      return { value: `nim:${program.nim_code}`, name: program.name ?? "", id: null }
+    }
+    return undefined
+  }, [manualProgramValue, manualProgramName, manualProgramId, lookup, studyProgramsQ.data])
+
+  const programStudiOptions = useMemo(() => {
+    const options = studyProgramOptions
+    if (extraProgram && !options.some((o) => o.value === extraProgram.value)) {
+      return [...options, extraProgram]
+    }
+    return options
+  }, [studyProgramOptions, extraProgram])
+
+  // Nilai yang tampil di form: isian manual kalau ada, kalau tidak dari lookup.
+  const applicantName = manualName ?? lookup?.full_name ?? ""
+  const applicantEmail = manualEmail ?? lookup?.email ?? ""
+  const applicantPhone = manualPhone ?? lookup?.phone ?? ""
+  const applicantBatch =
+    manualBatch ?? (lookup?.cohort_year ? String(lookup.cohort_year) : "")
+
+  /** Field yang terisi otomatis — pemohon tetap boleh mengeditnya. */
+  const autoFilled = useMemo(() => {
+    const filled: Record<string, boolean> = {}
+    if (manualName === undefined && lookup?.full_name) filled.name = true
+    if (manualEmail === undefined && lookup?.email) filled.email = true
+    if (manualPhone === undefined && lookup?.phone) filled.phone = true
+    if (manualBatch === undefined && lookup?.cohort_year) filled.batch = true
+    if (manualProgramValue === undefined && lookup?.study_program) filled.program = true
+    return filled
+  }, [
+    manualName,
+    manualEmail,
+    manualPhone,
+    manualBatch,
+    manualProgramValue,
+    lookup,
+  ])
 
   /** Ganti kategori → jenis layanan & anggota kolektif direset. */
   const handleCategoryChange = (next: ServiceCategory) => {
@@ -389,12 +514,19 @@ export function PublicServiceRequestForm({
       applicant_batch: applicantBatch.trim() || null,
       applicant_email: applicantEmail.trim() || null,
       applicant_phone: applicantPhone.trim() || null,
-      applicant_org: applicantOrg.trim() || null,
+      applicant_org:
+        category === "internal"
+          ? programStudi?.name.trim() || applicantOrg.trim() || null
+          : applicantOrg.trim() || null,
       room_id: roomId || null,
       scheduled_date: requiresSchedule ? scheduledDate : null,
       scheduled_start: requiresSchedule ? scheduledStart || null : null,
       scheduled_end: requiresSchedule ? scheduledEnd || null : null,
-      form_data: clearancePurpose ? { keperluan: clearancePurpose } : {},
+      form_data: {
+        ...(clearancePurpose ? { keperluan: clearancePurpose } : {}),
+        ...(programStudi?.name ? { program_studi: programStudi.name } : {}),
+        ...(programStudi?.id ? { program_studi_id: programStudi.id } : {}),
+      },
       verifier_user_id: verifierId || null,
       verifier_name: verifierName.trim() || null,
       verifier_email: verifierEmail.trim() || null,
@@ -471,10 +603,11 @@ export function PublicServiceRequestForm({
           <Input
             id="form-applicant-name"
             value={applicantName}
-            onChange={(e) => setApplicantName(e.target.value)}
+            onChange={(e) => setManualName(e.target.value)}
             placeholder="Nama lengkap..."
             required
           />
+          {autoFilled.name && <AutoFilledBadge />}
         </div>
         <div className="space-y-1">
           <Label htmlFor="form-applicant-id" className="text-xs">
@@ -484,9 +617,17 @@ export function PublicServiceRequestForm({
             id="form-applicant-id"
             value={applicantId}
             onChange={(e) => setApplicantId(e.target.value)}
-            placeholder="Contoh: 23051204011"
+            placeholder="Contoh: 09010623014"
             required
           />
+          {identityQ.isFetching && (
+            <p className="text-[11px] text-muted-foreground">Mencari data pemohon...</p>
+          )}
+          {identityQ.isSuccess && !identityQ.data && lookupIdentifier && (
+            <p className="text-[11px] text-amber-700">
+              Data tidak ditemukan. Mohon isi manual atau verifikasi ke admin lab.
+            </p>
+          )}
         </div>
         <div className="space-y-1">
           <Label htmlFor="form-applicant-batch" className="text-xs">
@@ -495,14 +636,50 @@ export function PublicServiceRequestForm({
           <Input
             id="form-applicant-batch"
             value={applicantBatch}
-            onChange={(e) => setApplicantBatch(e.target.value)}
+            onChange={(e) => setManualBatch(e.target.value)}
             placeholder="2023 / PT. Mitra"
             required
           />
+          {autoFilled.batch && <AutoFilledBadge />}
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {category === "internal" ? (
+          <div className="space-y-1">
+            <Label htmlFor="form-applicant-program" className="text-xs">
+              Program Studi *
+            </Label>
+            <OptionSelect
+              id="form-applicant-program"
+              value={programStudi?.value ?? ""}
+              onChange={(v) => {
+                const known = studyProgramOptions.find((o) => o.value === v)
+                setManualProgramValue(known?.value ?? v)
+                setManualProgramName(known?.label ?? extraProgram?.label ?? "")
+                setManualProgramId(known?.value ?? null)
+              }}
+              options={programStudiOptions}
+              placeholder={
+                studyProgramsQ.isLoading ? "Memuat program studi..." : "Pilih program studi"
+              }
+            />
+            {autoFilled.program && <AutoFilledBadge />}
+          </div>
+        ) : (
+          <div className="space-y-1">
+            <Label htmlFor="form-applicant-org" className="text-xs">
+              Asal Instansi / Unit Kerja *
+            </Label>
+            <Input
+              id="form-applicant-org"
+              value={applicantOrg}
+              onChange={(e) => setApplicantOrg(e.target.value)}
+              placeholder="PT. Mitra / Instansi Luar"
+              required
+            />
+          </div>
+        )}
         <div className="space-y-1">
           <Label htmlFor="form-applicant-email" className="text-xs">
             Email (opsional)
@@ -511,9 +688,10 @@ export function PublicServiceRequestForm({
             id="form-applicant-email"
             type="email"
             value={applicantEmail}
-            onChange={(e) => setApplicantEmail(e.target.value)}
+            onChange={(e) => setManualEmail(e.target.value)}
             placeholder="nama@contoh.id"
           />
+          {autoFilled.email && <AutoFilledBadge />}
           <p className="text-[11px] text-muted-foreground">
             Untuk anggota yang sudah login, yang tampil hanya email utama. Notifikasi
             tetap dikirim ke semua alamat yang dicentang di halaman profil.
@@ -526,9 +704,10 @@ export function PublicServiceRequestForm({
           <Input
             id="form-applicant-phone"
             value={applicantPhone}
-            onChange={(e) => setApplicantPhone(e.target.value)}
+            onChange={(e) => setManualPhone(e.target.value)}
             placeholder="08xx-xxxx-xxxx"
           />
+          {autoFilled.phone && <AutoFilledBadge />}
         </div>
       </div>
 

@@ -24,6 +24,7 @@ from app.modules.org_units.models import OrgUnit
 from app.modules.practicums.models import (
     ORG_UNIT_LINKABLE_TYPES,
     PRACTICUM_ITEM_TYPE_DEFAULT,
+    STUDY_PROGRAM_SCOPE_STUDENT,
     PracticumCourse,
     PracticumModule,
     PracticumModuleFile,
@@ -37,6 +38,7 @@ from app.modules.practicums.models import (
 from app.modules.practicums.repository import PracticumRepository
 from app.modules.storage.repository import StorageRepository
 from app.modules.users.models import TenantMember
+from app.modules.users.nim import FST_STUDY_PROGRAMS
 
 
 class PracticumService:
@@ -56,6 +58,8 @@ class PracticumService:
         is_active: bool | None = True,
         search: str | None = None,
     ) -> list[dict[str, Any]]:
+        if scope == STUDY_PROGRAM_SCOPE_STUDENT:
+            await self.ensure_default_student_programs(tenant_id)
         rows = await self.repo.list_study_programs(
             tenant_id, scope=scope, is_active=is_active, search=search
         )
@@ -66,6 +70,43 @@ class PracticumService:
             serialize_study_program(row, org_units=org_units.get(row.id, []))
             for row in rows
         ]
+
+    async def ensure_default_student_programs(self, tenant_id: uuid.UUID) -> None:
+        """Pastikan daftar prodi FST (scope student) tersedia.
+
+        Prodi ini dipakai dropdown "Program Studi" pada form pengajuan dan
+        buat mengenali prodi pemohon dari NIM-nya, jadi harus ada di setiap
+        tenant. Entri yang sudah pernah dihapus (soft delete) tidak di-seed
+        ulang, sehingga pilihan admin tidak muncul lagi.
+        """
+        from sqlalchemy import select
+
+        rows = (
+            await self.db.execute(
+                select(StudyProgram.code).where(StudyProgram.tenant_id == tenant_id)
+            )
+        ).scalars().all()
+        existing = set(rows)
+        missing = [
+            program
+            for program in FST_STUDY_PROGRAMS
+            if program["code"] not in existing
+        ]
+        if not missing:
+            return
+        for program in missing:
+            self.db.add(
+                StudyProgram(
+                    tenant_id=tenant_id,
+                    code=program["code"],
+                    name=program["name"],
+                    scope=STUDY_PROGRAM_SCOPE_STUDENT,
+                    description="Program studi asal mahasiswa FST jenjang S1",
+                    nim_code=program["nim_code"],
+                    is_active=True,
+                )
+            )
+        await self.db.flush()
 
     async def list_linkable_org_units(
         self,

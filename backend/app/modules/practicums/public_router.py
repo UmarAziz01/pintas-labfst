@@ -37,6 +37,34 @@ def _tenant_id(tenant_ctx: TenantContext) -> uuid.UUID:
     return tenant_ctx.tenant_id
 
 
+@public_router.get("/public/study-programs")
+async def list_public_study_programs(
+    tenant: Annotated[TenantContext, Depends(resolve_public_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    scope: Annotated[str, Query(pattern="^(student|practicum)$")] = "student",
+) -> dict:
+    """Daftar program studi untuk dropdown form pengajuan.
+
+    ``scope="student"`` dipakai isian "Program Studi" asal pemohon; kode prodi
+    pada NIM-nya ikut dikembalikan supaya form bisa mengisi isian itu otomatis.
+    """
+    rows = await PracticumService(db).list_study_programs(
+        _tenant_id(tenant), scope=scope, is_active=True
+    )
+    return success_response(
+        data=[
+            {
+                "id": row["id"],
+                "code": row["code"],
+                "name": row["name"],
+                "nim_code": row.get("nim_code"),
+            }
+            for row in rows
+        ],
+        message="Public study programs retrieved.",
+    )
+
+
 @public_router.get("/public/practicums/programs")
 async def list_public_practicum_programs(
     tenant: Annotated[TenantContext, Depends(resolve_public_tenant)],

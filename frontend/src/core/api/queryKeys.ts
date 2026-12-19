@@ -17,6 +17,10 @@ export const queryKeys = {
       ["public", tenantSlug, "verifiers"] as const,
     approvalInfo: (token: string | null) =>
       ["public", "approval", token ?? "none"] as const,
+    studyPrograms: (tenantSlug = getActiveTenantSlug()) =>
+      ["public", tenantSlug, "studyPrograms"] as const,
+    identityLookup: (identifier: string, tenantSlug = getActiveTenantSlug()) =>
+      ["public", tenantSlug, "identityLookup", identifier] as const,
     practicumPrograms: (tenantSlug = getActiveTenantSlug()) =>
       ["public", tenantSlug, "practicumPrograms"] as const,
     practicumCourses: (

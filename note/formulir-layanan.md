@@ -355,6 +355,29 @@ Dihapus: "Hari" (dari `tanggal`). Constraint: 1 ruang, 1 hari; H-7 s.d. H-3.
 Catatan: `GET /public/practicums/programs` saat ini hanya mengembalikan program `scope="practicum"`,
 sedangkan form butuh prodi mahasiswa (`scope="student"`) — perlu endpoint terpisah atau parameter scope.
 
+### 15.1 Status implementasi autofill NIM
+
+Sudah selesai (migrasi `e7c0de000015`):
+
+- `GET /public/identity/lookup?nim_or_nip=` — rate limit 20 permintaan/menit per tenant+IP.
+  Sumber data berurutan: `member_profiles` (nim/nip) → `asprak_profiles` (student_id) → decode NIM.
+- `GET /public/study-programs?scope=student` — prodi asal mahasiswa untuk dropdown.
+- `backend/app/modules/users/nim.py` — decoder NIM UINSA (11 digit):
+
+  | Posisi | Arti | Contoh |
+  |--------|------|--------|
+  | `01-02` | kode fakultas | `09` = Fakultas Sains dan Teknologi |
+  | `03-04` | kode jalur masuk | `01` … `05` |
+  | `05-06` | kode prodi | `01` Biologi, `02` Matematika, `03` Arsitektur, `04` Ilmu Kelautan, `05` Teknik Lingkungan, `06` Sistem Informasi, `07` Teknik Sipil |
+  | `07-08` | tahun masuk | `23` → 2023 |
+  | `09-11` | nomor urut absensi di prodi | `014` |
+
+- `study_programs.nim_code` — kolom yang memetakan kode prodi pada NIM ke program studi
+  (indeks unik parsial per tenant). Seed 7 prodi FST S1 untuk tiap tenant.
+- Form publik: NIM diketik → lookup ter-debounce 600 ms → blok identitas terisi otomatis
+  (nama, email, telepon, angkatan, program studi) dengan badge "Terisi otomatis".
+  Isian manual pemohon tidak pernah ditimpa hasil lookup.
+
 Batas ukuran file: `STORAGE_MAX_FILE_BYTES` sekarang 50 MB, sedangkan spec form meminta 100 MB
 (Proposal Penelitian, Rencana Kegiatan Harian) → perlu dinaikkan atau dibuat per-kategori.
 
