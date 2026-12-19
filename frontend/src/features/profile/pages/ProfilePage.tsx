@@ -95,27 +95,28 @@ export default function ProfilePage() {
         {/* KOLOM KANAN: Pengaturan & Form dalam Tab */}
         <div className="lg:col-span-8">
           <Tabs defaultValue="account" className="w-full">
-            <TabsList className="grid w-full grid-cols-4 mb-4">
-              <TabsTrigger value="account" className="gap-1.5">
-                <UserCircle className="h-4 w-4" />
-                <span className="hidden sm:inline">Data Akun</span>
-                <span className="sm:hidden">Akun</span>
-              </TabsTrigger>
-              <TabsTrigger value="identity" className="gap-1.5">
-                <IdCard className="h-4 w-4" />
-                <span className="hidden sm:inline">Identitas & Email</span>
-                <span className="sm:hidden">Identitas</span>
-              </TabsTrigger>
-              <TabsTrigger value="signature" className="gap-1.5">
-                <PenLine className="h-4 w-4" />
-                <span className="hidden sm:inline">Tanda Tangan</span>
-                <span className="sm:hidden">TTD</span>
-              </TabsTrigger>
-              <TabsTrigger value="security" className="gap-1.5">
-                <ShieldCheck className="h-4 w-4" />
-                <span>Keamanan</span>
-              </TabsTrigger>
-            </TabsList>
+            {/* Daftar tab digulir horizontal di layar sempit supaya label
+                tidak saling menimpa. */}
+            <div className="mb-4 overflow-x-auto">
+              <TabsList className="w-max min-w-full h-auto gap-1">
+                <TabsTrigger value="account" className="flex-none h-auto gap-1.5 px-3">
+                  <UserCircle className="h-4 w-4" />
+                  Data Akun
+                </TabsTrigger>
+                <TabsTrigger value="identity" className="flex-none h-auto gap-1.5 px-3">
+                  <IdCard className="h-4 w-4" />
+                  Identitas &amp; Email
+                </TabsTrigger>
+                <TabsTrigger value="signature" className="flex-none h-auto gap-1.5 px-3">
+                  <PenLine className="h-4 w-4" />
+                  Tanda Tangan
+                </TabsTrigger>
+                <TabsTrigger value="security" className="flex-none h-auto gap-1.5 px-3">
+                  <ShieldCheck className="h-4 w-4" />
+                  Keamanan
+                </TabsTrigger>
+              </TabsList>
+            </div>
 
             <TabsContent value="account" className="mt-0">
               <AccountCard
@@ -165,22 +166,24 @@ function MembershipSummaryCard({ user }: { user: AuthUser | null }) {
       </CardHeader>
       <CardContent className="space-y-2.5 text-sm">
         <div className="flex justify-between gap-4 border-t pt-2.5">
-          <span className="text-muted-foreground">Tipe Anggota</span>
+          <span className="shrink-0 text-muted-foreground">Tipe Anggota</span>
           <StatusBadge status={memberType === "external" ? "external" : "internal"} />
         </div>
         <div className="flex justify-between gap-4 border-t pt-2.5">
-          <span className="text-muted-foreground">Tenant</span>
-          <span className="text-right font-medium">{tenant?.name ?? "Belum terhubung"}</span>
+          <span className="shrink-0 text-muted-foreground">Tenant</span>
+          <span className="min-w-0 break-words text-right font-medium">
+            {tenant?.name ?? "Belum terhubung"}
+          </span>
         </div>
         <div className="flex justify-between gap-4 border-t pt-2.5">
-          <span className="text-muted-foreground">Unit / Dept</span>
-          <span className="text-right font-medium">
+          <span className="shrink-0 text-muted-foreground">Unit / Dept</span>
+          <span className="min-w-0 break-words text-right font-medium">
             {activeDepartment?.name ?? "Semua Unit"}
           </span>
         </div>
         <div className="flex justify-between gap-4 border-t pt-2.5">
-          <span className="text-muted-foreground">Role</span>
-          <span className="text-right font-mono text-xs">
+          <span className="shrink-0 text-muted-foreground">Role</span>
+          <span className="min-w-0 break-words text-right font-mono text-xs">
             {roleCodes.length > 0 ? roleCodes.join(", ") : "-"}
           </span>
         </div>

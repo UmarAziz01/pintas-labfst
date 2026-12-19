@@ -10,7 +10,6 @@ import { Loader2, PenLine, Trash2, Upload } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Card,
   CardContent,
@@ -24,8 +23,10 @@ import {
   useMySignatureProfiles,
   type SignatureProfile,
 } from "@/features/signatures/api/useSignatures"
+import { useFeedbackStore } from "@/core/feedback/feedbackStore"
+import { normalizeApiError } from "@/core/api/errorHandler"
 import { SignatureImage } from "./SignatureImage"
-import { SignaturePad } from "./SignaturePad"
+import { SignatureDrawDialog } from "./SignatureDrawDialog"
 
 export function SignatureManager() {
   const profilesQ = useMySignatureProfiles()
@@ -35,16 +36,31 @@ export function SignatureManager() {
   const [label, setLabel] = useState("")
   const [file, setFile] = useState<File | null>(null)
   const [fileKey, setFileKey] = useState(0)
-  const [padKey, setPadKey] = useState(0)
+  const [drawOpen, setDrawOpen] = useState(false)
 
   const profiles = profilesQ.data ?? []
   const pending = create.isPending
 
   const handleUpload = async () => {
     if (!file) return
-    await create.mutateAsync({
-      file,
-      payload: { label: label.trim() || "Tanda Tangan", source: "upload" },
+    try {
+      await create.mutateAsync({
+        file,
+        payload: { label: label.trim() || "Tanda Tangan", source: "upload" },
+      })
+    } catch (err) {
+      const { message } = normalizeApiError(err)
+      useFeedbackStore.getState().pushToast({
+        severity: "error",
+        title: "Gagal menyimpan tanda tangan",
+        message,
+      })
+      return
+    }
+    useFeedbackStore.getState().pushToast({
+      severity: "success",
+      title: "Tanda tangan tersimpan",
+      message: "Berkas tanda tangan berhasil diunggah.",
     })
     setFile(null)
     setLabel("")
@@ -56,8 +72,12 @@ export function SignatureManager() {
       file: new File([blob], "tanda-tangan.png", { type: "image/png" }),
       payload: { label: label.trim() || "Tanda Tangan", source: "drawn" },
     })
+    useFeedbackStore.getState().pushToast({
+      severity: "success",
+      title: "Tanda tangan tersimpan",
+      message: "Coretan tanda tangan berhasil disimpan.",
+    })
     setLabel("")
-    setPadKey((k) => k + 1)
   }
 
   return (
@@ -81,29 +101,18 @@ export function SignatureManager() {
               onChange={(e) => setLabel(e.target.value)}
             />
           </div>
-          <Tabs defaultValue="upload">
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="upload" className="gap-1.5">
-                <Upload className="h-4 w-4" />
-                Unggah Berkas
-              </TabsTrigger>
-              <TabsTrigger value="draw" className="gap-1.5">
-                <PenLine className="h-4 w-4" />
-                Gores di Layar
-              </TabsTrigger>
-            </TabsList>
-            <TabsContent value="upload" className="mt-4 space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="signature-file">Berkas Gambar *</Label>
-                <Input
-                  key={fileKey}
-                  id="signature-file"
-                  type="file"
-                  accept="image/png,image/jpeg"
-                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-                />
-              </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="signature-file">Unggah Berkas *</Label>
+              <Input
+                key={fileKey}
+                id="signature-file"
+                type="file"
+                accept="image/png,image/jpeg"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              />
               <Button
+                className="w-full"
                 onClick={() => void handleUpload()}
                 disabled={!file || pending}
               >
@@ -112,19 +121,36 @@ export function SignatureManager() {
                 ) : (
                   <Upload className="h-4 w-4" />
                 )}
-                Simpan Tanda Tangan
+                Simpan Berkas
               </Button>
-            </TabsContent>
-            <TabsContent value="draw" className="mt-4">
-              <SignaturePad
-                key={padKey}
+            </div>
+            <div className="flex flex-col justify-between gap-2">
+              <Label>Gores di Layar</Label>
+              <p className="text-xs text-muted-foreground">
+                Tanda tangani memakai tetikus atau sentuhan layar. Area gores
+                dibuka dalam jendela tersendiri supaya ruangnya lega.
+              </p>
+              <Button
+                variant="outline"
+                className="w-full"
+                onClick={() => setDrawOpen(true)}
                 disabled={pending}
-                onSave={(blob) => void handleDrawn(blob)}
-              />
-            </TabsContent>
-          </Tabs>
+              >
+                <PenLine className="h-4 w-4" />
+                Buka Pad Gores
+              </Button>
+            </div>
+          </div>
         </CardContent>
       </Card>
+
+      <SignatureDrawDialog
+        open={drawOpen}
+        onOpenChange={setDrawOpen}
+        onSave={handleDrawn}
+        label={label.trim() || "Tanda Tangan"}
+        pending={pending}
+      />
 
       <Card>
         <CardHeader>

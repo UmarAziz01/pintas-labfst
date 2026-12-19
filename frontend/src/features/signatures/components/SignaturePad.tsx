@@ -15,7 +15,9 @@ import { Button } from "@/components/ui/button"
 const STROKE_COLOR = "#0f172a"
 const STROKE_WIDTH = 2.4
 /** Rasio tinggi terhadap lebar area gores. */
-const PAD_ASPECT = 0.38
+const PAD_ASPECT = 0.42
+/** Tinggi minimum area gores agar tetap nyaman di layar sempit. */
+const PAD_MIN_HEIGHT = 150
 
 export interface SignaturePadProps {
   /** Dipanggil saat pengguna menekan "Simpan Coretan". */
@@ -46,6 +48,11 @@ export function SignaturePad({
   /**
    * Samakan ukuran kanvas dengan ukuran elemennya.
    *
+   * Ukuran diambil dari `offsetWidth`/`offsetHeight`, bukan
+   * `getBoundingClientRect()`, karena popup memakai animasi zoom: transform
+   * hanya mengubah tampilan, bukan tata letak, sehingga `offset*` yang
+   * mewakili ukuran sebenarnya.
+   *
    * Mengubah `width`/`height` wipes isi kanvas, jadi coretan yang sudah ada
    * disalin ke kanvas bantu lebih dulu lalu dipaint ulang.
    */
@@ -53,10 +60,11 @@ export function SignaturePad({
     const canvas = canvasRef.current
     if (!canvas) return
     const ratio = window.devicePixelRatio || 1
-    const rect = canvas.getBoundingClientRect()
-    if (rect.width === 0 || rect.height === 0) return
-    const width = Math.round(rect.width * ratio)
-    const height = Math.round(rect.height * ratio)
+    const cssWidth = canvas.offsetWidth
+    const cssHeight = canvas.offsetHeight
+    if (cssWidth === 0 || cssHeight === 0) return
+    const width = Math.round(cssWidth * ratio)
+    const height = Math.round(cssHeight * ratio)
     if (canvas.width === width && canvas.height === height) return
 
     let snapshot: HTMLCanvasElement | null = null
@@ -77,7 +85,7 @@ export function SignaturePad({
     ctx.strokeStyle = STROKE_COLOR
     ctx.fillStyle = STROKE_COLOR
     ctx.lineWidth = STROKE_WIDTH
-    if (snapshot) ctx.drawImage(snapshot, 0, 0, rect.width, rect.height)
+    if (snapshot) ctx.drawImage(snapshot, 0, 0, cssWidth, cssHeight)
   }, [])
 
   useEffect(() => {
@@ -94,7 +102,14 @@ export function SignaturePad({
       const canvas = canvasRef.current
       if (!canvas) return null
       const rect = canvas.getBoundingClientRect()
-      return { x: event.clientX - rect.left, y: event.clientY - rect.top }
+      // `rect` ikut terpengaruh transform zoom, jadi skalanya dinormalkan
+      // kembali ke satuan piksel CSS.
+      const scaleX = canvas.offsetWidth ? rect.width / canvas.offsetWidth : 1
+      const scaleY = canvas.offsetHeight ? rect.height / canvas.offsetHeight : 1
+      return {
+        x: (event.clientX - rect.left) / scaleX,
+        y: (event.clientY - rect.top) / scaleY,
+      }
     },
     [],
   )
@@ -170,7 +185,11 @@ export function SignaturePad({
           onPointerMove={handlePointerMove}
           onPointerUp={endStroke}
           onPointerCancel={endStroke}
-          style={{ aspectRatio: `1 / ${PAD_ASPECT}`, touchAction: "none" }}
+          style={{
+            aspectRatio: `1 / ${PAD_ASPECT}`,
+            minHeight: PAD_MIN_HEIGHT,
+            touchAction: "none",
+          }}
           className="block w-full cursor-crosshair rounded-lg"
           aria-label="Area gores tanda tangan"
         />
@@ -183,7 +202,7 @@ export function SignaturePad({
           </div>
         )}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
           variant="outline"

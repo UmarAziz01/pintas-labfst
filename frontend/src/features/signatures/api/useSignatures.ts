@@ -96,6 +96,9 @@ export function useCreateSignatureProfile() {
       const resp = await uploadClient.post<{ data: SignatureProfile }>(
         "/signatures",
         form,
+        // Pesan error ditangani pemanggil supaya tidak muncul dua kali
+        // (toast interceptor + pesan di dalam dialog).
+        { headers: { "X-Silent-Feedback": "true" } },
       )
       return resp.data.data
     },
