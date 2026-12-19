@@ -39,7 +39,7 @@ PAGE_PRESETS: dict[str, tuple[float, float]] = {
 }
 
 #: Jenis elemen yang bisa dipakai di kanvas desainer.
-LAYOUT_ELEMENT_TYPES = ("text", "placeholder", "image", "signature", "line")
+LAYOUT_ELEMENT_TYPES = ("text", "placeholder", "image", "signature", "line", "vline")
 
 #: Slot tanda tangan yang dikenali modul surat.
 SIGNATURE_SLOT_LABELS = {
@@ -47,7 +47,7 @@ SIGNATURE_SLOT_LABELS = {
     "kalab": "TTD Kalab",
 }
 
-MAX_ELEMENTS = 200
+MAX_ELEMENTS = 400
 MAX_TEXT_LENGTH = 4000
 
 _ALIGN_VALUES = {
@@ -156,11 +156,16 @@ def normalize_layout(raw: Mapping[str, Any] | None) -> dict[str, Any]:
                 continue
             x = min(max(_as_float(item.get("x"), margin_left), 0.0), width)
             y = min(max(_as_float(item.get("y"), margin_top), 0.0), height)
+            # Garis boleh setipis 1 pt supaya posisinya tetap presisi.
+            min_width = 1.0 if element_type in ("line", "vline") else 8.0
+            min_height = 1.0 if element_type in ("line", "vline") else 6.0
             element_width = min(
-                max(_as_float(item.get("width"), 120.0), 8.0), max(width - x, 8.0)
+                max(_as_float(item.get("width"), 120.0), min_width),
+                max(width - x, min_width),
             )
             element_height = min(
-                max(_as_float(item.get("height"), 18.0), 6.0), max(height - y, 6.0)
+                max(_as_float(item.get("height"), 18.0), min_height),
+                max(height - y, min_height),
             )
             elements.append(
                 {
@@ -230,7 +235,7 @@ def _font_name(value: str) -> str:
     return cleaned or "Times New Roman"
 
 
-def _run_properties(element: Mapping[str, Any]) -> str:
+def _run_properties(element: Mapping[str, Any], *, size_pt: float | None = None) -> str:
     parts = [
         '<w:rFonts w:ascii="{font}" w:hAnsi="{font}" w:cs="{font}"/>'.format(
             font=_escape(_font_name(str(element.get("fontFamily") or "")))
@@ -242,7 +247,7 @@ def _run_properties(element: Mapping[str, Any]) -> str:
         parts.append("<w:i/>")
     if element.get("underline"):
         parts.append('<w:u w:val="single"/>')
-    size = _half_points(element.get("fontSize") or 11)
+    size = _half_points(element.get("fontSize") if size_pt is None else size_pt)
     parts.append(f'<w:sz w:val="{size}"/>')
     parts.append(f'<w:szCs w:val="{size}"/>')
     color = _hex_color(element.get("color"))
@@ -250,13 +255,16 @@ def _run_properties(element: Mapping[str, Any]) -> str:
     return "<w:rPr>" + "".join(parts) + "</w:rPr>"
 
 
-def _frame_properties(element: Mapping[str, Any], *, wrap: str) -> str:
+def _frame_properties(
+    element: Mapping[str, Any], *, wrap: str, h_rule: str = "atLeast"
+) -> str:
     return (
-        '<w:framePr w:w="{w}" w:h="{h}" w:hRule="atLeast" '
+        '<w:framePr w:w="{w}" w:h="{h}" w:hRule="{rule}" '
         'w:hAnchor="page" w:vAnchor="page" w:x="{x}" w:y="{y}" w:wrap="{wrap}"/>'
     ).format(
         w=_twips(element.get("width") or 120),
         h=_twips(element.get("height") or 18),
+        rule=h_rule,
         x=_twips(element.get("x") or 0),
         y=_twips(element.get("y") or 0),
         wrap=wrap,
@@ -372,13 +380,31 @@ def build_docx_from_layout(
             continue
 
         if element_type == "line":
+            # Garis horizontal digambar sebagai border bawah paragraf kosong
+            # setinggi 1 pt supaya garis tepat menempel di ``y + height``.
             body_parts.append(
                 "<w:p><w:pPr>{frame}"
-                '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="{color}"/></w:pBdr>'
+                '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="0" w:color="{color}"/></w:pBdr>'
                 '<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>'
-                '<w:jc w:val="left"/></w:pPr></w:p>'.format(
+                '<w:jc w:val="left"/>{run_props}</w:pPr></w:p>'.format(
                     frame=_frame_properties(element, wrap="none"),
                     color=_hex_color(element.get("color")),
+                    run_props=_run_properties(element, size_pt=1.0),
+                )
+            )
+            continue
+
+        if element_type == "vline":
+            # Garis vertikal digambar sebagai border kiri paragraf kosong.
+            # Tinggi frame dikunci (``exact``) supaya panjang garis sesuai.
+            body_parts.append(
+                "<w:p><w:pPr>{frame}"
+                '<w:pBdr><w:left w:val="single" w:sz="6" w:space="0" w:color="{color}"/></w:pBdr>'
+                '<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>'
+                '<w:jc w:val="left"/>{run_props}</w:pPr></w:p>'.format(
+                    frame=_frame_properties(element, wrap="none", h_rule="exact"),
+                    color=_hex_color(element.get("color")),
+                    run_props=_run_properties(element, size_pt=1.0),
                 )
             )
             continue

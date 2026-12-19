@@ -22,6 +22,7 @@ import {
   PenLine,
   Plus,
   Save,
+  SeparatorVertical,
   Square,
   Trash2,
   Type,
@@ -105,6 +106,9 @@ function elementDefaults(
   }
   if (type === "signature") {
     return { ...base, slot: "dosen", width: 180, height: 70, x: pageWidth - 236, y: 620 }
+  }
+  if (type === "vline") {
+    return { ...base, width: 2, height: 120, x: 56, y: 100 }
   }
   return { ...base, width: Math.min(360, pageWidth - 112), height: 4, y: 100, type: "line" }
 }
@@ -301,6 +305,12 @@ export function TemplateDesigner({
               label="Garis"
               disabled={readOnly}
               onClick={() => addElement("line")}
+            />
+            <DesignerButton
+              icon={<SeparatorVertical className="h-4 w-4" />}
+              label="Garis Vertikal"
+              disabled={readOnly}
+              onClick={() => addElement("vline")}
             />
           </div>
         </div>
@@ -590,6 +600,14 @@ function DesignerElement({
         />
       )
     }
+    if (element.type === "vline") {
+      return (
+        <div
+          className="h-full"
+          style={{ borderLeft: `1px solid #${element.color}` }}
+        />
+      )
+    }
     if (element.type === "placeholder") {
       return (
         <span className="rounded bg-sky-100 px-0.5 text-sky-800">
@@ -810,7 +828,7 @@ function ElementProperties({
         </div>
       ) : null}
 
-      {element.type !== "image" && element.type !== "line" ? (
+      {element.type !== "image" && element.type !== "line" && element.type !== "vline" ? (
         <>
           <div className="grid grid-cols-2 gap-2">
             <NumberField

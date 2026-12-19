@@ -1,6 +1,6 @@
 import re
 import secrets
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 ROMAN_MONTHS: tuple[str, ...] = (
@@ -34,6 +34,20 @@ MONTH_NAMES_ID: tuple[str, ...] = (
     "Desember",
 )
 
+#: Nama hari dalam bahasa Indonesia, dimulai dari Senin.
+DAY_NAMES_ID: tuple[str, ...] = (
+    "Senin",
+    "Selasa",
+    "Rabu",
+    "Kamis",
+    "Jumat",
+    "Sabtu",
+    "Minggu",
+)
+
+#: Zona waktu Indonesia Barat (WIB).
+WIB: timezone = timezone(timedelta(hours=7), "WIB")
+
 _TEMPLATE_VAR_PATTERN = re.compile(r"\{\{\s*([A-Za-z0-9_]+)\s*\}\}")
 
 
@@ -50,6 +64,21 @@ def format_date_id(value: date) -> str:
     Contoh: ``18 Desember 2026``.
     """
     return f"{value.day} {MONTH_NAMES_ID[value.month - 1]} {value.year}"
+
+
+def format_datetime_id(value: datetime) -> str:
+    """Format waktu cetak seperti lazim dipakai di footer surat.
+
+    Waktu selalu ditampilkan dalam zona waktu Indonesia Barat (WIB).
+
+    Contoh: ``Senin, 12 Desember 2026 19:56:08 WIB``.
+    """
+    local = value.astimezone(WIB)
+    return (
+        f"{DAY_NAMES_ID[local.weekday()]}, {local.day} "
+        f"{MONTH_NAMES_ID[local.month - 1]} {local.year} "
+        f"{local:%H:%M:%S} WIB"
+    )
 
 
 def render_template_vars(template: str, variables: dict[str, Any]) -> str:

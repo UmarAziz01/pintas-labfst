@@ -23,9 +23,10 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exceptions import BadRequestError, ConflictError, NotFoundError
-from app.common.utils import format_date_id, generate_qr_token
+from app.common.utils import format_date_id, format_datetime_id, generate_qr_token
 from app.core.config import settings
 from app.modules.lettering.service import LetteringService
+from app.modules.letters.docx_import import docx_to_layout
 from app.modules.letters.docx_mapping import (
     auto_detect_mappings,
     build_form_schema,
@@ -784,6 +785,60 @@ class LettersService:
         await self.db.flush()
         return await self.docx_template_info(tenant_id, version_id)
 
+    async def import_docx_layout(
+        self,
+        tenant_id: uuid.UUID,
+        version_id: uuid.UUID,
+        *,
+        current_user: Any = None,
+        tenant_slug: str | None = None,
+    ) -> dict[str, Any]:
+        """Konversi template DOCX versi ini menjadi layout desainer.
+
+        Template dirender menjadi PDF lalu dipetakan balik menjadi elemen
+        layout (teks, gambar, garis tabel). Hasilnya disimpan pada
+        ``docx_mappings["layout"]`` sehingga desainer langsung menampilkannya.
+
+        Template DOCX asli **tidak** ditimpa: admin baru membangun ulang
+        template dari layout bila menekan "Simpan Layout".
+        """
+        row = await self.repo.get_version(tenant_id, version_id)
+        if row is None:
+            raise NotFoundError("Versi jenis surat tidak ditemukan.")
+
+        docx_bytes = await self._docx_bytes_for_version(tenant_id, row)
+        if not docx_bytes:
+            raise BadRequestError("Versi ini belum memiliki template DOCX.")
+
+        try:
+            layout, images = await docx_to_layout(docx_bytes)
+        except DocxError as exc:
+            raise BadRequestError(str(exc)) from exc
+
+        object_ids: dict[str, str] = {}
+        for key, data in images.items():
+            object_id = await self._store_asset(
+                tenant_id=tenant_id,
+                tenant_slug=tenant_slug,
+                current_user=current_user,
+                filename=f"{key}.png",
+                data=data,
+                content_type="image/png",
+            )
+            if object_id:
+                object_ids[key] = str(object_id)
+
+        for element in layout.get("elements") or []:
+            if element.get("type") == "image" and element.get("id") in object_ids:
+                element["objectId"] = object_ids[element["id"]]
+
+        normalized = normalize_layout(layout)
+        mappings = dict(row.docx_mappings or {})
+        mappings["layout"] = normalized
+        row.docx_mappings = mappings
+        await self.db.flush()
+        return await self.get_layout(tenant_id, version_id)
+
     async def preview_layout_pdf(
         self,
         tenant_id: uuid.UUID,
@@ -874,7 +929,7 @@ class LettersService:
         return {
             "letter_no": "000/SAMPLE/LAB/2026",
             "date": format_date_id(today),
-            "timestamp": datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S"),
+            "timestamp": f"tanggal cetak: {format_datetime_id(datetime.now(UTC))}",
         }
 
     async def _store_docx(
@@ -905,6 +960,46 @@ class LettersService:
                 tenant_slug,
                 filename=filename,
                 content_type=DOCX_MIME_TYPE,
+                data=data,
+                folder_id=folder_id,
+                visibility=None,
+                is_web_asset=False,
+                asset_category="letters",
+                current_user=current_user,
+            )
+            return uuid.UUID(str(uploaded["id"]))
+        except Exception:  # noqa: BLE001 - kegagalan simpan dilaporkan ke pemanggil
+            return None
+
+    async def _store_asset(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        tenant_slug: str | None,
+        current_user: Any,
+        filename: str,
+        data: bytes,
+        content_type: str = "image/png",
+    ) -> uuid.UUID | None:
+        """Simpan berkas gambar ke object storage tenant."""
+        if current_user is None or not data:
+            return None
+        if not tenant_slug:
+            tenant_slug = await self.repo.get_tenant_slug(tenant_id)
+        if not tenant_slug:
+            return None
+        try:
+            from app.modules.storage.service import StorageService
+
+            folder_id = await self.repo.get_storage_folder_by_path(
+                tenant_id, "letters", "templates"
+            )
+            storage = StorageService(self.db)
+            uploaded = await storage.upload(
+                tenant_id,
+                tenant_slug,
+                filename=filename,
+                content_type=content_type,
                 data=data,
                 folder_id=folder_id,
                 visibility=None,
@@ -1446,15 +1541,15 @@ class LettersService:
             system_values={
                 "letter_no": letter_no or "",
                 "date": format_date_id(issued_at.date()),
-                "timestamp": issued_at.strftime("%Y-%m-%d %H:%M:%S"),
+                "timestamp": f"tanggal cetak: {format_datetime_id(issued_at)}",
             },
         )
         # URL verifikasi ikut dikirim sebagai teks supaya placeholder yang
         # memuat QR tetap punya rujukan machine-readable.
         values.setdefault("QR Verifikasi", verify_url)
 
-        # QR verifikasi dicetak di footer setiap halaman, rata kiri, di
-        # sebelah kiri timestamp cetak. Penempatan dilakukan sebelum
+        # QR verifikasi dicetak di footer setiap halaman, rata kanan, di
+        # sebelah kanan timestamp cetak. Penempatan dilakukan sebelum
         # ``apply_values`` supaya placeholder ``<<Timestamp>>`` di footer
         # masih utuh sebagai jangkar.
         qr_png = qr_png_bytes(verify_url)
@@ -1464,7 +1559,7 @@ class LettersService:
                 qr_png,
                 width_px=72,
                 height_px=72,
-                timestamp_text=issued_at.strftime("%Y-%m-%d %H:%M:%S"),
+                timestamp_text=f"tanggal cetak: {format_datetime_id(issued_at)}",
             )
 
         try:

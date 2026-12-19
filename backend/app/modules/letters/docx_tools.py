@@ -804,10 +804,12 @@ _FOOTER_XML_TEMPLATE = (
     ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"'
     ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
     ' xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
-    '<w:p><w:pPr><w:jc w:val="left"/></w:pPr>'
+    '<w:p><w:pPr>'
+    '<w:tabs><w:tab w:val="right" w:pos="{tab_pos}"/></w:tabs>'
+    '<w:jc w:val="left"/></w:pPr>'
+    "<w:r><w:t xml:space=\"preserve\">{timestamp} </w:t></w:r>"
+    "<w:r><w:tab/></w:r>"
     "<w:r>{drawing}</w:r>"
-    '<w:r><w:t xml:space="preserve">  </w:t></w:r>'
-    "<w:r><w:t>{timestamp}</w:t></w:r>"
     "</w:p></w:ftr>"
 )
 
@@ -912,39 +914,112 @@ def _first_paragraph_body_start(raw: bytes) -> tuple[int, int, int] | None:
     return body_start, para_start, para_end
 
 
-def _left_align_paragraph(raw: bytes, para_start: int, para_end: int) -> tuple[bytes, int]:
-    """Paksa paragraf rata kiri.
+def _build_ppr_props(*, jc: str, tab_pos: int | None) -> bytes:
+    """Bentuk properti paragraf yang disisipkan ke dalam ``w:pPr``."""
+    parts: list[bytes] = []
+    if tab_pos is not None:
+        parts.append(
+            f'<w:tabs><w:tab w:val="right" w:pos="{tab_pos}"/></w:tabs>'.encode()
+        )
+    parts.append(f'<w:jc w:val="{jc}"/>'.encode())
+    return b"".join(parts)
 
-    ``w:jc`` harus muncul sebelum ``w:rPr`` di dalam ``w:pPr`` (urutan
-    CT_PPr pada OOXML). Mengembalikan (xml baru, jumlah byte yang ditambahkan).
+
+def _merge_ppr_props(inner: bytes, *, jc: str, tab_pos: int | None) -> bytes:
+    """Ganti ``w:tabs``/``w:jc`` lama dengan yang baru, menjaga urutannya.
+
+    Urutan CT_PPr pada OOXML menuntut ``w:tabs`` sebelum ``w:spacing``/
+    ``w:ind`` dan ``w:jc`` sebelum ``w:rPr``.
     """
-    payload = b'<w:jc w:val="left"/>'
-    ppr = None
-    for match in re.finditer(rb"<w:pPr(?=[ >/])", raw[para_start:para_end]):
-        ppr = para_start + match.start()
-        break
-    if ppr is None:
+    inner = re.sub(rb"<w:tabs\b[^>]*>.*?</w:tabs>", b"", inner, flags=re.S)
+    inner = re.sub(rb"<w:tabs\b[^>]*/>", b"", inner)
+    inner = re.sub(rb"<w:jc\b[^>]*/>", b"", inner)
+
+    if tab_pos is not None:
+        tabs = f'<w:tabs><w:tab w:val="right" w:pos="{tab_pos}"/></w:tabs>'.encode()
+        position = len(inner)
+        for tag in (b"<w:spacing", b"<w:ind", b"<w:rPr", b"<w:sectPr"):
+            index = inner.find(tag)
+            if index != -1:
+                position = min(position, index)
+        inner = inner[:position] + tabs + inner[position:]
+
+    jc_tag = f'<w:jc w:val="{jc}"/>'.encode()
+    position = len(inner)
+    for tag in (b"<w:rPr", b"<w:sectPr"):
+        index = inner.find(tag)
+        if index != -1:
+            position = min(position, index)
+    return inner[:position] + jc_tag + inner[position:]
+
+
+def _set_paragraph_props(
+    raw: bytes,
+    para_start: int,
+    para_end: int,
+    *,
+    jc: str,
+    tab_pos: int | None = None,
+) -> tuple[bytes, int]:
+    """Set perataan dan tab stop sebuah paragraf.
+
+    Mengembalikan (xml baru, jumlah byte yang berubah).
+    """
+    open_match = re.search(rb"<w:pPr(?=[ >/])", raw[para_start:para_end])
+    if open_match is None:
         tag_end = raw.find(b">", para_start, para_end)
         if tag_end == -1:
             return raw, 0
         insert_at = tag_end + 1
-        block = b"<w:pPr>" + payload + b"</w:pPr>"
+        block = (
+            b"<w:pPr>"
+            + _build_ppr_props(jc=jc, tab_pos=tab_pos)
+            + b"</w:pPr>"
+        )
         return raw[:insert_at] + block + raw[insert_at:], len(block)
 
-    ppr_tag_end = raw.find(b">", ppr, para_end)
-    if ppr_tag_end == -1:
+    ppr_start = para_start + open_match.start()
+    tag_end = raw.find(b">", ppr_start, para_end)
+    if tag_end == -1:
         return raw, 0
-    if raw[ppr_tag_end - 1 : ppr_tag_end] == b"/":
-        block = b"<w:pPr>" + payload + b"</w:pPr>"
-        tail = raw[ppr + len(b"<w:pPr/>") :]
-        return raw[:ppr] + block + tail, len(block) - len(b"<w:pPr/>")
+    if raw[tag_end - 1 : tag_end] == b"/":
+        block = (
+            b"<w:pPr>"
+            + _build_ppr_props(jc=jc, tab_pos=tab_pos)
+            + b"</w:pPr>"
+        )
+        tail_start = ppr_start + len(b"<w:pPr/>")
+        return raw[:ppr_start] + block + raw[tail_start:], len(block) - len(
+            b"<w:pPr/>"
+        )
 
-    ppr_close = raw.find(b"</w:pPr>", ppr, para_end)
+    ppr_close = raw.find(b"</w:pPr>", ppr_start, para_end)
     if ppr_close == -1:
         return raw, 0
-    rpr = raw.find(b"<w:rPr", ppr, ppr_close)
-    insert_at = rpr if rpr != -1 else ppr_close
-    return raw[:insert_at] + payload + raw[insert_at:], len(payload)
+    inner = raw[tag_end + 1 : ppr_close]
+    new_inner = _merge_ppr_props(inner, jc=jc, tab_pos=tab_pos)
+    new_raw = raw[: tag_end + 1] + new_inner + raw[ppr_close:]
+    return new_raw, len(new_raw) - len(raw)
+
+
+def _right_tab_position(doc_raw: bytes) -> int:
+    """Posisi tab kanan (twips) dari lebar halaman dikurangi margin kiri/kanan."""
+    page_width = None
+    for match in re.finditer(rb"<w:pgSz\b([^>]*)>", doc_raw):
+        width = re.search(rb'w:w="(\d+)"', match.group(1))
+        if width:
+            page_width = int(width.group(1))
+    left = right = 1134
+    for match in re.finditer(rb"<w:pgMar\b([^>]*)>", doc_raw):
+        found_left = re.search(rb'w:left="(\d+)"', match.group(1))
+        found_right = re.search(rb'w:right="(\d+)"', match.group(1))
+        if found_left:
+            left = int(found_left.group(1))
+        if found_right:
+            right = int(found_right.group(1))
+    if not page_width:
+        page_width = 11906
+    return max(1000, page_width - left - right)
 
 
 
@@ -991,12 +1066,12 @@ def insert_qr_in_footer(
     height_px: int = 72,
     timestamp_text: str = "",
 ) -> bytes:
-    """Sisipkan gambar QR ke footer dokumen, rata kiri, di samping timestamp.
+    """Sisipkan gambar QR ke footer dokumen, di kanan bawah halaman.
 
-    QR verifikasi dicetak di footer **setiap** halaman, rata kiri, tepat di
-    sebelah kiri teks timestamp cetak. Template yang footer-nya sudah ada
-    dipakai apa adanya; template tanpa footer (mis. logbook) mendapat bagian
-    footer baru berisi QR dan teks timestamp.
+    QR verifikasi dicetak di footer **setiap** halaman: timestamp cetak
+    berada di margin kiri dan QR di margin kanan. Template yang footer-nya
+    sudah ada dipakai apa adanya; template tanpa footer (mis. logbook)
+    mendapat bagian footer baru berisi teks timestamp dan QR.
 
     Args:
         docx_bytes: isi berkas DOCX.
@@ -1019,6 +1094,8 @@ def insert_qr_in_footer(
         media_name = f"image{media_index}.png"
         cx, cy = _emu_from_px(width_px, height_px)
         doc_pr_id = 9001 + media_index
+        doc_raw = archive.read("word/document.xml")
+        tab_pos = _right_tab_position(doc_raw)
 
         replacements: dict[str, bytes] = {}
         extra: dict[str, bytes] = {}
@@ -1031,7 +1108,7 @@ def insert_qr_in_footer(
             )
             drawing = _drawing_xml(rel_id, cx, cy, doc_pr_id)
             extra[footer_part] = _FOOTER_XML_TEMPLATE.format(
-                drawing=drawing, timestamp=_escape(timestamp_text)
+                drawing=drawing, timestamp=_escape(timestamp_text), tab_pos=tab_pos
             ).encode("utf-8")
             extra[_rels_path(footer_part)] = rels_xml.encode("utf-8")
 
@@ -1041,7 +1118,7 @@ def insert_qr_in_footer(
             )
             extra["word/_rels/document.xml.rels"] = doc_rels_xml.encode("utf-8")
             replacements["word/document.xml"] = _attach_footer_reference(
-                archive.read("word/document.xml"), footer_rel_id
+                doc_raw, footer_rel_id
             )
             extra["[Content_Types].xml"] = _register_footer_content_type(
                 archive, footer_part
@@ -1056,17 +1133,22 @@ def insert_qr_in_footer(
 
             anchor = _find_text_run(raw, "<<Timestamp>>")
             if anchor is not None:
-                run_start, para_start, para_end = anchor
+                _run_start, para_start, para_end = anchor
             else:
                 start = _first_paragraph_body_start(raw)
                 if start is None:
                     return docx_bytes
-                run_start, para_start, para_end = start
+                _run_start, para_start, para_end = start
 
-            run = f"<w:r>{drawing}</w:r>".encode()
-            aligned, delta = _left_align_paragraph(raw, para_start, para_end)
-            insert_at = run_start + delta
-            replacements[footer_part] = aligned[:insert_at] + run + aligned[insert_at:]
+            # Tab memindahkan QR ke margin kanan; timestamp tetap di kiri.
+            run = f"<w:r><w:tab/></w:r><w:r>{drawing}</w:r>".encode()
+            aligned, delta = _set_paragraph_props(
+                raw, para_start, para_end, jc="left", tab_pos=tab_pos
+            )
+            insert_at = para_end + delta
+            replacements[footer_part] = (
+                aligned[:insert_at] + run + aligned[insert_at:]
+            )
             extra[_rels_path(footer_part)] = rels_xml.encode("utf-8")
 
         extra[f"word/media/{media_name}"] = image_bytes

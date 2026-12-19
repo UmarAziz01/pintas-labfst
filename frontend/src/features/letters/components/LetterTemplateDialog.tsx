@@ -14,7 +14,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react"
-import { Download, Eye, FileUp, LayoutTemplate, Loader2 } from "lucide-react"
+import { Download, Eye, FileUp, LayoutTemplate, Loader2, WandSparkles } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -32,6 +32,7 @@ import { normalizeApiError } from "@/core/api/errorHandler"
 import {
   useDocxTemplate,
   useDownloadDocxTemplate,
+  useImportLetterLayout,
   useLetterLayout,
   usePreviewDocxTemplatePdf,
   usePreviewLetterLayout,
@@ -118,6 +119,7 @@ function TemplateDialogBody({
   const previewLayout = usePreviewLetterLayout()
   const previewDocx = usePreviewDocxTemplatePdf()
   const downloadDocx = useDownloadDocxTemplate()
+  const importLayout = useImportLetterLayout()
   const pushToast = useFeedbackStore((state) => state.pushToast)
 
   const [draft, setDraft] = useState<LetterLayout>(initialLayout)
@@ -160,6 +162,24 @@ function TemplateDialogBody({
       pushToast({
         severity: "error",
         title: "Gagal mengunggah template",
+        message: normalizeApiError(error).message,
+      })
+    }
+  }
+
+  const handleImportLayout = async () => {
+    try {
+      const result = await importLayout.mutateAsync(versionId)
+      if (result.layout) setDraft(result.layout)
+      pushToast({
+        severity: "success",
+        title: "Template dikonversi",
+        message: `${result.layout?.elements.length ?? 0} elemen dimuat ke desainer. Tekan "Simpan Layout" untuk menerapkannya ke template.`,
+      })
+    } catch (error) {
+      pushToast({
+        severity: "error",
+        title: "Gagal mengonversi template",
         message: normalizeApiError(error).message,
       })
     }
@@ -225,7 +245,22 @@ function TemplateDialogBody({
           </TabsList>
           <div className="flex flex-wrap items-center gap-2">
             {docxQ.data ? (
-              <Badge variant="outline">{docxQ.data.source_label}</Badge>
+              <>
+                <Badge variant="outline">{docxQ.data.source_label}</Badge>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={importLayout.isPending}
+                  onClick={handleImportLayout}
+                >
+                  {importLayout.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <WandSparkles className="h-4 w-4" />
+                  )}
+                  Konversi ke Desainer
+                </Button>
+              </>
             ) : null}
             <Button
               size="sm"

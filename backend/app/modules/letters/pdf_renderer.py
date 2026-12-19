@@ -30,6 +30,8 @@ import qrcode
 from jinja2 import BaseLoader, Environment, TemplateError, TemplateSyntaxError, select_autoescape
 from PIL import Image
 
+from app.common.utils import format_datetime_id
+
 #: Lebar halaman A4 dalam poin.
 PAGE_WIDTH = 595
 #: Tinggi halaman A4 dalam poin.
@@ -196,22 +198,24 @@ def render_html(
     context.setdefault("verify_url", verify_url or "")
     context.setdefault("letterhead_name", letterhead_name or "")
 
-    stamp = (printed_at or datetime.now()).strftime("%Y-%m-%d %H:%M:%S")
+    stamp = format_datetime_id(printed_at or datetime.now())
     body = render_body_html(html_template, context)
     header = letterhead_html or ""
 
-    # QR verifikasi berada di footer, rata kiri, sebelah kiri timestamp cetak.
+    # QR verifikasi berada di footer, rata kanan, sebelah kanan timestamp cetak.
     qr_tag = (
         f'<img alt="QR verifikasi" src="{qr_data_url}" />' if qr_data_url else ""
     )
     footer = (
-        '<div class="letter-footer">'
-        f"{qr_tag}"
+        '<div class="letter-footer" style="display: flex; justify-content: '
+        'space-between; align-items: flex-end;">'
         '<div class="letter-footer-meta">'
         f"<div>Nomor Surat: {letter_no or '-'}</div>"
-        f"<div>Dicetak: {stamp}</div>"
+        f"<div>tanggal cetak: {stamp}</div>"
         f"<div>Verifikasi: {verify_url or '-'}</div>"
-        "</div></div>"
+        "</div>"
+        f"{qr_tag}"
+        "</div>"
     )
     return (
         '<!doctype html><html lang="id"><head><meta charset="utf-8" />'
@@ -301,15 +305,16 @@ def _build_pdf(
         content_id = page_id + 1
         content_parts: list[bytes] = []
 
-        # Footer setiap halaman: QR rata kiri, teks cetak di sebelah
-        # kanannya.
+        # Footer setiap halaman: QR rata kanan, teks cetak di sebelah
+        # kirinya.
         if qr_png:
+            qr_x = PAGE_WIDTH - MARGIN - FOOTER_QR_SIZE
             content_parts.append(
-                f"q {FOOTER_QR_SIZE} 0 0 {FOOTER_QR_SIZE} {MARGIN} {MARGIN} cm /Im1 Do Q\n".encode(
+                f"q {FOOTER_QR_SIZE} 0 0 {FOOTER_QR_SIZE} {qr_x} {MARGIN} cm /Im1 Do Q\n".encode(
                     "latin-1"
                 )
             )
-        text_x = MARGIN + (FOOTER_QR_SIZE + 8 if qr_png else 0)
+        text_x = MARGIN
         text_y = MARGIN + (FOOTER_QR_SIZE - 12 if qr_png else 0)
         for offset, footer_line in enumerate(footer_lines):
             content_parts.append(
@@ -387,7 +392,7 @@ def render_pdf(
     """
     qr_png = qr_png_bytes(verify_url)
     qr_data_url = "data:image/png;base64," + base64.b64encode(qr_png).decode("ascii")
-    stamp = (printed_at or datetime.now()).strftime("%Y-%m-%d %H:%M:%S")
+    stamp = format_datetime_id(printed_at or datetime.now())
 
     rendered_html = render_html(
         html_template,
@@ -411,7 +416,7 @@ def render_pdf(
 
     footer_lines = [
         f"Nomor Surat: {letter_no or '-'}",
-        f"Dicetak: {stamp}",
+        f"tanggal cetak: {stamp}",
         f"Verifikasi: {_shorten(verify_url, 88)}",
     ]
     pdf_bytes = _build_pdf(pages=pages, qr_png=qr_png, footer_lines=footer_lines)

@@ -86,6 +86,7 @@ export type LetterLayoutElementType =
   | "image"
   | "signature"
   | "line"
+  | "vline"
 
 /** Satu elemen pada layout template. Semua koordinat dalam titik (point). */
 export interface LetterLayoutElement {
@@ -1364,6 +1365,26 @@ export function usePreviewLetterLayout() {
       )
       return response.data as Blob
     },
+  })
+}
+
+/**
+ * Konversi template DOCX versi ini menjadi layout desainer.
+ *
+ * Backend membaca berkas DOCX, memetakan posisinya ke layout, lalu
+ * menyimpannya. Layout hasil konversi belum memengaruhi template DOCX
+ * sampai admin menekan "Simpan Layout".
+ */
+export function useImportLetterLayout() {
+  const invalidate = useInvalidateLetters()
+  return useMutation({
+    mutationFn: async (versionId: string) =>
+      unwrap<LetterLayoutResponse>(
+        await apiClient.post(
+          `/letters/letter-type-versions/${versionId}/layout/import`,
+        ),
+      ),
+    onSuccess: invalidate,
   })
 }
 

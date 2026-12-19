@@ -573,6 +573,29 @@ async def save_letter_layout(
     return success_response(data=data, message="Layout template berhasil disimpan.")
 
 
+@router.post("/letter-type-versions/{version_id}/layout/import")
+async def import_letter_layout(
+    version_id: uuid.UUID,
+    user: Annotated[
+        CurrentUser,
+        Depends(require_any_permission("lettertype:manage", "letter_type:manage")),
+    ],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Konversi template DOCX versi ini menjadi layout desainer."""
+    data = await _service(db).import_docx_layout(
+        _tenant_id(tenant_ctx),
+        version_id,
+        current_user=user,
+        tenant_slug=tenant_ctx.tenant_slug,
+    )
+    await db.commit()
+    return success_response(
+        data=data, message="Template DOCX berhasil dikonversi ke desainer."
+    )
+
+
 @router.post("/letter-type-versions/{version_id}/layout/preview")
 async def preview_letter_layout(
     version_id: uuid.UUID,
