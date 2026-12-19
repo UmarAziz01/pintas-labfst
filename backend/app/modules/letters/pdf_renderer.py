@@ -23,7 +23,7 @@ import io
 import re
 import zlib
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 import qrcode
@@ -36,14 +36,20 @@ PAGE_WIDTH = 595
 PAGE_HEIGHT = 842
 #: Margin halaman dalam poin.
 MARGIN = 56
-#: Jumlah baris teks per halaman.
-LINES_PER_PAGE = 46
 #: Ukuran font teks dalam poin.
 FONT_SIZE = 11
 #: Jarak antar baris dalam poin.
 LINE_HEIGHT = 16
 #: Lebar maksimum satu baris teks sebelum dibungkus.
 MAX_LINE_WIDTH = 88
+#: Tinggi pita footer (QR + teks cetak) yang disisakan di bawah isi.
+FOOTER_BAND = 60
+#: Ukuran QR di footer dalam poin.
+FOOTER_QR_SIZE = 46
+#: Batas bawah area teks; di bawahnya berada footer.
+BODY_BOTTOM = MARGIN + FOOTER_BAND
+#: Jumlah baris teks per halaman.
+LINES_PER_PAGE = (PAGE_HEIGHT - MARGIN - BODY_BOTTOM) // LINE_HEIGHT + 1
 
 _JINJA_ENV = Environment(
     loader=BaseLoader(),
@@ -180,8 +186,9 @@ def render_html(
     doc_code: str | None = None,
     qr_data_url: str | None = None,
     verify_url: str | None = None,
+    printed_at: datetime | None = None,
 ) -> str:
-    """Render HTML final surat (kop + isi + QR)."""
+    """Render HTML final surat (kop + isi + footer QR)."""
     context: dict[str, Any] = dict(body_data or {})
     context.setdefault("letter_no", letter_no or "")
     context.setdefault("doc_code", doc_code or "")
@@ -189,19 +196,39 @@ def render_html(
     context.setdefault("verify_url", verify_url or "")
     context.setdefault("letterhead_name", letterhead_name or "")
 
+    stamp = (printed_at or datetime.now()).strftime("%Y-%m-%d %H:%M:%S")
     body = render_body_html(html_template, context)
     header = letterhead_html or ""
-    if qr_data_url:
-        header += f'<div class="letter-qr"><img alt="QR verifikasi" src="{qr_data_url}" /></div>'
+
+    # QR verifikasi berada di footer, rata kiri, sebelah kiri timestamp cetak.
+    qr_tag = (
+        f'<img alt="QR verifikasi" src="{qr_data_url}" />' if qr_data_url else ""
+    )
+    footer = (
+        '<div class="letter-footer">'
+        f"{qr_tag}"
+        '<div class="letter-footer-meta">'
+        f"<div>Nomor Surat: {letter_no or '-'}</div>"
+        f"<div>Dicetak: {stamp}</div>"
+        f"<div>Verifikasi: {verify_url or '-'}</div>"
+        "</div></div>"
+    )
     return (
         '<!doctype html><html lang="id"><head><meta charset="utf-8" />'
         "<title>Surat</title></head><body>"
-        f"{header}{body}"
+        f"{header}{body}{footer}"
         "</body></html>"
     )
 
 
 # ------------------------------------------------------------ PDF writer
+
+
+def _shorten(text: str, limit: int) -> str:
+    """Potong teks panjang supaya muat satu baris footer."""
+    if len(text) <= limit:
+        return text
+    return text[: limit - 1] + "\u2026"
 
 
 def _image_stream(png_bytes: bytes) -> tuple[int, int, bytes]:
@@ -217,7 +244,7 @@ def _build_pdf(
     *,
     pages: list[list[str]],
     qr_png: bytes | None,
-    qr_label: str | None,
+    footer_lines: list[str],
 ) -> bytes:
     """Susun file PDF dari daftar halaman (tiap halaman = daftar baris).
 
@@ -274,23 +301,25 @@ def _build_pdf(
         content_id = page_id + 1
         content_parts: list[bytes] = []
 
-        # QR di pojok kanan atas halaman pertama.
-        if index == 0 and qr_png:
-            display_size = 96
-            x = PAGE_WIDTH - MARGIN - display_size
-            y = PAGE_HEIGHT - MARGIN - display_size
+        # Footer setiap halaman: QR rata kiri, teks cetak di sebelah
+        # kanannya.
+        if qr_png:
             content_parts.append(
-                f"q {display_size} 0 0 {display_size} {x} {y} cm /Im1 Do Q\n".encode("latin-1")
-            )
-            if qr_label:
-                label = _escape_pdf_text(qr_label[:70])
-                content_parts.append(
-                    f"BT /F1 8 Tf {x} {y - 12} Td ({label}) Tj ET\n".encode("latin-1")
+                f"q {FOOTER_QR_SIZE} 0 0 {FOOTER_QR_SIZE} {MARGIN} {MARGIN} cm /Im1 Do Q\n".encode(
+                    "latin-1"
                 )
+            )
+        text_x = MARGIN + (FOOTER_QR_SIZE + 8 if qr_png else 0)
+        text_y = MARGIN + (FOOTER_QR_SIZE - 12 if qr_png else 0)
+        for offset, footer_line in enumerate(footer_lines):
+            content_parts.append(
+                f"BT /F1 8 Tf {text_x} {text_y - offset * 11} Td "
+                f"({_escape_pdf_text(footer_line)}) Tj ET\n".encode("latin-1")
+            )
 
         y = PAGE_HEIGHT - MARGIN
         for line in lines:
-            if y < MARGIN:
+            if y < BODY_BOTTOM:
                 break
             content_parts.append(
                 f"BT /F1 {FONT_SIZE} Tf {MARGIN} {y} Td ({_escape_pdf_text(line)}) Tj ET\n".encode(
@@ -348,14 +377,17 @@ def render_pdf(
     letter_no: str | None = None,
     doc_code: str | None = None,
     verify_url: str,
+    printed_at: datetime | None = None,
 ) -> RenderedLetter:
     """Render surat menjadi HTML final + PDF + QR PNG.
 
     ``verify_url`` adalah URL publik untuk verifikasi keaslian surat; QR pada
-    PDF mengarah ke URL tersebut.
+    PDF mengarah ke URL tersebut dan dicetak di footer setiap halaman, rata
+    kiri, sebelah kiri timestamp cetak.
     """
     qr_png = qr_png_bytes(verify_url)
     qr_data_url = "data:image/png;base64," + base64.b64encode(qr_png).decode("ascii")
+    stamp = (printed_at or datetime.now()).strftime("%Y-%m-%d %H:%M:%S")
 
     rendered_html = render_html(
         html_template,
@@ -366,18 +398,23 @@ def render_pdf(
         doc_code=doc_code,
         qr_data_url=qr_data_url,
         verify_url=verify_url,
+        printed_at=printed_at,
     )
 
     header_lines = html_to_text_lines(letterhead_html or "")
     body_lines = _wrap_lines(html_to_text_lines(render_body_html(html_template, body_data or {})))
 
-    footer = [f"Nomor Surat: {letter_no or '-'}", f"Verifikasi: {verify_url}"]
-    all_lines = header_lines + ["", *body_lines, "", *footer]
+    all_lines = header_lines + ["", *body_lines]
     pages: list[list[str]] = [
         all_lines[i : i + LINES_PER_PAGE] for i in range(0, len(all_lines), LINES_PER_PAGE)
     ] or [[]]
 
-    pdf_bytes = _build_pdf(pages=pages, qr_png=qr_png, qr_label=verify_url)
+    footer_lines = [
+        f"Nomor Surat: {letter_no or '-'}",
+        f"Dicetak: {stamp}",
+        f"Verifikasi: {_shorten(verify_url, 88)}",
+    ]
+    pdf_bytes = _build_pdf(pages=pages, qr_png=qr_png, footer_lines=footer_lines)
     return RenderedLetter(
         html=rendered_html,
         pdf_bytes=pdf_bytes,

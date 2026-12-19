@@ -81,6 +81,7 @@ import {
   useIssueLetter,
   useLetter,
   useLetterDownloadUrl,
+  useLetterPreviewPdfUrl,
   useLetterTypeVersions,
   useLetterTypes,
   useLetterTypeVersion,
@@ -113,6 +114,10 @@ import {
   useServiceRequests,
   type ServiceRequest,
 } from "@/features/service-requests/api/useServiceRequests"
+import {
+  SignatureSlotsField,
+  type SignatureSlotValue,
+} from "@/features/letters/components/SignatureSlotsField"
 
 // ------------------------------------------------------------- utilitas
 
@@ -246,6 +251,7 @@ function initialBodyData(
 ): Record<string, string> {
   const values: Record<string, string> = {}
   for (const [key, value] of Object.entries(existing ?? {})) {
+    if (key === "signatures") continue
     values[key] = value === null || value === undefined ? "" : String(value)
   }
   for (const field of fields) {
@@ -254,6 +260,60 @@ function initialBodyData(
     }
   }
   return values
+}
+
+/**
+ * Bentuk payload tanda tangan untuk dikirim ke backend.
+ *
+ * Hanya slot yang profilnya sudah dipilih yang dikirim. Field `owner_user_id`
+ * ikut disimpan supaya pilihan penanda tangan tetap bisa dipulihkan saat surat
+ * dibuka lagi untuk disunting.
+ */
+function buildSignaturePayload(
+  signatures: Record<string, SignatureSlotValue>,
+): Record<string, SignatureSlotValue> | undefined {
+  const result: Record<string, SignatureSlotValue> = {}
+  for (const [slot, value] of Object.entries(signatures)) {
+    if (!value.profile_id) continue
+    result[slot] = {
+      profile_id: value.profile_id,
+      mode: value.mode ?? "image",
+      ...(value.owner_user_id ? { owner_user_id: value.owner_user_id } : {}),
+    }
+  }
+  return Object.keys(result).length > 0 ? result : undefined
+}
+
+/** Slot tanda tangan pada versi template: `{"TTD Dosen": "dosen"}`. */
+function signatureSlotsOf(version?: {
+  docx_mappings?: { signatures?: Record<string, string> } | null
+} | null): Record<string, string> {
+  return version?.docx_mappings?.signatures ?? {}
+}
+
+/**
+ * Ambil pilihan tanda tangan yang tersimpan pada `body_data`.
+ *
+ * Nilai `signatures` berupa objek, jadi tidak bisa ikut diubah `initialBodyData`
+ * yang mengubah semua nilai menjadi teks.
+ */
+function initialSignatureSlots(
+  existing?: Record<string, unknown>,
+): Record<string, SignatureSlotValue> {
+  const raw = existing?.signatures
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {}
+  const result: Record<string, SignatureSlotValue> = {}
+  for (const [slot, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue
+    const entry = value as Record<string, unknown>
+    result[slot] = {
+      profile_id: typeof entry.profile_id === "string" ? entry.profile_id : undefined,
+      mode: entry.mode === "qr" ? "qr" : entry.mode === "image" ? "image" : undefined,
+      owner_user_id:
+        typeof entry.owner_user_id === "string" ? entry.owner_user_id : undefined,
+    }
+  }
+  return result
 }
 
 /** Samakan nama field dengan pola sederhana supaya isian pengajuan cocok. */
@@ -935,6 +995,7 @@ function LetterDetailDrawer({
   const letterQ = useLetter(letterId)
   const addAttachment = useAddLetterAttachment()
   const letter = letterQ.data
+  const previewPdfQ = useLetterPreviewPdfUrl(letter?.id ?? null, Boolean(letter?.id))
   const [revokeMode, setRevokeMode] = useState(false)
   const [reason, setReason] = useState("")
   const [storageObjectId, setStorageObjectId] = useState("")
@@ -1018,26 +1079,53 @@ function LetterDetailDrawer({
                   <p className="text-sm text-muted-foreground">Isi surat kosong.</p>
                 ) : (
                   <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {Object.entries(letter.body_data ?? {}).map(([key, value]) => (
-                      <div key={key} className="rounded-lg border p-2.5">
-                        <dt className="text-xs text-muted-foreground">{key}</dt>
-                        <dd className="text-sm break-words">{textValue(value)}</dd>
-                      </div>
-                    ))}
+                    {Object.entries(letter.body_data ?? {})
+                      .filter(([key]) => key !== "signatures")
+                      .map(([key, value]) => (
+                        <div key={key} className="rounded-lg border p-2.5">
+                          <dt className="text-xs text-muted-foreground">{key}</dt>
+                          <dd className="text-sm break-words">{textValue(value)}</dd>
+                        </div>
+                      ))}
                   </dl>
                 )}
+                {Object.keys(initialSignatureSlots(letter.body_data)).length > 0 ? (
+                  <div className="mt-2 rounded-lg border p-2.5">
+                    <p className="text-xs text-muted-foreground">Tanda Tangan</p>
+                    <ul className="mt-1 space-y-0.5">
+                      {Object.entries(initialSignatureSlots(letter.body_data)).map(
+                        ([slot, value]) => (
+                          <li key={slot} className="text-sm">
+                            {slot}: {value.mode === "qr" ? "QR verifikasi" : "gambar"}
+                          </li>
+                        ),
+                      )}
+                    </ul>
+                  </div>
+                ) : null}
               </div>
 
-              {letter.rendered_html ? (
-                <details className="rounded-lg border p-3">
-                  <summary className="cursor-pointer text-sm font-medium">
-                    Lihat HTML hasil render
-                  </summary>
-                  <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap text-xs text-muted-foreground">
-                    {letter.rendered_html}
-                  </pre>
-                </details>
-              ) : null}
+              <div>
+                <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Pratinjau Surat
+                </p>
+                {previewPdfQ.isLoading ? (
+                  <div className="flex items-center justify-center gap-2 rounded-lg border py-10 text-sm text-muted-foreground">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Menyusun pratinjau...
+                  </div>
+                ) : previewPdfQ.isError ? (
+                  <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
+                    Pratinjau belum dapat dimuat.
+                  </p>
+                ) : previewPdfQ.data ? (
+                  <iframe
+                    title="Pratinjau surat"
+                    src={previewPdfQ.data}
+                    className="h-[32rem] w-full rounded-lg border"
+                  />
+                ) : null}
+              </div>
 
               <Separator />
 
@@ -1437,6 +1525,7 @@ export function LetterCreatePage() {
   const [versionId, setVersionId] = useState("")
   const [subject, setSubject] = useState("")
   const [bodyData, setBodyData] = useState<Record<string, string>>({})
+  const [signatures, setSignatures] = useState<Record<string, SignatureSlotValue>>({})
   const [serviceRequestId, setServiceRequestId] = useState("")
   const [selectedRequest, setSelectedRequest] = useState<ServiceRequest | null>(
     null,
@@ -1470,6 +1559,7 @@ export function LetterCreatePage() {
     setPrevLetterTypeId(letterTypeId)
     setVersionId("")
     setBodyData({})
+    setSignatures({})
   }
 
   const fields = useMemo(
@@ -1543,6 +1633,8 @@ export function LetterCreatePage() {
       numericBody[key] =
         field?.type === "number" && value.trim() !== "" ? Number(value) : value
     }
+    const signaturePayload = buildSignaturePayload(signatures)
+    if (signaturePayload) numericBody.signatures = signaturePayload
 
     const draft = await createLetter.mutateAsync({
       letter_type_id: selectedType.id,
@@ -1773,6 +1865,24 @@ export function LetterCreatePage() {
             </CardContent>
           </Card>
 
+          {Object.keys(signatureSlotsOf(activeVersion)).length > 0 ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Tanda Tangan</CardTitle>
+                <CardDescription>
+                  Pilih penanda tangan dan profil yang dipakai pada surat ini.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <SignatureSlotsField
+                  slots={signatureSlotsOf(activeVersion)}
+                  value={signatures}
+                  onChange={setSignatures}
+                />
+              </CardContent>
+            </Card>
+          ) : null}
+
           {selectedFormat ? (
             <Card>
               <CardHeader>
@@ -1857,6 +1967,7 @@ export function LetterEditPage() {
 
   const [subject, setSubject] = useState("")
   const [bodyData, setBodyData] = useState<Record<string, string>>({})
+  const [signatures, setSignatures] = useState<Record<string, SignatureSlotValue>>({})
   const [serviceRequestId, setServiceRequestId] = useState("")
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [templateOpen, setTemplateOpen] = useState(false)
@@ -1879,6 +1990,7 @@ export function LetterEditPage() {
     setLoadedLetterId(letter.id)
     setSubject(letter.subject ?? "")
     setBodyData(initialBodyData(fields, letter.body_data))
+    setSignatures(initialSignatureSlots(letter.body_data))
     setServiceRequestId(letter.source_service_request_id ?? "")
     setTemplateName("")
     setTemplateCode("")
@@ -1926,6 +2038,8 @@ export function LetterEditPage() {
       numericBody[key] =
         field?.type === "number" && value.trim() !== "" ? Number(value) : value
     }
+    const signaturePayload = buildSignaturePayload(signatures)
+    if (signaturePayload) numericBody.signatures = signaturePayload
     return numericBody
   }
 
@@ -2086,6 +2200,24 @@ export function LetterEditPage() {
           )}
         </CardContent>
       </Card>
+
+      {Object.keys(signatureSlotsOf(versionQ.data)).length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Tanda Tangan</CardTitle>
+            <CardDescription>
+              Pilih penanda tangan dan profil yang dipakai pada surat ini.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <SignatureSlotsField
+              slots={signatureSlotsOf(versionQ.data)}
+              value={signatures}
+              onChange={setSignatures}
+            />
+          </CardContent>
+        </Card>
+      ) : null}
 
       {savedTemplate ? (
         <div className="rounded-lg border border-emerald-600/40 bg-emerald-50 p-3 text-sm dark:bg-emerald-950/30">

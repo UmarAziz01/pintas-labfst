@@ -82,12 +82,12 @@ export default function DashboardPage() {
 
       {/* Aksi Cepat */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <QuickAction to="/unggah" // icon={FilePlus2} label="Unggah" hint="KRS / KHS / Transkrip / Sertifikat" />
-        {/* <QuickAction to="/dokumen" // icon={FileText} label="Dokumen" hint={`${verifiedDocCount} dokumen`} /> */}
-        <QuickAction to="/dokumen" // icon={FileText} label="Dokumen" hint={`${fileCount} dokumen`} />
-        {/* <QuickAction to="/search" // icon={Search} label="Pencarian" hint="Cari nama / isi teks" /> */}
-        <QuickAction to="/kunci" // icon={KeyRound} label="Kunci API" hint="Untuk ekstensi browser" />
-        <QuickAction to="/profil" // icon={UserCircle} label="Profil" hint="Profil anda" />
+        <QuickAction to="/unggah" icon={FilePlus2} label="Unggah" hint="KRS / KHS / Transkrip / Sertifikat" />
+        {/* <QuickAction to="/dokumen" icon={FileText} label="Dokumen" hint={`${verifiedDocCount} dokumen`} /> */}
+        <QuickAction to="/dokumen" icon={FileText} label="Dokumen" hint={`${fileCount} dokumen`} />
+        {/* <QuickAction to="/search" icon={Search} label="Pencarian" hint="Cari nama / isi teks" /> */}
+        <QuickAction to="/kunci" icon={KeyRound} label="Kunci API" hint="Untuk ekstensi browser" />
+        <QuickAction to="/profil" icon={UserCircle} label="Profil" hint="Profil anda" />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

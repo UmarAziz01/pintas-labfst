@@ -772,6 +772,307 @@ def append_image(
         return _rewrite_archive(archive, replacements, extra=extra)
 
 
+# ------------------------------------------------------------ QR di footer
+
+#: Bagian footer pada arsip DOCX.
+_FOOTER_PART_RE = re.compile(r"^word/footer\d*\.xml$")
+
+#: Tag relasi pada berkas ``.rels``.
+_REL_TAG_RE = re.compile(r"<Relationship\b[^>]*/>")
+
+#: Tag pembuka run ``<w:r>`` (bukan ``<w:rPr>``/``<w:rFonts>``).
+_RUN_OPEN_RE = re.compile(rb"<w:r(?=[ >])")
+
+#: Tag pembuka paragraf ``<w:p>`` (bukan ``<w:pPr>``/``<w:pStyle>``).
+_PARA_OPEN_RE = re.compile(rb"<w:p(?=[ >])")
+
+#: Tipe relasi untuk bagian footer.
+_FOOTER_REL_TYPE = (
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer"
+)
+
+#: Content type untuk bagian footer.
+_FOOTER_CONTENT_TYPE = (
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"
+)
+
+#: Kerangka XML footer tanpa relasi gambar.
+_FOOTER_XML_TEMPLATE = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n'
+    '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+    ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"'
+    ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+    ' xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+    '<w:p><w:pPr><w:jc w:val="left"/></w:pPr>'
+    "<w:r>{drawing}</w:r>"
+    '<w:r><w:t xml:space="preserve">  </w:t></w:r>'
+    "<w:r><w:t>{timestamp}</w:t></w:r>"
+    "</w:p></w:ftr>"
+)
+
+
+def _read_rels(archive: zipfile.ZipFile, part_name: str) -> str:
+    """Baca berkas relasi sebuah part, atau kerangka kosong bila belum ada."""
+    rels_name = _rels_path(part_name)
+    try:
+        return archive.read(rels_name).decode("utf-8")
+    except KeyError:
+        return (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            "</Relationships>"
+        )
+
+
+def _add_relationship(rels_xml: str, rel_type: str, target: str) -> tuple[str, str]:
+    """Tambahkan satu relasi ke XML relasi dan kembalikan (xml, id)."""
+    rel_id = _next_rel_id(rels_xml)
+    new_rel = f'<Relationship Id="{rel_id}" Type="{rel_type}" Target="{target}"/>'
+    if "</Relationships>" in rels_xml:
+        rels_xml = rels_xml.replace("</Relationships>", f"{new_rel}</Relationships>", 1)
+    return rels_xml, rel_id
+
+
+def _resolve_footer_part(archive: zipfile.ZipFile) -> str | None:
+    """Temukan part footer default yang dipakai dokumen, bila ada."""
+    names = set(archive.namelist())
+    rels_xml = _read_rels(archive, "word/document.xml")
+    rel_map: dict[str, str] = {}
+    for match in _REL_TAG_RE.finditer(rels_xml):
+        tag = match.group(0)
+        rel_id_match = re.search(r'Id="([^"]+)"', tag)
+        target_match = re.search(r'Target="([^"]+)"', tag)
+        if rel_id_match and target_match:
+            rel_map[rel_id_match.group(1)] = target_match.group(1)
+
+    if "word/document.xml" in names:
+        doc_raw = archive.read("word/document.xml").decode("utf-8", "ignore")
+        for match in re.finditer(r"<w:footerReference\b[^>]*/>", doc_raw):
+            tag = match.group(0)
+            if 'w:type="default"' not in tag:
+                continue
+            rel_id_match = re.search(r'r:id="([^"]+)"', tag)
+            if not rel_id_match:
+                continue
+            target = rel_map.get(rel_id_match.group(1))
+            if not target:
+                continue
+            part = target.lstrip("/")
+            if not part.startswith("word/"):
+                part = f"word/{part}"
+            if part in names:
+                return part
+
+    candidates = sorted(name for name in names if _FOOTER_PART_RE.match(name))
+    return candidates[0] if candidates else None
+
+
+
+def _find_text_run(raw: bytes, text: str) -> tuple[int, int, int] | None:
+    """Cari run yang memuat ``text`` serta batas paragraf induknya.
+
+    Mengembalikan ``(run_start, para_start, para_end)`` sebagai offset byte.
+    """
+    needle = _escape(text).encode("utf-8")
+    index = raw.find(needle)
+    if index == -1:
+        return None
+    runs = list(_RUN_OPEN_RE.finditer(raw, 0, index))
+    if not runs:
+        return None
+    run_start = runs[-1].start()
+    paras = list(_PARA_OPEN_RE.finditer(raw, 0, run_start))
+    if not paras:
+        return None
+    para_start = paras[-1].start()
+    para_end = raw.find(b"</w:p>", run_start)
+    if para_end == -1:
+        para_end = len(raw)
+    return run_start, para_start, para_end
+
+
+def _first_paragraph_body_start(raw: bytes) -> tuple[int, int, int] | None:
+    """Batas awal isi run pada paragraf pertama sebuah part XML."""
+    paras = list(_PARA_OPEN_RE.finditer(raw))
+    if not paras:
+        return None
+    para_start = paras[0].start()
+    para_end = raw.find(b"</w:p>", para_start)
+    if para_end == -1:
+        para_end = len(raw)
+    body_start = raw.find(b"</w:pPr>", para_start, para_end)
+    if body_start == -1:
+        tag_end = raw.find(b">", para_start, para_end)
+        if tag_end == -1:
+            return None
+        body_start = tag_end
+    else:
+        body_start += len(b"</w:pPr>")
+    return body_start, para_start, para_end
+
+
+def _left_align_paragraph(raw: bytes, para_start: int, para_end: int) -> tuple[bytes, int]:
+    """Paksa paragraf rata kiri.
+
+    ``w:jc`` harus muncul sebelum ``w:rPr`` di dalam ``w:pPr`` (urutan
+    CT_PPr pada OOXML). Mengembalikan (xml baru, jumlah byte yang ditambahkan).
+    """
+    payload = b'<w:jc w:val="left"/>'
+    ppr = None
+    for match in re.finditer(rb"<w:pPr(?=[ >/])", raw[para_start:para_end]):
+        ppr = para_start + match.start()
+        break
+    if ppr is None:
+        tag_end = raw.find(b">", para_start, para_end)
+        if tag_end == -1:
+            return raw, 0
+        insert_at = tag_end + 1
+        block = b"<w:pPr>" + payload + b"</w:pPr>"
+        return raw[:insert_at] + block + raw[insert_at:], len(block)
+
+    ppr_tag_end = raw.find(b">", ppr, para_end)
+    if ppr_tag_end == -1:
+        return raw, 0
+    if raw[ppr_tag_end - 1 : ppr_tag_end] == b"/":
+        block = b"<w:pPr>" + payload + b"</w:pPr>"
+        tail = raw[ppr + len(b"<w:pPr/>") :]
+        return raw[:ppr] + block + tail, len(block) - len(b"<w:pPr/>")
+
+    ppr_close = raw.find(b"</w:pPr>", ppr, para_end)
+    if ppr_close == -1:
+        return raw, 0
+    rpr = raw.find(b"<w:rPr", ppr, ppr_close)
+    insert_at = rpr if rpr != -1 else ppr_close
+    return raw[:insert_at] + payload + raw[insert_at:], len(payload)
+
+
+
+def _next_footer_part_name(archive: zipfile.ZipFile) -> str:
+    """Nama part footer yang belum terpakai."""
+    names = set(archive.namelist())
+    index = 1
+    while f"word/footer{index}.xml" in names:
+        index += 1
+    return f"word/footer{index}.xml"
+
+
+def _register_footer_content_type(archive: zipfile.ZipFile, part_name: str) -> bytes:
+    """Daftarkan bagian footer di ``[Content_Types].xml``."""
+    raw = archive.read("[Content_Types].xml").decode("utf-8")
+    if f'PartName="/{part_name}"' in raw:
+        return raw.encode("utf-8")
+    override = f'<Override PartName="/{part_name}" ContentType="{_FOOTER_CONTENT_TYPE}"/>'
+    if "</Types>" in raw:
+        raw = raw.replace("</Types>", f"{override}</Types>", 1)
+    return raw.encode("utf-8")
+
+
+def _attach_footer_reference(doc_raw: bytes, rel_id: str) -> bytes:
+    """Sisipkan ``w:footerReference`` ke setiap ``w:sectPr`` pada dokumen."""
+    reference = f'<w:footerReference r:id="{rel_id}" w:type="default"/>'
+    out = bytearray(doc_raw)
+    inserts: list[int] = []
+    for match in re.finditer(rb"<w:sectPr(?=[ >])", doc_raw):
+        tag_end = doc_raw.find(b">", match.start())
+        if tag_end == -1:
+            continue
+        inserts.append(tag_end + 1)
+    for position in reversed(inserts):
+        out[position:position] = reference.encode("utf-8")
+    return bytes(out)
+
+
+def insert_qr_in_footer(
+    docx_bytes: bytes,
+    image_bytes: bytes,
+    *,
+    width_px: int = 72,
+    height_px: int = 72,
+    timestamp_text: str = "",
+) -> bytes:
+    """Sisipkan gambar QR ke footer dokumen, rata kiri, di samping timestamp.
+
+    QR verifikasi dicetak di footer **setiap** halaman, rata kiri, tepat di
+    sebelah kiri teks timestamp cetak. Template yang footer-nya sudah ada
+    dipakai apa adanya; template tanpa footer (mis. logbook) mendapat bagian
+    footer baru berisi QR dan teks timestamp.
+
+    Args:
+        docx_bytes: isi berkas DOCX.
+        image_bytes: isi gambar QR (PNG).
+        width_px: lebar gambar dalam piksel.
+        height_px: tinggi gambar dalam piksel.
+        timestamp_text: teks timestamp yang dipakai bila footer harus dibuat
+            baru. Bila footer sudah ada, teks di dalam footer dibiarkan
+            apa adanya (diisi lewat placeholder ``<<Timestamp>>``).
+
+    Returns:
+        Bytes DOCX yang sudah berisi QR di footer.
+    """
+    if not image_bytes:
+        return docx_bytes
+
+    with _open_archive(docx_bytes) as archive:
+        footer_part = _resolve_footer_part(archive)
+        media_index = _next_media_index(archive)
+        media_name = f"image{media_index}.png"
+        cx, cy = _emu_from_px(width_px, height_px)
+        doc_pr_id = 9001 + media_index
+
+        replacements: dict[str, bytes] = {}
+        extra: dict[str, bytes] = {}
+
+        if footer_part is None:
+            footer_part = _next_footer_part_name(archive)
+            rels_xml = _read_rels(archive, footer_part)
+            rels_xml, rel_id = _add_relationship(
+                rels_xml, _IMAGE_REL_TYPE, f"media/{media_name}"
+            )
+            drawing = _drawing_xml(rel_id, cx, cy, doc_pr_id)
+            extra[footer_part] = _FOOTER_XML_TEMPLATE.format(
+                drawing=drawing, timestamp=_escape(timestamp_text)
+            ).encode("utf-8")
+            extra[_rels_path(footer_part)] = rels_xml.encode("utf-8")
+
+            doc_rels_xml = _read_rels(archive, "word/document.xml")
+            doc_rels_xml, footer_rel_id = _add_relationship(
+                doc_rels_xml, _FOOTER_REL_TYPE, footer_part.rsplit("/", 1)[-1]
+            )
+            extra["word/_rels/document.xml.rels"] = doc_rels_xml.encode("utf-8")
+            replacements["word/document.xml"] = _attach_footer_reference(
+                archive.read("word/document.xml"), footer_rel_id
+            )
+            extra["[Content_Types].xml"] = _register_footer_content_type(
+                archive, footer_part
+            )
+        else:
+            rels_xml = _read_rels(archive, footer_part)
+            rels_xml, rel_id = _add_relationship(
+                rels_xml, _IMAGE_REL_TYPE, f"media/{media_name}"
+            )
+            drawing = _drawing_xml(rel_id, cx, cy, doc_pr_id)
+            raw = archive.read(footer_part)
+
+            anchor = _find_text_run(raw, "<<Timestamp>>")
+            if anchor is not None:
+                run_start, para_start, para_end = anchor
+            else:
+                start = _first_paragraph_body_start(raw)
+                if start is None:
+                    return docx_bytes
+                run_start, para_start, para_end = start
+
+            run = f"<w:r>{drawing}</w:r>".encode()
+            aligned, delta = _left_align_paragraph(raw, para_start, para_end)
+            insert_at = run_start + delta
+            replacements[footer_part] = aligned[:insert_at] + run + aligned[insert_at:]
+            extra[_rels_path(footer_part)] = rels_xml.encode("utf-8")
+
+        extra[f"word/media/{media_name}"] = image_bytes
+        return _rewrite_archive(archive, replacements, extra=extra)
+
+
 # ------------------------------------------------------------ konversi PDF
 
 
@@ -866,6 +1167,7 @@ __all__ = [
     "convert_to_pdf",
     "harden_pagination",
     "insert_image_at_placeholder",
+    "insert_qr_in_footer",
     "is_converter_available",
     "scan_placeholders",
     "soffice_binary",

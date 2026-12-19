@@ -38,11 +38,11 @@ from app.modules.letters.docx_templates import (
 )
 from app.modules.letters.docx_tools import (
     DocxError,
-    append_image,
     apply_values,
     convert_to_pdf,
     harden_pagination,
     insert_image_at_placeholder,
+    insert_qr_in_footer,
     scan_placeholders,
     strip_watermark_outlines,
     validate_docx,
@@ -993,6 +993,7 @@ class LettersService:
                     letter_no=letter_no,
                     doc_code=row.doc_code or letter_type.code,
                     verify_url=verify_url,
+                    printed_at=_now(),
                 )
                 pdf = rendered.pdf_bytes
             except PdfRenderError:
@@ -1246,6 +1247,7 @@ class LettersService:
                     letter_no=row.letter_no,
                     doc_code=doc_code,
                     verify_url=verify_url,
+                    printed_at=issued_at,
                 )
                 row.rendered_html = rendered.html
                 pdf_bytes = rendered.pdf_bytes
@@ -1258,6 +1260,7 @@ class LettersService:
                     letter_no=row.letter_no,
                     doc_code=doc_code,
                     verify_url=verify_url,
+                    printed_at=issued_at,
                 )
                 pdf_bytes = None
 
@@ -1318,6 +1321,20 @@ class LettersService:
         # memuat QR tetap punya rujukan machine-readable.
         values.setdefault("QR Verifikasi", verify_url)
 
+        # QR verifikasi dicetak di footer setiap halaman, rata kiri, di
+        # sebelah kiri timestamp cetak. Penempatan dilakukan sebelum
+        # ``apply_values`` supaya placeholder ``<<Timestamp>>`` di footer
+        # masih utuh sebagai jangkar.
+        qr_png = qr_png_bytes(verify_url)
+        if qr_png:
+            docx_bytes = insert_qr_in_footer(
+                docx_bytes,
+                qr_png,
+                width_px=72,
+                height_px=72,
+                timestamp_text=issued_at.strftime("%Y-%m-%d %H:%M:%S"),
+            )
+
         try:
             filled, _counts = apply_values(docx_bytes, values)
         except DocxError:
@@ -1326,19 +1343,6 @@ class LettersService:
         filled = await self._apply_docx_signatures(
             tenant_id, filled, mappings, body_data, letter_id, record_use=record_signature_use
         )
-
-        qr_png = qr_png_bytes(verify_url)
-        if qr_png:
-            has_qr_placeholder = any(
-                occurrence.name == "QR Verifikasi"
-                for occurrence in scan_placeholders(filled).occurrences
-            )
-            if has_qr_placeholder:
-                filled = insert_image_at_placeholder(
-                    filled, "QR Verifikasi", qr_png, width_px=110, height_px=110
-                )
-            else:
-                filled = append_image(filled, qr_png, width_px=110, height_px=110)
 
         try:
             return await convert_to_pdf(strip_watermark_outlines(harden_pagination(filled)))
@@ -1492,6 +1496,7 @@ class LettersService:
         letter_no: str,
         doc_code: str,
         verify_url: str,
+        printed_at=None,
     ):
         letterhead_html = ""
         if letterhead is not None:
@@ -1512,6 +1517,7 @@ class LettersService:
             letter_no=letter_no,
             doc_code=doc_code,
             verify_url=verify_url,
+            printed_at=printed_at,
         )
 
     async def _store_pdf(

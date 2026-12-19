@@ -14,6 +14,7 @@
  * sehingga payload diambil dari `response.data.data` (lihat {@link unwrap}).
  */
 
+import { useEffect, useMemo } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { apiClient } from "@/core/api/client"
 import { queryKeys } from "@/core/api/queryKeys"
@@ -74,6 +75,22 @@ export interface LetterType {
   updated_at: string | null
 }
 
+/** Cara isi surat dirender: template Word (DOCX) atau template HTML. */
+export type LetterRenderMode = "docx" | "html"
+
+/** Pemetaan placeholder template DOCX ke sumber data isian surat. */
+export interface DocxMappings {
+  /** Placeholder yang diisi manual oleh pengguna. */
+  fields?: string[]
+  /** Placeholder sistem, mis. `{"Timestamp": "timestamp"}`. */
+  system?: Record<string, string>
+  /** Placeholder tanda tangan, mis. `{"TTD Dosen": "dosen"}`. */
+  signatures?: Record<string, string>
+  /** Sumber template (builtin atau unggahan). */
+  source?: { kind?: string; filename?: string }
+  [key: string]: unknown
+}
+
 /** Versi template surat — form schema JSON + HTML placeholder. */
 export interface LetterTypeVersion {
   id: string
@@ -84,6 +101,9 @@ export interface LetterTypeVersion {
   html_template: string
   change_note: string | null
   is_published: boolean
+  render_mode: LetterRenderMode | null
+  docx_object_id: string | null
+  docx_mappings: DocxMappings
   created_at: string | null
   updated_at: string | null
 }
@@ -846,6 +866,44 @@ export function usePreviewLetterPdf() {
       return response.data as Blob
     },
   })
+}
+
+/**
+ * Pratinjau PDF surat sebagai object URL.
+ *
+ * PDF dibuat ulang di server tiap diminta sehingga isian terbaru, tanda
+ * tangan, dan QR verifikasi ikut terbaca. Hasilnya tidak disimpan.
+ */
+export function useLetterPreviewPdfUrl(letterId: string | null, enabled = true) {
+  const blobQ = useQuery({
+    queryKey: ["letters", "preview-pdf", letterId ?? "none"],
+    queryFn: async () => {
+      const response = await apiClient.post(
+        `/letters/${letterId}/preview`,
+        { body_data: null },
+        {
+          responseType: "blob",
+          headers: { "X-Silent-Feedback": "true" },
+        },
+      )
+      return response.data as Blob
+    },
+    enabled: enabled && Boolean(letterId),
+    staleTime: 0,
+  })
+
+  // Object URL dibuat dari blob hasil render. URL-nya harus dilepas saat
+  // blob berganti atau komponen dilepas, kalau tidak memorinya tertahan.
+  const url = useMemo(
+    () => (blobQ.data ? URL.createObjectURL(blobQ.data) : null),
+    [blobQ.data],
+  )
+  useEffect(() => {
+    if (!url) return
+    return () => URL.revokeObjectURL(url)
+  }, [url])
+
+  return { ...blobQ, data: url }
 }
 
 /** Hasil "simpan sebagai template": jenis surat + versi barunya. */

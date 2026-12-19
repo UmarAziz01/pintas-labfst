@@ -3,7 +3,7 @@
  */
 
 import { useState } from "react"
-import { KeyRound, Mail, Phone, ShieldCheck, UserCircle, IdCard } from "lucide-react"
+import { KeyRound, Mail, PenLine, Phone, ShieldCheck, UserCircle, IdCard } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -16,6 +16,7 @@ import { MemberEmailManager } from "@/features/members/components/MemberEmailMan
 import { MemberIdentityForm } from "@/features/members/components/MemberIdentityForm"
 import { useChangePassword, useUpdateMyProfile } from "@/features/auth/api/useAuthMutations"
 import { useMyMemberProfile } from "@/features/tenants/api/useMemberIdentities"
+import { SignatureManager } from "@/features/signatures/components/SignatureManager"
 import { normalizeApiError } from "@/core/api/errorHandler"
 import { usePintasAuthStore, type AuthUser } from "@/core/auth/authStore"
 import { useWorkspaces } from "@/core/auth/useWorkspaces"
@@ -94,7 +95,7 @@ export default function ProfilePage() {
         {/* KOLOM KANAN: Pengaturan & Form dalam Tab */}
         <div className="lg:col-span-8">
           <Tabs defaultValue="account" className="w-full">
-            <TabsList className="grid w-full grid-cols-3 mb-4">
+            <TabsList className="grid w-full grid-cols-4 mb-4">
               <TabsTrigger value="account" className="gap-1.5">
                 <UserCircle className="h-4 w-4" />
                 <span className="hidden sm:inline">Data Akun</span>
@@ -104,6 +105,11 @@ export default function ProfilePage() {
                 <IdCard className="h-4 w-4" />
                 <span className="hidden sm:inline">Identitas & Email</span>
                 <span className="sm:hidden">Identitas</span>
+              </TabsTrigger>
+              <TabsTrigger value="signature" className="gap-1.5">
+                <PenLine className="h-4 w-4" />
+                <span className="hidden sm:inline">Tanda Tangan</span>
+                <span className="sm:hidden">TTD</span>
               </TabsTrigger>
               <TabsTrigger value="security" className="gap-1.5">
                 <ShieldCheck className="h-4 w-4" />
@@ -121,6 +127,10 @@ export default function ProfilePage() {
             <TabsContent value="identity" className="mt-0 space-y-6">
               <EmailCard hasTenant={hasTenant} profileQ={profileQ} />
               <IdentityCard hasTenant={hasTenant} profileQ={profileQ} />
+            </TabsContent>
+
+            <TabsContent value="signature" className="mt-0">
+              <SignatureManager />
             </TabsContent>
 
             <TabsContent value="security" className="mt-0">
