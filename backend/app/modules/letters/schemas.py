@@ -351,7 +351,20 @@ class DocxMappingsUpdate(BaseModel):
 class DocxPreviewRequest(BaseModel):
     """Permintaan pratinjau PDF dari template DOCX."""
 
-    body_data: dict[str, Any] = Field(default_factory=dict)
+    body_data: dict[str, Any] | None = None
+
+
+class LetterLayoutSave(BaseModel):
+    """Permintaan menyimpan layout desainer untuk satu versi template."""
+
+    layout: dict[str, Any] = Field(default_factory=dict)
+
+
+class LetterLayoutPreviewRequest(BaseModel):
+    """Permintaan pratinjau PDF dari layout yang belum disimpan."""
+
+    layout: dict[str, Any] = Field(default_factory=dict)
+    body_data: dict[str, Any] | None = None
 
 
 __all__ = [
@@ -363,6 +376,8 @@ __all__ = [
     "LetterAttachmentCreate",
     "LetterCreate",
     "LetterIssueRequest",
+    "LetterLayoutPreviewRequest",
+    "LetterLayoutSave",
     "LetterRevokeRequest",
     "LetterTypeCreate",
     "LetterTypeUpdate",

@@ -5,7 +5,7 @@
  * (JSON) kecuali upload yang memakai `uploadClient` (multipart).
  */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import { apiClient } from "@/core/api/client"
 import { uploadClient } from "@/core/api/uploadClient"
 import { queryKeys } from "@/core/api/queryKeys"
@@ -296,6 +296,34 @@ export function useStoragePreviewUrl(objectId: string | null) {
     staleTime: 5 * 60 * 1000,
     retry: false,
   })
+}
+
+/**
+ * URL pratinjau inline untuk beberapa objek sekaligus.
+ *
+ * Dipakai desainer template surat yang harus menampilkan gambar-gambar kop
+ * surat di kanvas sekaligus, bukan satu per satu.
+ */
+export function useStoragePreviewUrls(objectIds: string[]) {
+  const unique = Array.from(new Set(objectIds.filter(Boolean)))
+  const results = useQueries({
+    queries: unique.map((objectId) => ({
+      queryKey: queryKeys.storage.previewUrl(objectId),
+      queryFn: async () =>
+        unwrap<StorageDownloadUrl>(
+          await apiClient.post(`/storage/objects/${objectId}/download-url`, {
+            disposition: "inline",
+          }),
+        ),
+      staleTime: 5 * 60 * 1000,
+      retry: false,
+    })),
+  })
+  const map = new Map<string, string>()
+  results.forEach((result, index) => {
+    if (result.data?.url) map.set(unique[index], result.data.url)
+  })
+  return map
 }
 
 export function useUpdateStorageFolder() {

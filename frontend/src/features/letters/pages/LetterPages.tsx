@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
 import {
   BadgeCheck,
   Ban,
+  ChevronRight,
   Download,
   Eye,
   FileText,
+  LayoutTemplate,
   Loader2,
   Pencil,
   Plus,
@@ -105,6 +107,7 @@ import {
   type LetterFormField,
   type LetterStatus,
   type LetterType,
+  type LetterTypeVersion,
   type LetterheadLevel,
   type ResetPolicy,
   type ResearchOutputType,
@@ -118,6 +121,8 @@ import {
   SignatureSlotsField,
   type SignatureSlotValue,
 } from "@/features/letters/components/SignatureSlotsField"
+import { LetterTemplateDialog } from "@/features/letters/components/LetterTemplateDialog"
+import { cn } from "@/lib/utils"
 
 // ------------------------------------------------------------- utilitas
 
@@ -2355,7 +2360,6 @@ export function LetterAdminConfigPage() {
   const deleteType = useDeleteLetterType()
   const createVersion = useCreateLetterTypeVersion()
   const updateVersion = useUpdateLetterTypeVersion()
-  const publishVersion = usePublishLetterTypeVersion()
 
   const letterheads = letterheadsQ.data ?? []
   const formats = formatsQ.data ?? []
@@ -2485,17 +2489,32 @@ export function LetterAdminConfigPage() {
   const [verNote, setVerNote] = useState("")
   const [verError, setVerError] = useState<string | null>(null)
 
-  const versionsQ = useLetterTypeVersions(verTypeId)
-  const versions = versionsQ.data ?? []
+  const [expandedTypeId, setExpandedTypeId] = useState<string | null>(null)
 
-  const openVersionForm = (id?: string) => {
-    const existing = versions.find((v) => v.id === id)
-    setVerId(existing?.id ?? null)
-    setVerSchema(JSON.stringify(existing?.form_schema ?? {}, null, 2))
-    setVerHtml(existing?.html_template ?? "")
-    setVerNote(existing?.change_note ?? "")
+  const openVersionForm = (letterTypeId: string, version?: LetterTypeVersion) => {
+    setVerTypeId(letterTypeId)
+    setVerId(version?.id ?? null)
+    setVerSchema(JSON.stringify(version?.form_schema ?? {}, null, 2))
+    setVerHtml(version?.html_template ?? "")
+    setVerNote(version?.change_note ?? "")
     setVerError(null)
     setVerOpen(true)
+  }
+
+  // ---- desainer template
+  const [tplOpen, setTplOpen] = useState(false)
+  const [tplVersionId, setTplVersionId] = useState<string | null>(null)
+  const [tplVersionLabel, setTplVersionLabel] = useState("")
+
+  const openTemplateDesigner = (
+    version: LetterTypeVersion,
+    letterTypeName?: string,
+  ) => {
+    setTplVersionId(version.id)
+    setTplVersionLabel(
+      letterTypeName ? `${letterTypeName} — v${version.version}` : `v${version.version}`,
+    )
+    setTplOpen(true)
   }
 
   const submitVersion = async () => {
@@ -2528,7 +2547,7 @@ export function LetterAdminConfigPage() {
       <PageHeader
         breadcrumbs={[{ label: "Persuratan" }, { label: "Konfigurasi" }]}
         title="Konfigurasi Surat & Penomoran"
-        subtitle="Atur kop surat, pola nomor otomatis, dan versi template HTML."
+        subtitle="Atur kop surat, pola nomor otomatis, dan versi template surat lewat desainer layout atau unggah DOCX."
         // icon={Settings2}
       />
 
@@ -2789,9 +2808,10 @@ export function LetterAdminConfigPage() {
             </p>
           ) : (
             <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full min-w-[48rem] text-sm">
+              <table className="w-full min-w-[52rem] text-sm">
                 <thead className="bg-muted/50">
                   <tr className="text-left">
+                    <th className="w-9 px-3 py-2" />
                     <th className="px-3 py-2 font-medium">Kode</th>
                     <th className="px-3 py-2 font-medium">Nama</th>
                     <th className="px-3 py-2 font-medium">Kategori</th>
@@ -2801,155 +2821,95 @@ export function LetterAdminConfigPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {letterTypes.map((type) => (
-                    <tr key={type.id} className="border-t">
-                      <td className="px-3 py-2 font-mono text-xs">{type.code}</td>
-                      <td className="px-3 py-2 font-medium">{type.name}</td>
-                      <td className="px-3 py-2 text-xs">{type.category}</td>
-                      <td className="px-3 py-2 text-xs">
-                        {type.requires_approval ? "Ya" : "—"}
-                      </td>
-                      <td className="px-3 py-2 text-xs">{type.is_active ? "Ya" : "—"}</td>
-                      <td className="px-3 py-2">
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setVerTypeId(type.id)
-                              openVersionForm()
-                            }}
-                          >
-                            <FileText className="h-4 w-4" />
-                            Versi
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => openLetterTypeForm(type.id)}
-                          >
-                            Ubah
-                          </Button>
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            title="Hapus jenis surat"
-                            aria-label="Hapus jenis surat"
-                            onClick={() => deleteType.mutate(type.id)}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <Separator className="my-4" />
-
-          <div className="space-y-3">
-            <p className="text-sm font-medium">Versi Template</p>
-            <div className="space-y-1.5">
-              <Label htmlFor="ver-type">Jenis Surat</Label>
-              <OptionSelect
-                id="ver-type"
-                value={verTypeId ?? ""}
-                onChange={(v) => {
-                  setVerTypeId(v || null)
-                  setVerOpen(false)
-                }}
-                options={[
-                  { value: "", label: "Pilih jenis surat..." },
-                  ...letterTypes.map((t) => ({
-                    value: t.id,
-                    label: `${t.code} — ${t.name}`,
-                  })),
-                ]}
-              />
-            </div>
-
-            {!verTypeId ? (
-              <p className="text-sm text-muted-foreground">
-                Pilih jenis surat untuk melihat daftar versi template.
-              </p>
-            ) : versionsQ.isLoading ? (
-              <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Memuat versi template...
-              </div>
-            ) : versions.length === 0 ? (
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-sm text-muted-foreground">
-                  Belum ada versi template untuk jenis surat ini.
-                </p>
-                <Button size="sm" variant="outline" onClick={() => openVersionForm()}>
-                  <Plus className="h-4 w-4" />
-                  Tambah Versi
-                </Button>
-              </div>
-            ) : (
-              <>
-                <div className="overflow-x-auto rounded-lg border">
-                  <table className="w-full min-w-[38rem] text-sm">
-                    <thead className="bg-muted/50">
-                      <tr className="text-left">
-                        <th className="px-3 py-2 font-medium">Versi</th>
-                        <th className="px-3 py-2 font-medium">Catatan Perubahan</th>
-                        <th className="px-3 py-2 font-medium">Status</th>
-                        <th className="px-3 py-2 text-right font-medium">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {versions.map((version) => (
-                        <tr key={version.id} className="border-t">
-                          <td className="px-3 py-2 font-mono text-xs">v{version.version}</td>
-                          <td className="px-3 py-2 text-xs text-muted-foreground">
-                            {version.change_note ?? "—"}
+                  {letterTypes.map((type) => {
+                    const expanded = expandedTypeId === type.id
+                    return (
+                      <Fragment key={type.id}>
+                        <tr className="border-t">
+                          <td className="px-3 py-2">
+                            <button
+                              type="button"
+                              aria-label={
+                                expanded
+                                  ? "Sembunyikan versi template"
+                                  : "Tampilkan versi template"
+                              }
+                              aria-expanded={expanded}
+                              className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                              onClick={() =>
+                                setExpandedTypeId(expanded ? null : type.id)
+                              }
+                            >
+                              <ChevronRight
+                                className={cn(
+                                  "h-4 w-4 transition-transform",
+                                  expanded && "rotate-90",
+                                )}
+                              />
+                            </button>
+                          </td>
+                          <td className="px-3 py-2 font-mono text-xs">{type.code}</td>
+                          <td className="px-3 py-2 font-medium">{type.name}</td>
+                          <td className="px-3 py-2 text-xs">{type.category}</td>
+                          <td className="px-3 py-2 text-xs">
+                            {type.requires_approval ? "Ya" : "—"}
                           </td>
                           <td className="px-3 py-2 text-xs">
-                            {version.is_published ? (
-                              <Badge className="bg-emerald-700 text-white">Terbit</Badge>
-                            ) : (
-                              <Badge variant="outline">Draf</Badge>
-                            )}
+                            {type.is_active ? "Ya" : "—"}
                           </td>
                           <td className="px-3 py-2">
                             <div className="flex items-center justify-end gap-1">
-                              {!version.is_published ? (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={publishVersion.isPending}
-                                  onClick={() => publishVersion.mutate(version.id)}
-                                >
-                                  <BadgeCheck className="h-4 w-4" />
-                                  Terbitkan
-                                </Button>
-                              ) : null}
                               <Button
                                 size="sm"
                                 variant="outline"
-                                onClick={() => openVersionForm(version.id)}
+                                onClick={() =>
+                                  setExpandedTypeId(expanded ? null : type.id)
+                                }
+                              >
+                                <FileText className="h-4 w-4" />
+                                Versi
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openLetterTypeForm(type.id)}
                               >
                                 Ubah
+                              </Button>
+                              <Button
+                                size="icon-sm"
+                                variant="ghost"
+                                title="Hapus jenis surat"
+                                aria-label="Hapus jenis surat"
+                                onClick={() => deleteType.mutate(type.id)}
+                              >
+                                <Trash2 className="h-4 w-4" />
                               </Button>
                             </div>
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <Button size="sm" variant="outline" onClick={() => openVersionForm()}>
-                  <Plus className="h-4 w-4" />
-                  Tambah Versi
-                </Button>
-              </>
-            )}
-          </div>
+                        {expanded ? (
+                          <tr className="border-t bg-muted/20">
+                            <td colSpan={7} className="px-3 py-3">
+                              <LetterTypeVersionsPanel
+                                letterTypeId={type.id}
+                                letterTypeName={type.name}
+                                onAddVersion={() => openVersionForm(type.id)}
+                                onEditVersion={(version) =>
+                                  openVersionForm(type.id, version)
+                                }
+                                onOpenTemplate={openTemplateDesigner}
+                              />
+                            </td>
+                          </tr>
+                        ) : null}
+                      </Fragment>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -3251,6 +3211,130 @@ export function LetterAdminConfigPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <LetterTemplateDialog
+        open={tplOpen}
+        onOpenChange={setTplOpen}
+        versionId={tplVersionId}
+        versionLabel={tplVersionLabel}
+      />
+    </div>
+  )
+}
+
+/**
+ * Daftar versi template untuk satu jenis surat.
+ *
+ * Dipakai di baris tabel "Jenis Surat" yang bisa dibuka-tutup, sehingga
+ * katalog dan versi template tampil dalam satu tabel.
+ */
+function LetterTypeVersionsPanel({
+  letterTypeId,
+  letterTypeName,
+  onAddVersion,
+  onEditVersion,
+  onOpenTemplate,
+}: {
+  letterTypeId: string
+  letterTypeName: string
+  onAddVersion: () => void
+  onEditVersion: (version: LetterTypeVersion) => void
+  onOpenTemplate: (version: LetterTypeVersion, letterTypeName: string) => void
+}) {
+  const versionsQ = useLetterTypeVersions(letterTypeId)
+  const publishVersion = usePublishLetterTypeVersion()
+  const versions = versionsQ.data ?? []
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-medium">Versi Template — {letterTypeName}</p>
+        <Button size="sm" variant="outline" onClick={onAddVersion}>
+          <Plus className="h-4 w-4" />
+          Tambah Versi
+        </Button>
+      </div>
+
+      {versionsQ.isLoading ? (
+        <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Memuat versi template...
+        </div>
+      ) : versions.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Belum ada versi template untuk jenis surat ini.
+        </p>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border bg-background">
+          <table className="w-full min-w-[42rem] text-sm">
+            <thead className="bg-muted/50">
+              <tr className="text-left">
+                <th className="px-3 py-2 font-medium">Versi</th>
+                <th className="px-3 py-2 font-medium">Catatan Perubahan</th>
+                <th className="px-3 py-2 font-medium">Template</th>
+                <th className="px-3 py-2 font-medium">Status</th>
+                <th className="px-3 py-2 text-right font-medium">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              {versions.map((version) => (
+                <tr key={version.id} className="border-t">
+                  <td className="px-3 py-2 font-mono text-xs">v{version.version}</td>
+                  <td className="px-3 py-2 text-xs text-muted-foreground">
+                    {version.change_note ?? "—"}
+                  </td>
+                  <td className="px-3 py-2 text-xs">
+                    {version.render_mode === "docx" ? (
+                      <Badge variant="outline">DOCX</Badge>
+                    ) : version.html_template ? (
+                      <Badge variant="outline">HTML</Badge>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-xs">
+                    {version.is_published ? (
+                      <Badge className="bg-emerald-700 text-white">Terbit</Badge>
+                    ) : (
+                      <Badge variant="outline">Draf</Badge>
+                    )}
+                  </td>
+                  <td className="px-3 py-2">
+                    <div className="flex items-center justify-end gap-1">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onOpenTemplate(version, letterTypeName)}
+                      >
+                        <LayoutTemplate className="h-4 w-4" />
+                        Template
+                      </Button>
+                      {!version.is_published ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={publishVersion.isPending}
+                          onClick={() => publishVersion.mutate(version.id)}
+                        >
+                          <BadgeCheck className="h-4 w-4" />
+                          Terbitkan
+                        </Button>
+                      ) : null}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onEditVersion(version)}
+                      >
+                        Ubah
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   )
 }

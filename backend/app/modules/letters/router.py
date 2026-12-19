@@ -38,6 +38,8 @@ from app.modules.letters.schemas import (
     LetterheadCreate,
     LetterheadUpdate,
     LetterIssueRequest,
+    LetterLayoutPreviewRequest,
+    LetterLayoutSave,
     LetterPreviewRequest,
     LetterRevokeRequest,
     LetterSaveAsTemplate,
@@ -526,6 +528,68 @@ async def preview_docx_pdf(
         payload.body_data,
         current_user=user,
         tenant_slug=tenant_ctx.tenant_slug,
+    )
+    return Response(content=pdf, media_type="application/pdf")
+
+
+# ==================================================== desainer layout
+
+
+@router.get("/letter-type-versions/{version_id}/layout")
+async def get_letter_layout(
+    version_id: uuid.UUID,
+    _: Annotated[
+        CurrentUser,
+        Depends(require_any_permission("lettertype:manage", "letter_type:manage", "letter:list")),
+    ],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Ambil layout drag-and-drop sebuah versi template."""
+    data = await _service(db).get_layout(_tenant_id(tenant_ctx), version_id)
+    return success_response(data=data, message="Layout template berhasil diambil.")
+
+
+@router.put("/letter-type-versions/{version_id}/layout")
+async def save_letter_layout(
+    version_id: uuid.UUID,
+    payload: LetterLayoutSave,
+    user: Annotated[
+        CurrentUser,
+        Depends(require_any_permission("lettertype:manage", "letter_type:manage")),
+    ],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Simpan layout desainer lalu bangun ulang template DOCX."""
+    data = await _service(db).save_layout(
+        _tenant_id(tenant_ctx),
+        version_id,
+        payload.layout,
+        current_user=user,
+        tenant_slug=tenant_ctx.tenant_slug,
+    )
+    await db.commit()
+    return success_response(data=data, message="Layout template berhasil disimpan.")
+
+
+@router.post("/letter-type-versions/{version_id}/layout/preview")
+async def preview_letter_layout(
+    version_id: uuid.UUID,
+    payload: LetterLayoutPreviewRequest,
+    _: Annotated[
+        CurrentUser,
+        Depends(require_any_permission("lettertype:manage", "letter_type:manage")),
+    ],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    """Pratinjau PDF dari layout desainer yang belum disimpan."""
+    pdf = await _service(db).preview_layout_pdf(
+        _tenant_id(tenant_ctx),
+        version_id,
+        payload.layout,
+        payload.body_data,
     )
     return Response(content=pdf, media_type="application/pdf")
 

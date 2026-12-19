@@ -14,7 +14,10 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from datetime import date, timedelta
 from typing import Any
+
+from app.common.utils import format_date_id
 
 #: Placeholder yang isinya diisi sistem, bukan oleh pemohon.
 SYSTEM_PLACEHOLDERS: dict[str, str] = {
@@ -167,12 +170,94 @@ def values_for_placeholders(
     return values
 
 
+#: Contoh isi untuk label placeholder yang umum dipakai template surat.
+_SAMPLE_BY_LABEL: dict[str, str] = {
+    "judul kegiatan": "Analisis Kualitas Air Sungai",
+    "jenis kegiatan": "Penelitian",
+    "tipe kegiatan": "Praktikum",
+    "tempat kegiatan": "Laboratorium Fisika dan Terapan",
+    "alat yang dipinjam": "Mikroskop, Osilator, Digital Multimeter",
+    "nama mahasiswa": "Ahmad Fauzi, Bella Putri",
+    "nama mahasiswa (kelompok)": "Ahmad Fauzi, Bella Putri",
+    "dosen pembimbing": "Dr. Budi Santoso, M.Pd.",
+    "dosen pembimbing / pembina": "Dr. Budi Santoso, M.Pd.",
+    "pembimbing": "Dr. Budi Santoso, M.Pd.",
+    "instansi asal": "Universitas Islam Negeri Malang",
+    "nama": "Ahmad Fauzi",
+    "alamat": "Jl. Merdeka No. 10, Malang",
+    "nim": "240101001234",
+    "nid": "240101001234",
+    "kontak": "081234567890",
+    "kontak mahasiswa": "081234567890",
+    "email": "ahmad.fauzi@example.com",
+    "no hp": "081234567890",
+}
+
+
+def _sample_value(label: str) -> str:
+    """Contoh isi untuk satu placeholder."""
+    text = label.strip().lower()
+    if text in _SAMPLE_BY_LABEL:
+        return _SAMPLE_BY_LABEL[text]
+
+    today = date.today()
+    if "pengembalian" in text:
+        return format_date_id(today + timedelta(days=7))
+    if any(word in text for word in ("tanggal", "tgl", "date")):
+        return format_date_id(today)
+    if any(word in text for word in ("nim", "nid")):
+        return "240101001234"
+    if any(word in text for word in ("kontak", "telepon", "handphone", "no hp")):
+        return "081234567890"
+    if "email" in text:
+        return "ahmad.fauzi@example.com"
+    if "alamat" in text:
+        return "Jl. Merdeka No. 10, Malang"
+    if "mahasiswa" in text:
+        return "Ahmad Fauzi, Bella Putri"
+    if any(word in text for word in ("dosen", "pembimbing", "pembina")):
+        return "Dr. Budi Santoso, M.Pd."
+    if "nama" in text:
+        return "Ahmad Fauzi"
+    if any(word in text for word in ("instansi", "perusahaan", "lembaga")):
+        return "Universitas Islam Negeri Malang"
+    if "laboratorium" in text or text.endswith("lab"):
+        return "Laboratorium Fisika dan Terapan"
+    if "judul" in text:
+        return "Analisis Kualitas Air Sungai"
+    if "kegiatan" in text:
+        return "Penelitian"
+    if "alat" in text:
+        return "Mikroskop, Osilator, Digital Multimeter"
+    if "nomor" in text:
+        return "001/LAB/2026"
+    return f"Contoh {label.strip()}"
+
+
+def sample_body_data(fields: list[dict[str, Any]]) -> dict[str, str]:
+    """Isian contoh untuk pratinjau template.
+
+    Admin umumnya hanya ingin melihat tata letak template yang terisi, bukan
+    dokumen kosong. Nilai di sini hanya dipakai untuk pratinjau; surat yang
+    benar-benar terbit tetap memakai isian pemohon.
+    """
+    data: dict[str, str] = {}
+    for item in fields:
+        key = item.get("key")
+        if not key:
+            continue
+        label = str(item.get("label") or key)
+        data[key] = _sample_value(label)
+    return data
+
+
 __all__ = [
     "SIGNATURE_PLACEHOLDERS",
     "SYSTEM_PLACEHOLDERS",
     "auto_detect_mappings",
     "build_form_schema",
     "classify_placeholder",
+    "sample_body_data",
     "slugify_key",
     "values_for_placeholders",
 ]

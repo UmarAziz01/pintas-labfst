@@ -29,6 +29,7 @@ from app.modules.lettering.service import LetteringService
 from app.modules.letters.docx_mapping import (
     auto_detect_mappings,
     build_form_schema,
+    sample_body_data,
     slugify_key,
     values_for_placeholders,
 )
@@ -46,6 +47,12 @@ from app.modules.letters.docx_tools import (
     scan_placeholders,
     strip_watermark_outlines,
     validate_docx,
+)
+from app.modules.letters.layout import (
+    build_docx_from_layout,
+    default_layout,
+    layout_placeholder_names,
+    normalize_layout,
 )
 from app.modules.letters.models import (
     DEFAULT_FORM_F06,
@@ -677,6 +684,8 @@ class LettersService:
             "source_label": (
                 "Berkas bawaan sistem"
                 if source.get("kind") == "builtin"
+                else "Disusun lewat desainer"
+                if source.get("kind") == "designer"
                 else "Unggahan admin"
             ),
         }
@@ -704,6 +713,126 @@ class LettersService:
         await self.db.flush()
         return await self.docx_template_info(tenant_id, version_id)
 
+    # ================================================== desainer layout
+
+    async def get_layout(
+        self, tenant_id: uuid.UUID, version_id: uuid.UUID
+    ) -> dict[str, Any]:
+        """Ambil layout drag-and-drop yang tersimpan pada sebuah versi.
+
+        Versi yang belum pernah disusun lewat desainer mengembalikan layout
+        kosong A4 supaya kanvas bisa langsung dibuka.
+        """
+        row = await self.repo.get_version(tenant_id, version_id)
+        if row is None:
+            raise NotFoundError("Versi jenis surat tidak ditemukan.")
+        mappings = row.docx_mappings or {}
+        stored = mappings.get("layout")
+        layout = stored if isinstance(stored, dict) else default_layout()
+        return {
+            "layout": layout,
+            "has_layout": isinstance(stored, dict),
+            "render_mode": row.render_mode,
+            "docx_object_id": str(row.docx_object_id) if row.docx_object_id else None,
+            "source": mappings.get("source") or {},
+            "placeholders": layout_placeholder_names(layout),
+        }
+
+    async def save_layout(
+        self,
+        tenant_id: uuid.UUID,
+        version_id: uuid.UUID,
+        layout: dict[str, Any],
+        *,
+        current_user: Any = None,
+        tenant_slug: str | None = None,
+    ) -> dict[str, Any]:
+        """Simpan layout desainer lalu bangun ulang template DOCX dari layout itu.
+
+        Placeholder pada teks elemen dipindai ulang supaya skema formulir
+        ikut menyesuaikan isian yang baru ditambahkan admin.
+        """
+        row = await self.repo.get_version(tenant_id, version_id)
+        if row is None:
+            raise NotFoundError("Versi jenis surat tidak ditemukan.")
+
+        normalized = normalize_layout(layout)
+        images = await self._collect_layout_images(tenant_id, normalized)
+        docx_bytes = build_docx_from_layout(normalized, images=images)
+
+        letter_type = await self.repo.get_letter_type(tenant_id, row.letter_type_id)
+        filename = f"template-{letter_type.code if letter_type else 'surat'}-v{row.version}.docx"
+
+        object_id = await self._store_docx(
+            tenant_id=tenant_id,
+            tenant_slug=tenant_slug,
+            current_user=current_user,
+            filename=filename,
+            data=docx_bytes,
+        )
+        if object_id is None:
+            raise BadRequestError("Template DOCX gagal disimpan ke object storage.")
+
+        placeholders = scan_placeholders(docx_bytes)
+        mappings = auto_detect_mappings(list(placeholders.names.keys()))
+        mappings["layout"] = normalized
+        mappings["source"] = {"kind": "designer", "filename": filename}
+        row.docx_object_id = object_id
+        row.render_mode = RENDER_MODE_DOCX
+        row.docx_mappings = mappings
+        row.form_schema = build_form_schema(mappings)
+        await self.db.flush()
+        return await self.docx_template_info(tenant_id, version_id)
+
+    async def preview_layout_pdf(
+        self,
+        tenant_id: uuid.UUID,
+        version_id: uuid.UUID,
+        layout: dict[str, Any],
+        body_data: dict[str, Any] | None = None,
+    ) -> bytes:
+        """Render PDF pratinjau dari layout yang belum disimpan."""
+        await self.repo.get_version(tenant_id, version_id)
+        normalized = normalize_layout(layout)
+        images = await self._collect_layout_images(tenant_id, normalized)
+        docx_bytes = build_docx_from_layout(normalized, images=images)
+
+        mappings = auto_detect_mappings(layout_placeholder_names(normalized))
+        values = values_for_placeholders(
+            mappings,
+            body_data={
+                **sample_body_data(mappings.get("fields") or []),
+                **(body_data or {}),
+            },
+            system_values=self._preview_system_values(mappings),
+        )
+        filled, _counts = apply_values(docx_bytes, values)
+        pdf = await convert_to_pdf(strip_watermark_outlines(harden_pagination(filled)))
+        if not pdf:
+            raise BadRequestError(
+                "Konversi DOCX ke PDF gagal. Pastikan LibreOffice terpasang di server."
+            )
+        return pdf
+
+    async def _collect_layout_images(
+        self, tenant_id: uuid.UUID, layout: dict[str, Any]
+    ) -> dict[str, bytes]:
+        """Baca byte gambar elemen bertipe gambar dari object storage."""
+        images: dict[str, bytes] = {}
+        for element in layout.get("elements") or []:
+            if not isinstance(element, dict) or element.get("type") != "image":
+                continue
+            object_id = str(element.get("objectId") or "")
+            if not object_id:
+                continue
+            try:
+                data = await self._read_object(tenant_id, uuid.UUID(object_id))
+            except ValueError:
+                data = None
+            if data:
+                images[object_id] = data
+        return images
+
     async def preview_docx_pdf(
         self,
         tenant_id: uuid.UUID,
@@ -725,7 +854,10 @@ class LettersService:
         mappings = row.docx_mappings or {}
         values = values_for_placeholders(
             mappings,
-            body_data=body_data or {},
+            body_data={
+                **sample_body_data(mappings.get("fields") or []),
+                **(body_data or {}),
+            },
             system_values=self._preview_system_values(mappings),
         )
         filled, _counts = apply_values(docx_bytes, values)
@@ -794,7 +926,7 @@ class LettersService:
         Unggahan admin selalu menang bila ada.
         """
         if version.docx_object_id:
-            return await self._read_docx(tenant_id, version.docx_object_id)
+            return await self._read_object(tenant_id, version.docx_object_id)
         source = (version.docx_mappings or {}).get("source") or {}
         if source.get("kind") == "builtin":
             filename = source.get("filename")
@@ -805,10 +937,10 @@ class LettersService:
                     return None
         return None
 
-    async def _read_docx(
+    async def _read_object(
         self, tenant_id: uuid.UUID, object_id: uuid.UUID
     ) -> bytes | None:
-        """Baca isi template DOCX dari object storage."""
+        """Baca isi objek dari object storage (template DOCX atau gambar)."""
         try:
             from app.core.storage import storage_client
             from app.modules.storage.repository import StorageRepository
