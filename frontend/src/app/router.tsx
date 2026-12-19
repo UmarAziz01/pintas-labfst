@@ -123,8 +123,8 @@ const StorageShareLinkPage = lazy(
 
 function RouteFallback() {
   return (
-    <div className="min-h-[240px] flex items-center justify-center">
-      <Spinner size="md" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background">
+      <Spinner size="xxxxl" />
     </div>
   )
 }

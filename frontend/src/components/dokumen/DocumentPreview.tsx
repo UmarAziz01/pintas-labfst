@@ -162,7 +162,7 @@ export function DocumentPreview({
         className="flex items-center justify-center rounded-lg border bg-muted/30"
         style={{ height }}
       >
-        <Spinner size="md" label="Memuat pratinjau..." />
+        <Spinner size="xl" label="Memuat pratinjau..." />
       </div>
     )
   }
