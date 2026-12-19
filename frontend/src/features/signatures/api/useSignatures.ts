@@ -93,7 +93,7 @@ export function useCreateSignatureProfile() {
       if (payload?.signer_identifier) {
         form.append("signer_identifier", payload.signer_identifier)
       }
-      const resp = await uploadClient.post<{ data: { data: SignatureProfile } }>(
+      const resp = await uploadClient.post<{ data: SignatureProfile }>(
         "/signatures",
         form,
       )
@@ -111,7 +111,7 @@ export function useDeleteSignatureProfile() {
   return useMutation({
     mutationFn: async (profileId: string) => {
       const resp = await apiClient.delete<{
-        data: { data: { deleted: boolean } }
+        data: { deleted: boolean }
       }>(`/signatures/${profileId}`)
       return resp.data.data
     },

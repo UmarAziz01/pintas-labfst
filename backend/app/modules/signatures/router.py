@@ -13,7 +13,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -80,7 +80,7 @@ async def list_signatures(
 
 @router.post("/signatures", status_code=status.HTTP_201_CREATED)
 async def create_signature(
-    payload: SignatureProfileCreate,
+    payload: Annotated[SignatureProfileCreate, Form()],
     user: Annotated[CurrentUser, Depends(require_permission("signature:manage"))],
     tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -110,13 +110,17 @@ async def create_signature(
 @router.patch("/signatures/{profile_id}")
 async def update_signature(
     profile_id: uuid.UUID,
-    payload: SignatureProfileUpdate,
+    payload: Annotated[SignatureProfileUpdate, Form()],
     user: Annotated[CurrentUser, Depends(require_permission("signature:manage"))],
     tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
     db: Annotated[AsyncSession, Depends(get_db)],
     file: Annotated[UploadFile | None, File()] = None,
 ) -> dict:
-    """Ubah profil tanda tangan, termasuk mengganti gambarnya."""
+    """Ubah profil tanda tangan, termasuk mengganti gambarnya.
+
+    Skema dikirim sebagai form field, sama seperti endpoint pembuatan, agar
+    metadata dan berkas baru bisa dikirim dalam satu request multipart.
+    """
     body: dict = payload.model_dump(exclude_unset=True)
     if file is not None:
         body["image_data"] = await file.read()
