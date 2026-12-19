@@ -29,6 +29,7 @@ import {
   INTERNAL_SERVICES,
   LAB_FACILITIES,
 } from "@/features/landing/data/pintasLandingData"
+import { Spinner } from "@/components/Spinner"
 
 type Audience = "all" | "internal" | "external"
 
@@ -47,6 +48,12 @@ const getApplyLink = (slug: string) =>
 
 export default function HomePage() {
   useDocumentTitle("Beranda Layanan — Pintas Lab FST")
+  const [isInitialLoading, setIsInitialLoading] = useState(() => {
+    const lastVisit = localStorage.getItem("pintas-home-last-visit")
+    const twoHours = 2 * 60 * 60 * 1000
+
+    return !lastVisit || Date.now() - Number(lastVisit) >= twoHours
+  })
   const { isAuthenticated } = usePintasAuthStore()
   const [audience, setAudience] = useState<Audience>("all")
   const [query, setQuery] = useState("")
@@ -62,6 +69,23 @@ export default function HomePage() {
     window.addEventListener("scroll", onScroll, { passive: true })
     return () => window.removeEventListener("scroll", onScroll)
   }, [])
+
+  // Loading overlay saat pertama kali masuk halaman Home
+// Simpan waktu terakhir user membuka halaman Home
+useEffect(() => {
+  localStorage.setItem("pintas-home-last-visit", String(Date.now()))
+}, [])
+
+// Tampilkan loading selama 3 detik jika memenuhi kondisi
+useEffect(() => {
+  if (!isInitialLoading) return
+
+  const timer = window.setTimeout(() => {
+    setIsInitialLoading(false)
+  }, 3000)
+
+  return () => window.clearTimeout(timer)
+}, [isInitialLoading])
 
   const services = useMemo(() => {
     const internal = INTERNAL_SERVICES.map((s) => ({ ...s, category: "Internal" as const }))
@@ -93,6 +117,16 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-slate-50/60 dark:bg-zinc-950 text-foreground">
+      {/* ================= INITIAL LOADING OVERLAY ================= */}
+    {isInitialLoading && (
+      <div
+        className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-[2px]"
+        role="status"
+        aria-label="Memuat halaman Pintas Lab FST"
+      >
+        <Spinner size="xxxl" />
+      </div>
+    )}
       {/* ================= HEADER (selalu di atas) ================= */}
       <header className="sticky top-0 z-50 border-b bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
