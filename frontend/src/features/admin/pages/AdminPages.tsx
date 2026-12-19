@@ -1,10 +1,5 @@
 import { useState } from "react"
 import {
-  Activity,
-  Building2,
-  ShieldCheck,
-  AppWindow,
-  Settings,
   Loader2,
   RotateCcw,
   Search,
@@ -39,7 +34,7 @@ export function OrgStructurePage() {
       <PageHeader
         title="Struktur Organisasi & Periode"
         subtitle="Hierarki Fakultas, Program Studi, Laboratorium, dan periode akademik aktif."
-        icon={Building2}
+        // icon={Building2}
       />
       <Card>
         <CardHeader>
@@ -63,7 +58,7 @@ export function RolesPermissionsPage() {
       <PageHeader
         title="Role & Matriks Hak Akses"
         subtitle="Kontrol akses Scoped RBAC, User Override, dan pengajuan role mandiri."
-        icon={ShieldCheck}
+        // icon={ShieldCheck}
       />
       <Card>
         <CardHeader>
@@ -87,7 +82,7 @@ export function PortalLauncherPage() {
       <PageHeader
         title="Portal Launcher"
         subtitle="Akses cepat ke aplikasi kampus eksternal sesuai peran Anda."
-        icon={AppWindow}
+        // icon={AppWindow}
       />
       <Card>
         <CardHeader>
@@ -112,7 +107,7 @@ export function TenantGeneralSettingsPage() {
       <PageHeader
         title="Pengaturan Tenant & SSO"
         subtitle="Profil institusi, konfigurasi domain, serta integrasi IdP OIDC."
-        icon={Settings}
+        // icon={Settings}
       />
       <Card>
         <CardHeader>
@@ -178,10 +173,10 @@ export function AuditLogsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        breadcrumbs={[{ label: "Pengaturan" }, { label: "Jejak Audit" }]}
+        // breadcrumbs={[{ label: "Pengaturan" }, { label: "Jejak Audit" }]}
         title="Audit Logs"
         subtitle="Riwayat perubahan data sensitif dan aktivitas autentikasi (append-only, tidak dapat diubah)."
-        icon={Activity}
+        // // icon={Activity}
       />
 
       <div className="rounded-xl border bg-card p-3.5">

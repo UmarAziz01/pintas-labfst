@@ -56,7 +56,7 @@ export default function PublicServiceTypePage() {
           <PageHeader
             title={entry.title}
             subtitle={entry.description}
-            icon={Ticket}
+            // icon={Ticket}
           />
           <Button variant="outline" size="sm" render={<Link to="/forms" />}>
             <ArrowLeft className="h-4 w-4 mr-1.5" /> Daftar Layanan

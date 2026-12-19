@@ -90,26 +90,26 @@ export function InventoryStatusPanel() {
           label="Total Jenis Item"
           value={summary?.total_items ?? 0}
           hint="Item katalog terdaftar"
-          icon={Boxes}
+          // icon={Boxes}
         />
         <KpiCard
           label="Unit Tersedia"
           value={summary?.available_units ?? 0}
           hint="Siap dipinjam"
-          icon={PackageCheck}
+          // icon={PackageCheck}
         />
         <KpiCard
           label="Sedang Dipinjam"
           value={summary?.borrowed_units ?? 0}
           hint="Belum dikembalikan"
-          icon={Users}
+          // icon={Users}
           tone="warning"
         />
         <KpiCard
           label="Rusak / Terkunci"
           value={summary?.damaged_units ?? 0}
           hint="Perbaikan atau rusak berat"
-          icon={AlertTriangle}
+          // icon={AlertTriangle}
           tone="danger"
         />
       </div>

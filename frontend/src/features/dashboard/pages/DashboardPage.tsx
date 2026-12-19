@@ -1,7 +1,6 @@
 import type { ComponentType } from "react"
 import { Link } from "react-router-dom"
 import {
-  LayoutDashboard,
   FileText,
   CheckSquare,
   CalendarClock,
@@ -65,7 +64,7 @@ export default function DashboardPage() {
       <PageHeader
         title="Beranda"
         subtitle={`Selamat datang, ${displayName} (${tierLabel})${tenant ? ` — ${tenant.name}` : ""}${activeDepartment ? ` / ${activeDepartment.name}` : ""}.`}
-        icon={LayoutDashboard}
+        // icon={LayoutDashboard}
       />
 
       {/* 1. PLATFORM ADMIN DASHBOARD */}

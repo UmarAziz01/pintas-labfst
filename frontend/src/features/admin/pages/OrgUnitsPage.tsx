@@ -121,7 +121,7 @@ export default function OrgUnitsPage() {
             ? "Kelola struktur organisasi dan laboratorium lintas tenant (CRUD, Soft Delete, & Import/Export)."
             : `Kelola fakultas, prodi, dan laboratorium pada ${tenant?.name ?? "tenant aktif"}.`
         }
-        icon={Building2}
+        // icon={Building2}
       />
 
       <Card>

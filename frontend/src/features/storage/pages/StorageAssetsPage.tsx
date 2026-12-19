@@ -95,7 +95,7 @@ export default function StorageAssetsPage() {
       <PageHeader
         title="Aset Web"
         description="Logo, favicon, ilustrasi, dan banner yang dipakai langsung di halaman web tanpa perlu login."
-        icon={Images}
+        // icon={Images}
         actions={
           canUpload ? (
             <Button onClick={() => setUploadOpen(true)}>

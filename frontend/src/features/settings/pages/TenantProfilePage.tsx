@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Building2, ImageIcon, Save, X } from "lucide-react"
+import { ImageIcon, Save, X } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -52,7 +52,7 @@ export default function TenantProfilePage() {
       <PageHeader
         title="Profil Tenant"
         subtitle="Identitas institusi, kontak resmi, dan domain kustom tenant aktif."
-        icon={Building2}
+        // // icon={Building2}
       />
 
       {profileQ.isError && (

@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
-import { ArrowRight, Ticket } from "lucide-react"
+import { ArrowRight } from "lucide-react"
 import { PageHeader } from "@/components/PageHeader"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -43,7 +43,7 @@ export default function PublicServiceRequestPage() {
           <PageHeader
             title="Form Pengajuan Layanan Lab-FST"
             subtitle="Ajukan penggunaan ruang, alat, atau laboratorium tanpa perlu login."
-            icon={Ticket}
+            // icon={Ticket}
           />
           <Button variant="outline" size="sm" render={<Link to="/" />}>
             Kembali ke Beranda

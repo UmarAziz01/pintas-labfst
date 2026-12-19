@@ -76,7 +76,7 @@ export default function UploadPage() {
       <PageHeader
         title="Unggah Dokumen"
         subtitle="File akan diproses di RAM (OCR + IndoBERT) sebelum disimpan ke MinIO."
-        icon={FilePlus2}
+        // icon={FilePlus2}
       />
 
       <Card>

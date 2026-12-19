@@ -349,7 +349,7 @@ export function ApprovalInboxPage() {
       <PageHeader
         title="Perlu Persetujuan Saya"
         subtitle="Daftar pengajuan yang menunggu keputusan Anda pada setiap tahap alur persetujuan."
-        icon={CheckSquare}
+        // icon={CheckSquare}
         actions={
           <Button variant="outline" onClick={() => void inboxQ.refetch()}>
             <RefreshCw className="h-4 w-4" />
@@ -990,7 +990,7 @@ export function ApprovalFlowsPage() {
       <PageHeader
         title="Konfigurasi Alur Persetujuan"
         subtitle="Susun template langkah persetujuan berjenjang, aturan approver, dan tenggat SLA."
-        icon={GitBranch}
+        // icon={GitBranch}
         actions={
           canManage ? (
             <Button onClick={openCreate}>

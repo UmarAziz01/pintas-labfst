@@ -182,7 +182,7 @@ export default function PlatformTenantsPage() {
       <PageHeader
         title="Manajemen Tenant & Seluruh Lab"
         subtitle="CRUD langsung di tabel (Create, Edit, Soft Delete), pengaturan kolom, serta Import/Export massal CSV & JSON."
-        icon={Globe}
+        // icon={Globe}
       />
 
       {/* Daftar Tenant (Inline CRUD + Soft Delete + Import/Export) */}

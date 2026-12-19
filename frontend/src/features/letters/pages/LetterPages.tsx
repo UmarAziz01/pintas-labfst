@@ -534,7 +534,7 @@ export function LettersListPage() {
           breadcrumbs={[{ label: "Persuratan" }, { label: "Daftar Surat" }]}
           title="Persuratan Laboratorium"
           subtitle="Kelola pengajuan surat izin penelitian, praktikum, lembur, bebas lab, dan Form F-06."
-          icon={FileText}
+          // icon={FileText}
         />
         <Button render={<Link to="/letters/new" />}>
           <Plus className="h-4 w-4" />
@@ -1579,7 +1579,7 @@ export function LetterCreatePage() {
         breadcrumbs={[{ label: "Persuratan" }, { label: "Ajukan Surat Baru" }]}
         title="Ajukan Surat Baru"
         subtitle="Pilih jenis surat dan lengkapi formulir dinamis sesuai template."
-        icon={FilePlus2}
+        // icon={FilePlus2}
       />
 
       <div className="flex gap-2">
@@ -2001,7 +2001,7 @@ export function LetterEditPage() {
             { label: "Edit Surat" },
           ]}
           title="Surat tidak ditemukan"
-          icon={FileText}
+          // icon={FileText}
         />
         <Button variant="outline" render={<Link to="/letters" />}>
           Kembali ke Daftar Surat
@@ -2022,7 +2022,7 @@ export function LetterEditPage() {
         ]}
         title={`Edit ${letter.letter_no ?? "Surat Draf"}`}
         subtitle="Ubah isi surat, pratinjau hasilnya, terbitkan, atau simpan sebagai template."
-        icon={Pencil}
+        // icon={Pencil}
       />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -2398,7 +2398,7 @@ export function LetterAdminConfigPage() {
         breadcrumbs={[{ label: "Persuratan" }, { label: "Konfigurasi" }]}
         title="Konfigurasi Surat & Penomoran"
         subtitle="Atur kop surat, pola nomor otomatis, dan versi template HTML."
-        icon={Settings2}
+        // icon={Settings2}
       />
 
       {/* ------------------------------------------------ kop surat */}

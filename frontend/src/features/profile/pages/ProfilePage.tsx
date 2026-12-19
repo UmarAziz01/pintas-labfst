@@ -40,7 +40,7 @@ export default function ProfilePage() {
       <PageHeader
         title="Profil Saya"
         subtitle="Ringkasan keanggotaan dan pengaturan akun Anda."
-        icon={UserCircle}
+        // icon={UserCircle}
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">

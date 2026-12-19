@@ -764,10 +764,10 @@ export default function UsersAccountsPage() {
           </div>
 
         <Card>
-          <CardHeader className="pb-3">
+          {/* <CardHeader className="pb-3">
             <CardTitle className="text-base">Daftar Akun ({scopedUsers.length})</CardTitle>
             <CardDescription>Klik baris untuk melihat detail.</CardDescription>
-          </CardHeader>
+          </CardHeader> */}
 
           <CardContent className="p-0">
             <div className="overflow-x-auto">

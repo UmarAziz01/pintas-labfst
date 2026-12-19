@@ -321,7 +321,7 @@ export default function DokumenListPage() {
       <PageHeader
         title="Dokumen"
         subtitle="Cari, urutkan, dan kelola dokumen akademikmu."
-        icon={FileText}
+        // icon={FileText}
         actions={
           <Button render={<Link to="/unggah" />}>
             Unggah Baru

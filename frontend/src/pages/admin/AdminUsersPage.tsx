@@ -37,7 +37,7 @@ export default function AdminUsersPage() {
       <PageHeader
         title="User Management"
         description="Daftar semua user. Reset usage, override kuota, buka detail per-user."
-        icon={Users}
+        // icon={Users}
       />
 
       <Card>

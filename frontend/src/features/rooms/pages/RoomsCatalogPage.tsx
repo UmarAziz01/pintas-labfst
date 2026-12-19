@@ -121,7 +121,7 @@ export default function RoomsCatalogPage() {
         <PageHeader
           title="Katalog Ruang Laboratorium"
           subtitle="Informasi kapasitas ruang, fasilitas, aturan peminjaman, dan jadwal blokir."
-          icon={DoorOpen}
+          // icon={DoorOpen}
         />
         <Card>
           <CardContent className="py-6 text-center text-sm text-muted-foreground">
@@ -137,7 +137,7 @@ export default function RoomsCatalogPage() {
       <PageHeader
         title="Katalog Ruang Laboratorium"
         subtitle="Informasi kapasitas ruang, fasilitas, aturan peminjaman, dan jadwal blokir."
-        icon={DoorOpen}
+        // icon={DoorOpen}
         actions={
           canManage ? (
             <Button onClick={openCreate}>

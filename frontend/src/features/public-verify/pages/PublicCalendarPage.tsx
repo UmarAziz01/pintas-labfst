@@ -46,7 +46,7 @@ export default function PublicCalendarPage() {
         <PageHeader
           title="Kalender Jadwal Laboratorium"
           subtitle="Ketersediaan ruang laboratorium publik dengan kode warna per Program Studi."
-          icon={Calendar}
+          // icon={Calendar}
         />
         <Button variant="outline" size="sm" render={<Link to="/login" />}>
           <ArrowLeft className="h-4 w-4 mr-1.5" /> Masuk ke Pintas

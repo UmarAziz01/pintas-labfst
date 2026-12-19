@@ -271,7 +271,7 @@ export default function StorageBrowserPage() {
       <PageHeader
         title="Object Storage"
         description="Kelola seluruh berkas tenant: privat, restricted per penerima, atau publik lewat link permanen."
-        icon={HardDrive}
+        // icon={HardDrive}
         actions={
           <>
             {canUpload && (

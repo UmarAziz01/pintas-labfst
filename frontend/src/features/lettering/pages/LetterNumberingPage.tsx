@@ -119,7 +119,7 @@ export default function LetterNumberingPage() {
         <PageHeader
           title="Penomoran Surat"
           subtitle="Atur nomor mulai dan reset penomoran surat per jenis layanan."
-          icon={Hash}
+          // icon={Hash}
         />
         <Card>
           <CardContent className="py-6 text-center text-sm text-muted-foreground">
@@ -135,7 +135,7 @@ export default function LetterNumberingPage() {
       <PageHeader
         title="Penomoran Surat"
         subtitle="Atur nomor mulai per jenis layanan (bisa mulai dari angka berjalan) dan reset ke 1 saat dibutuhkan."
-        icon={Hash}
+        // icon={Hash}
       />
 
       <Card>

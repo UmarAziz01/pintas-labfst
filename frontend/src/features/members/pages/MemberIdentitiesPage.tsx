@@ -170,7 +170,7 @@ export default function MemberIdentitiesPage() {
       <PageHeader
         title="Data Pengenal Anggota"
         subtitle="Kelola profil, nomor identitas (NIP/NIM/KTP), nomor telepon, dan alamat email seluruh anggota tenant."
-        icon={IdCard}
+        // icon={IdCard}
       />
 
       <div className="grid grid-cols-3 gap-3">

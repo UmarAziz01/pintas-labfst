@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Check, Lock, Plus, ShieldCheck, Trash2 } from "lucide-react"
+import { Check, Lock, Plus, Trash2 } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -202,32 +202,30 @@ export default function RolesPermissionsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <PageHeader
-          title="Role & Matriks Hak Akses"
-          subtitle="Pisahkan Peran (Role) dan Lokasi (OrgUnit Scope). Kelola matriks permission per modul serta pengecualian per user."
-          icon={ShieldCheck}
-        />
-        <div className="inline-flex rounded-lg border bg-card p-1 gap-1">
-          <button
-            type="button"
-            onClick={() => setTab("matrix")}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium ${
-              tab === "matrix" ? "bg-primary text-primary-foreground" : "hover:bg-accent"
-            }`}
-          >
-            Matriks Role × Permission
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("overrides")}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium ${
-              tab === "overrides" ? "bg-primary text-primary-foreground" : "hover:bg-accent"
-            }`}
-          >
-            User Override ({overrides.length})
-          </button>
-        </div>
+      <PageHeader
+        title="Role & Matriks Hak Akses"
+        subtitle="Pisahkan Peran (Role) dan Lokasi (OrgUnit Scope). Kelola matriks permission per modul serta pengecualian per user."
+      />
+
+      <div className="inline-flex rounded-lg border bg-card p-1 gap-1">
+        <button
+          type="button"
+          onClick={() => setTab("matrix")}
+          className={`px-3 py-1.5 rounded-md text-xs font-medium ${
+            tab === "matrix" ? "bg-primary text-primary-foreground" : "hover:bg-accent"
+          }`}
+        >
+          Matriks Role × Permission
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("overrides")}
+          className={`px-3 py-1.5 rounded-md text-xs font-medium ${
+            tab === "overrides" ? "bg-primary text-primary-foreground" : "hover:bg-accent"
+          }`}
+        >
+          User Override ({overrides.length})
+        </button>
       </div>
 
       {!tenant ? (

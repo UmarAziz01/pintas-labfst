@@ -44,7 +44,7 @@ export default function ApiKeyPage() {
       <PageHeader
         title="Kunci API & Ekstensi Browser"
         subtitle="Digunakan oleh ekstensi browser untuk otomatis unggah dokumen. Setiap kunci hanya ditampilkan sekali saat dibuat."
-        icon={KeyRound}
+        // icon={KeyRound}
       />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -67,7 +67,7 @@ export default function AppConfigPage() {
       <PageHeader
         title="Pengaturan Aplikasi"
         subtitle="Branding, halaman login, SSO, logging, CORS, SMTP, dan seluruh env backend & frontend."
-        icon={Settings2}
+        // icon={Settings2}
       />
 
       {isPlatform ? (

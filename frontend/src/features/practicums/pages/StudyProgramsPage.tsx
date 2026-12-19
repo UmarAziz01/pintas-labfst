@@ -134,7 +134,7 @@ export default function StudyProgramsPage() {
         <PageHeader
           title="Program Studi"
           description="Daftar program studi asal mahasiswa dan program studi pemilik acara praktikum."
-          icon={GraduationCap}
+          // icon={GraduationCap}
         />
         <Card>
           <CardContent className="py-6 text-center text-sm text-muted-foreground">
@@ -150,7 +150,7 @@ export default function StudyProgramsPage() {
       <PageHeader
         title="Program Studi"
         description="Dua daftar terpisah: prodi asal mahasiswa dan prodi pemilik acara praktikum. Mahasiswa boleh praktikum lintas prodi."
-        icon={GraduationCap}
+        // icon={GraduationCap}
         actions={
           canManage ? (
             <Button onClick={openCreate}>

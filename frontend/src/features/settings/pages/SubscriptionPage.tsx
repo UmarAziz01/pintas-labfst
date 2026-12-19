@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query"
-import { CreditCard } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { PageHeader } from "@/components/PageHeader"
 import { StatusBadge } from "@/components/shared/StatusBadge"
@@ -40,7 +39,7 @@ export default function SubscriptionPage() {
       <PageHeader
         title="Paket Langganan"
         subtitle="Kuota paket SaaS tenant aktif, fitur yang diaktifkan, dan pemakaian saat ini."
-        icon={CreditCard}
+        // // icon={CreditCard}
       />
 
       {subscriptionQ.isLoading && (

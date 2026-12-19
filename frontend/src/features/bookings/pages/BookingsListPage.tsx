@@ -65,7 +65,7 @@ export default function BookingsListPage() {
         <PageHeader
           title="Peminjaman Ruang & Alat"
           subtitle="Pengajuan peminjaman multi-item anti-bentrok, check-in QR, dan logistik serah terima."
-          icon={CalendarClock}
+          // icon={CalendarClock}
         />
         <Card>
           <CardContent className="py-6 text-center text-sm text-muted-foreground">
@@ -81,7 +81,7 @@ export default function BookingsListPage() {
       <PageHeader
         title="Peminjaman Ruang & Alat"
         subtitle="Pengajuan peminjaman multi-item anti-bentrok, check-in QR, dan logistik serah terima."
-        icon={CalendarClock}
+        // icon={CalendarClock}
         actions={
           canCreate ? (
             <Button onClick={openCreate}>

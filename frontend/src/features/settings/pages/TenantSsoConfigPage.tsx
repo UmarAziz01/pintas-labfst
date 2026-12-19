@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { useSearchParams } from "react-router-dom"
-import { KeyRound, Save } from "lucide-react"
+import { Save } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -85,7 +85,7 @@ export default function TenantSsoConfigPage() {
       <PageHeader
         title="Pengaturan SSO / OIDC"
         subtitle="Konfigurasi Keycloak, Authentik, Google Workspace, atau Custom OIDC per tenant."
-        icon={KeyRound}
+        // // icon={KeyRound}
       />
 
       {user?.is_platform_admin && tenants.length > 0 && (

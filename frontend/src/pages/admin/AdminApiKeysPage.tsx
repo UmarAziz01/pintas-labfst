@@ -58,7 +58,7 @@ export default function AdminApiKeysPage() {
       <PageHeader
         title="API Key Management"
         description="List semua API key. Generate 1 key per user untuk banyak user sekaligus."
-        icon={KeyRound}
+        // icon={KeyRound}
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

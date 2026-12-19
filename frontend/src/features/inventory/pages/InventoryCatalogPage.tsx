@@ -71,7 +71,7 @@ export default function InventoryCatalogPage() {
         <PageHeader
           title="Inventaris Bahan & Alat"
           subtitle="Katalog bahan dan alat, unit fisik ber kode aset, serta mutasi stok per lokasi."
-          icon={Boxes}
+          // icon={Boxes}
         />
         <Card>
           <CardContent className="py-6 text-center text-sm text-muted-foreground">
@@ -87,7 +87,7 @@ export default function InventoryCatalogPage() {
       <PageHeader
         title="Inventaris Bahan & Alat"
         subtitle="Katalog bahan dan alat, unit fisik berkode aset, serta mutasi stok per lokasi."
-        icon={Boxes}
+        // icon={Boxes}
       />
 
       <Card>

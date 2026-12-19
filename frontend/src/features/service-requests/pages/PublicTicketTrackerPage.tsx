@@ -26,7 +26,7 @@ export default function PublicTicketTrackerPage() {
           <PageHeader
             title="Cek Status Pengajuan & Bukti Tiket"
             subtitle="Lacak status tiket pengajuan layanan Lab-FST."
-            icon={Search}
+            // icon={Search}
           />
           <Button variant="outline" size="sm" render={<Link to="/" />}>
             <ArrowLeft className="h-4 w-4 mr-1.5" /> Kembali ke Beranda

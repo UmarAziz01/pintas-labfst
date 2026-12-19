@@ -44,7 +44,7 @@ export default function SearchPage() {
       <PageHeader
         title="Pencarian"
         subtitle="Cari dokumen berdasarkan nama, isi teks (FTS), atau label."
-        icon={Search}
+        // icon={Search}
       />
 
       <Card>

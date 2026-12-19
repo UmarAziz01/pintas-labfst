@@ -85,7 +85,7 @@ export default function PracticumCatalogPage() {
         <PageHeader
           title="Katalog Praktikum"
           description="Judul acara, modul praktikum, program studi, dan dosen pembimbing."
-          icon={FlaskConical}
+          // icon={FlaskConical}
         />
         <Card>
           <CardContent className="py-6 text-center text-sm text-muted-foreground">
@@ -101,7 +101,7 @@ export default function PracticumCatalogPage() {
       <PageHeader
         title="Katalog Praktikum"
         description="Judul acara, modul praktikum, program studi, dan dosen pembimbing. Dropdown program studi menyaring katalog."
-        icon={FlaskConical}
+        // icon={FlaskConical}
         actions={
           canManage ? (
             <Button onClick={openCreate}>

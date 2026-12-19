@@ -29,7 +29,7 @@ export default function AdminStoragePage() {
       <PageHeader
         title="Storage Monitor"
         description="Total storage terpakai, breakdown per-user, dan distribusi status dokumen."
-        icon={HardDrive}
+        // icon={HardDrive}
       />
 
       {/* 4 kartu overview */}

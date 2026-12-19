@@ -78,7 +78,7 @@ export default function AdminModelsPage() {
       <PageHeader
         title="Model Upload"
         description="Update file model.onnx dan/atau model.onnx.data. Classifier di-reload otomatis."
-        icon={Brain}
+        // icon={Brain}
       />
 
       <Card>
