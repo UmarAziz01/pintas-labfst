@@ -236,6 +236,63 @@ class NotificationService:
             idempotency_key=idempotency_key,
         )
 
+    async def send_signature_request(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        recipient: str,
+        request_data: dict[str, Any],
+        sign_url: str,
+        idempotency_key: str | None = None,
+    ) -> bool:
+        """Kirim undangan mengisi tanda tangan digital.
+
+        Email ini dikirim lebih dulu, sebelum email persetujuan — approver
+        belum bisa menyetujui sebelum tanda tangannya ada.
+        """
+        from app.modules.notifications import templates
+
+        subject, html, text = templates.signature_request_email(
+            request_data, sign_url=sign_url
+        )
+        return await self._send(
+            tenant_id,
+            to_email=recipient,
+            subject=subject,
+            html_body=html,
+            text_body=text,
+            template="signature_request",
+            payload={"ticket_code": request_data.get("ticket_code")},
+            idempotency_key=idempotency_key,
+        )
+
+    async def send_approval_success(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        recipient: str,
+        request_data: dict[str, Any],
+        track_url: str,
+        download_url: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> bool:
+        """Kirim pemberitahuan keberhasilan + tautan unduh surat ke pemohon."""
+        from app.modules.notifications import templates
+
+        subject, html, text = templates.approval_success_email(
+            request_data, track_url=track_url, download_url=download_url
+        )
+        return await self._send(
+            tenant_id,
+            to_email=recipient,
+            subject=subject,
+            html_body=html,
+            text_body=text,
+            template="approval_success",
+            payload={"ticket_code": request_data.get("ticket_code")},
+            idempotency_key=idempotency_key,
+        )
+
     async def send_test(
         self,
         tenant_id: uuid.UUID,
@@ -243,22 +300,10 @@ class NotificationService:
         recipient: str,
     ) -> bool:
         """Kirim email uji coba untuk memverifikasi konfigurasi SMTP."""
+        from app.modules.notifications import templates
+
         base_url = await public_base_url(tenant_id)
-        subject = "Uji Coba Email — Lab-FST"
-        html = (
-            '<div style="font-family:sans-serif;background:#f4f5f7;padding:24px;">'
-            '<div style="max-width:520px;margin:0 auto;background:#fff;border-radius:12px;'
-            'border:1px solid #e5e7eb;padding:24px;color:#111827;font-size:14px;line-height:1.6;">'
-            "<h2 style=\"margin:0 0 8px;font-size:16px;\">Uji coba email berhasil</h2>"
-            "<p style=\"margin:0 0 12px;\">Konfigurasi SMTP tenant ini berfungsi. "
-            "Email ini dikirim dari sistem manajemen laboratorium Lab-FST.</p>"
-            f"<p style=\"margin:0;color:#6b7280;font-size:12px;\">{base_url}</p>"
-            "</div></div>"
-        )
-        text = (
-            "Uji coba email berhasil. Konfigurasi SMTP tenant ini berfungsi.\n"
-            f"{base_url}\n"
-        )
+        subject, html, text = templates.test_email(base_url)
         return await self._send(
             tenant_id,
             to_email=recipient,

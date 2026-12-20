@@ -37,6 +37,7 @@ from app.modules.letters.schemas import (
     LetterCreate,
     LetterheadCreate,
     LetterheadUpdate,
+    LetterHtmlPreviewRequest,
     LetterIssueRequest,
     LetterLayoutPreviewRequest,
     LetterLayoutSave,
@@ -528,6 +529,27 @@ async def preview_docx_pdf(
         payload.body_data,
         current_user=user,
         tenant_slug=tenant_ctx.tenant_slug,
+    )
+    return Response(content=pdf, media_type="application/pdf")
+
+
+@router.post("/letter-type-versions/{version_id}/template-html/preview-pdf")
+async def preview_html_pdf(
+    version_id: uuid.UUID,
+    payload: LetterHtmlPreviewRequest,
+    _: Annotated[
+        CurrentUser,
+        Depends(require_any_permission("lettertype:manage", "letter_type:manage")),
+    ],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    """Pratinjau PDF template HTML dengan data contoh."""
+    pdf = await _service(db).preview_html_pdf(
+        _tenant_id(tenant_ctx),
+        version_id,
+        payload.html_template,
+        payload.body_data,
     )
     return Response(content=pdf, media_type="application/pdf")
 

@@ -16,6 +16,7 @@ from typing import Any
 
 from app.common.exceptions import BadRequestError
 from app.modules.approvals.models import (
+    APPROVER_TYPE_REQUEST_VERIFIER,
     APPROVER_TYPE_ROLE_HOLDER,
     APPROVER_TYPE_SPECIFIC_USER,
     REQUEST_STATUS_APPROVED,
@@ -395,12 +396,16 @@ def select_approvers(
 ) -> list[uuid.UUID]:
     """Pilih approver untuk satu tahap.
 
-    - ``specific_user`` → satu orang yang ditentukan;
+    - ``specific_user`` / ``request_verifier`` → satu orang yang ditentukan;
     - ``role_holder`` → semua pemegang peran (opsional dibatasi unit);
     - ``subject_unit`` / ``requester_unit`` / ``fixed_unit`` → pemegang peran
       yang penugasannya mencakup unit target.
+
+    Bila pencarian berbasis unit tidak punya target (``scope_path`` kosong),
+    hanya pemegang peran tingkat tenant yang dipakai — tanpa itu satu
+    pengajuan bisa fans-out ke puluhan kepala laboratorium.
     """
-    if approver_type == APPROVER_TYPE_SPECIFIC_USER:
+    if approver_type in (APPROVER_TYPE_SPECIFIC_USER, APPROVER_TYPE_REQUEST_VERIFIER):
         if not specific_user_id:
             return []
         return [uuid.UUID(str(specific_user_id))]
@@ -410,9 +415,12 @@ def select_approvers(
         return []
     matched = [c for c in candidates if c.role_code == wanted_role]
     if approver_type != APPROVER_TYPE_ROLE_HOLDER:
-        matched = [
-            c for c in matched if covers_unit(c.org_path, c.include_descendants, scope_path)
-        ]
+        if scope_path is None:
+            matched = [c for c in matched if c.org_path is None]
+        else:
+            matched = [
+                c for c in matched if covers_unit(c.org_path, c.include_descendants, scope_path)
+            ]
     return list(dict.fromkeys(c.user_id for c in matched))
 
 

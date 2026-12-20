@@ -42,6 +42,8 @@ class ServiceTypeCreateRequest(BaseModel):
     requires_members: bool = False
     requires_schedule: bool = True
     is_active: bool = True
+    #: Alur persetujuan berjenjang yang dipakai layanan ini.
+    approval_flow_id: uuid.UUID | None = None
 
 
 class ServiceTypeUpdateRequest(BaseModel):
@@ -58,6 +60,8 @@ class ServiceTypeUpdateRequest(BaseModel):
     requires_members: bool | None = None
     requires_schedule: bool | None = None
     is_active: bool | None = None
+    #: Alur persetujuan berjenjang yang dipakai layanan ini.
+    approval_flow_id: uuid.UUID | None = None
 
 
 # --------------------------------------------------------------- requests

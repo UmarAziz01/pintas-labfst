@@ -26,6 +26,9 @@ const TokenLinkPage = lazy(() => import("@/features/public-verify/pages/TokenLin
 const OneClickApprovalPage = lazy(
   () => import("@/features/public-verify/pages/OneClickApprovalPage"),
 )
+const SignatureInvitationPage = lazy(
+  () => import("@/features/public-verify/pages/SignatureInvitationPage"),
+)
 
 const ApprovalInboxPage = lazy(() =>
   import("@/features/approvals/pages/ApprovalPages").then((m) => ({
@@ -147,6 +150,7 @@ export function AppRouter() {
           <Route path="/verify" element={<QrScannerPage />} />
           <Route path="/verify/:qrToken" element={<VerifyDocumentPage />} />
           <Route path="/public/approvals/one-click" element={<OneClickApprovalPage />} />
+          <Route path="/sign/invite/:token" element={<SignatureInvitationPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/s/:token" element={<StorageShareLinkPage />} />

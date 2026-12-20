@@ -18,6 +18,11 @@ Tiga tabel:
     Catatan bahwa sebuah profil tanda tangan dipakai pada satu dokumen —
     surat atau pengajuan layanan. Dipakai untuk audit: siapa menandatangani
     dokumen apa, dan kapan.
+
+``SignatureInvitation``
+    Undangan mengisi tanda tangan tanpa login. Dikirim ke approver yang belum
+    punya tanda tangan digital: tautannya membuka halaman publik tempat
+    approver menggambar tanda tangannya sendiri.
 """
 
 from __future__ import annotations
@@ -35,7 +40,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.common.base_model import Base, SoftDeleteMixin, TenantMixin, TimestampMixin, UUIDMixin
@@ -55,6 +60,16 @@ SIGNATURE_STATUSES = (SIGNATURE_STATUS_ACTIVE, SIGNATURE_STATUS_INACTIVE)
 SIGNATURE_TARGET_LETTER = "letter"
 SIGNATURE_TARGET_SERVICE_REQUEST = "service_request"
 SIGNATURE_TARGETS = (SIGNATURE_TARGET_LETTER, SIGNATURE_TARGET_SERVICE_REQUEST)
+
+#: Status undangan: menunggu, sudah dipakai, atau kedaluwarsa.
+SIGNATURE_INVITATION_PENDING = "pending"
+SIGNATURE_INVITATION_ACCEPTED = "accepted"
+SIGNATURE_INVITATION_EXPIRED = "expired"
+SIGNATURE_INVITATION_STATUSES = (
+    SIGNATURE_INVITATION_PENDING,
+    SIGNATURE_INVITATION_ACCEPTED,
+    SIGNATURE_INVITATION_EXPIRED,
+)
 
 
 class SignatureProfile(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixin):
@@ -141,7 +156,63 @@ class SignatureUse(Base, UUIDMixin, TenantMixin, TimestampMixin):
     )
 
 
+class SignatureInvitation(Base, UUIDMixin, TenantMixin, TimestampMixin):
+    """Undangan mengisi tanda tangan digital tanpa login.
+
+    Dipakai ketika approver belum punya tanda tangan: approver menerima
+    tautan yang membuka halaman publik untuk menggambar atau mengunggah
+    tanda tangannya sendiri. Tautan bersifat sekali-pakai dan berumur
+    terbatas.
+    """
+
+    __tablename__ = "signature_invitations"
+    __table_args__ = (
+        UniqueConstraint("token", name="uq_signature_invitations_token"),
+        Index("ix_signature_invitations_tenant_owner", "tenant_id", "owner_user_id"),
+        Index("ix_signature_invitations_tenant_status", "tenant_id", "status"),
+    )
+
+    token: Mapped[str] = mapped_column(String(80), nullable=False)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    label: Mapped[str] = mapped_column(String(120), nullable=False, default="Tanda Tangan")
+    #: Nama/NIP yang dipakai pada watermark halaman verifikasi.
+    signer_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    signer_identifier: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=SIGNATURE_INVITATION_PENDING,
+        server_default=text("'pending'"),
+    )
+    #: Pemicu undangan (mis. id permintaan persetujuan + id tugas approver).
+    context: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 # ------------------------------------------------------------ serializers
+
+
+def serialize_signature_invitation(row: SignatureInvitation) -> dict[str, Any]:
+    """Serialisasi undangan tanda tangan."""
+    return {
+        "id": str(row.id),
+        "tenant_id": str(row.tenant_id),
+        "owner_user_id": str(row.owner_user_id),
+        "token": row.token,
+        "label": row.label,
+        "signer_name": row.signer_name,
+        "signer_identifier": row.signer_identifier,
+        "status": row.status,
+        "context": row.context or {},
+        "expires_at": row.expires_at.isoformat() if row.expires_at else None,
+        "used_at": row.used_at.isoformat() if row.used_at else None,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
 
 
 def serialize_signature_profile(
@@ -181,6 +252,10 @@ def serialize_signature_use(row: SignatureUse) -> dict[str, Any]:
 
 
 __all__ = [
+    "SIGNATURE_INVITATION_ACCEPTED",
+    "SIGNATURE_INVITATION_EXPIRED",
+    "SIGNATURE_INVITATION_PENDING",
+    "SIGNATURE_INVITATION_STATUSES",
     "SIGNATURE_SOURCES",
     "SIGNATURE_SOURCE_DRAWN",
     "SIGNATURE_SOURCE_UPLOAD",
@@ -190,9 +265,11 @@ __all__ = [
     "SIGNATURE_TARGETS",
     "SIGNATURE_TARGET_LETTER",
     "SIGNATURE_TARGET_SERVICE_REQUEST",
+    "SignatureInvitation",
     "SignatureProfile",
     "SignatureToken",
     "SignatureUse",
+    "serialize_signature_invitation",
     "serialize_signature_profile",
     "serialize_signature_use",
 ]

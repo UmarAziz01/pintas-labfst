@@ -8,7 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.signatures.models import (
+    SIGNATURE_INVITATION_PENDING,
     SIGNATURE_STATUS_ACTIVE,
+    SignatureInvitation,
     SignatureProfile,
     SignatureToken,
     SignatureUse,
@@ -145,6 +147,61 @@ class SignaturesRepository:
             select(SignatureUse).where(
                 SignatureUse.tenant_id == tenant_id,
                 SignatureUse.profile_id == profile_id,
+            )
+        )
+        return list(result.scalars().all())
+
+    # ---------------------------------------------------------- invitations
+
+    async def add_invitation(self, row: SignatureInvitation) -> SignatureInvitation:
+        self.db.add(row)
+        await self.db.flush()
+        return row
+
+    async def get_invitation(
+        self, tenant_id: uuid.UUID, token: str
+    ) -> SignatureInvitation | None:
+        result = await self.db.execute(
+            select(SignatureInvitation).where(
+                SignatureInvitation.tenant_id == tenant_id,
+                SignatureInvitation.token == token,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def get_invitation_any_tenant(self, token: str) -> SignatureInvitation | None:
+        """Cari undangan tanpa filter tenant — token sudah jadi rahasianya."""
+        result = await self.db.execute(
+            select(SignatureInvitation).where(SignatureInvitation.token == token)
+        )
+        return result.scalar_one_or_none()
+
+    async def invitation_exists(self, token: str) -> bool:
+        result = await self.db.execute(
+            select(SignatureInvitation).where(SignatureInvitation.token == token)
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def list_invitations_for_owner(
+        self, tenant_id: uuid.UUID, owner_user_id: uuid.UUID
+    ) -> list[SignatureInvitation]:
+        result = await self.db.execute(
+            select(SignatureInvitation).where(
+                SignatureInvitation.tenant_id == tenant_id,
+                SignatureInvitation.owner_user_id == owner_user_id,
+                SignatureInvitation.status == SIGNATURE_INVITATION_PENDING,
+            )
+        )
+        return list(result.scalars().all())
+
+    async def list_invitations_by_context(
+        self, tenant_id: uuid.UUID, context_key: str, context_value: str
+    ) -> list[SignatureInvitation]:
+        """Undangan yang dibuat untuk satu konteks (mis. satu tugas approver)."""
+        result = await self.db.execute(
+            select(SignatureInvitation).where(
+                SignatureInvitation.tenant_id == tenant_id,
+                SignatureInvitation.context[context_key].astext == context_value,
             )
         )
         return list(result.scalars().all())

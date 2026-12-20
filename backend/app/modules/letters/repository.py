@@ -267,6 +267,21 @@ class LettersRepository:
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def list_letters_by_service_request(
+        self, tenant_id: uuid.UUID, request_id: uuid.UUID
+    ) -> list[Letter]:
+        """Surat-surat yang dibuat dari sebuah pengajuan layanan."""
+        stmt = (
+            select(Letter)
+            .where(
+                Letter.tenant_id == tenant_id,
+                Letter.source_service_request_id == request_id,
+                Letter.deleted_at.is_(None),
+            )
+            .order_by(Letter.created_at.desc())
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
+
     async def qr_token_exists(self, tenant_id: uuid.UUID, qr_token: str) -> bool:
         stmt = select(func.count()).select_from(Letter).where(
             Letter.tenant_id == tenant_id, Letter.qr_token == qr_token
@@ -405,6 +420,13 @@ class LettersRepository:
         from app.modules.tenants.models import Tenant
 
         stmt = select(Tenant.slug).where(Tenant.id == tenant_id)
+        return (await self.db.execute(stmt)).scalar() or None
+
+    async def get_tenant_name(self, tenant_id: uuid.UUID) -> str | None:
+        """Nama tenant — dipakai sebagai isi kop surat."""
+        from app.modules.tenants.models import Tenant
+
+        stmt = select(Tenant.name).where(Tenant.id == tenant_id)
         return (await self.db.execute(stmt)).scalar() or None
 
     async def get_storage_folder(

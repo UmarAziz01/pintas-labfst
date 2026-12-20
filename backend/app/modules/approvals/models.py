@@ -57,6 +57,8 @@ APPROVER_TYPE_FIXED_UNIT = "fixed_unit"
 APPROVER_TYPE_SPECIFIC_USER = "specific_user"
 #: Approver adalah semua pemegang peran tertentu di tenant ini.
 APPROVER_TYPE_ROLE_HOLDER = "role_holder"
+#: Approver adalah pembimbing/verifikator yang dipilih pada pengajuan.
+APPROVER_TYPE_REQUEST_VERIFIER = "request_verifier"
 
 APPROVER_TYPES = (
     APPROVER_TYPE_SUBJECT_UNIT,
@@ -64,6 +66,7 @@ APPROVER_TYPES = (
     APPROVER_TYPE_FIXED_UNIT,
     APPROVER_TYPE_SPECIFIC_USER,
     APPROVER_TYPE_ROLE_HOLDER,
+    APPROVER_TYPE_REQUEST_VERIFIER,
 )
 
 # ------------------------------------------------------------- request status

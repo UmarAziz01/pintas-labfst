@@ -52,6 +52,39 @@ FOOTER_QR_SIZE = 46
 BODY_BOTTOM = MARGIN + FOOTER_BAND
 #: Jumlah baris teks per halaman.
 LINES_PER_PAGE = (PAGE_HEIGHT - MARGIN - BODY_BOTTOM) // LINE_HEIGHT + 1
+#: Batas ukuran gambar (tanda tangan) yang disisipkan ke isi surat.
+IMAGE_MAX_WIDTH = 150
+IMAGE_MAX_HEIGHT = 70
+#: Berapa banyak baris teks yang dipakai satu blok gambar.
+IMAGE_BLOCK_LINES = 5
+
+#: Gaya dasar HTML surat. Dipakai untuk pratinjau di peramban maupun saat
+#: konversi ke PDF — gaya ini yang membuat kop, tabel, dan blok tanda tangan
+#: tetap rapi.
+LETTER_STYLE = (
+    "<style>"
+    "@page { size: A4; margin: 2cm; }"
+    "body { font-family: 'Liberation Serif', 'Times New Roman', serif;"
+    " font-size: 11pt; }"
+    "table { border-collapse: collapse; }"
+    "table.data td { border: 1px solid #000; padding: 3px 6px; }"
+    "table.box { width: 100%; margin-bottom: 8pt; }"
+    "table.box td { padding: 4pt 6pt; }"
+    "table.box td.box-title { width: 42%; text-align: center;"
+    " vertical-align: middle; }"
+    "table.box td.box-meta { font-size: 9pt; }"
+    "table.field { width: 100%; }"
+    "table.field td { border: none; padding: 1pt 4pt; }"
+    "table.field td.field-label { width: 32%; }"
+    "p.letter-no { text-align: center; margin: 4pt 0 8pt 0; }"
+    "p.section { margin: 8pt 0 2pt 0; }"
+    "table.kop td { border: none; }"
+    "table.sig { width: 100%; margin-top: 12pt; }"
+    "table.sig td { border: none; width: 50%; vertical-align: top; }"
+    "table.letter-footer td { border: none; }"
+    "h2 { text-align: center; }"
+    "</style>"
+)
 
 _JINJA_ENV = Environment(
     loader=BaseLoader(),
@@ -61,8 +94,12 @@ _JINJA_ENV.globals["today"] = date.today
 
 _TAG_RE = re.compile(r"<[^>]+>")
 _BLOCK_RE = re.compile(r"</(p|div|br|tr|li|h[1-6]|table)>", re.IGNORECASE)
+_CELL_RE = re.compile(r"(<td\b[^>]*>)(.*?)(</td>)", re.IGNORECASE | re.DOTALL)
 _BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 _SCRIPT_RE = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
+_IMG_TAG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+_ATTR_RE = re.compile(r"([a-zA-Z0-9_-]+)\s*=\s*\"([^\"]*)\"")
+_IMAGE_TOKEN_RE = re.compile(r"^@@IMG:([A-Za-z0-9_-]+)@@$")
 
 
 class PdfRenderError(RuntimeError):
@@ -89,6 +126,21 @@ def _escape_pdf_text(text: str) -> str:
     return cleaned.encode("cp1252", errors="replace").decode("latin-1")
 
 
+def _flatten_cell_paragraphs(html: str) -> str:
+    """Ratakan paragraf di dalam sel tabel menjadi satu baris.
+
+    Sel isian dibungkus ``<p>`` supaya jaraknya rapat di PDF hasil
+    konversi HTML. Penampil PDF bawaan menyusun teks per baris, jadi
+    penutup paragraf di dalam sel tidak boleh menjadi pemisah baris.
+    """
+
+    def _replace(match: re.Match[str]) -> str:
+        content = match.group(2).replace("</p>", " ")
+        return f"{match.group(1)}{content}{match.group(3)}"
+
+    return _CELL_RE.sub(_replace, html)
+
+
 def html_to_text_lines(html: str) -> list[str]:
     """Ubah HTML menjadi daftar baris teks untuk PDF.
 
@@ -99,6 +151,7 @@ def html_to_text_lines(html: str) -> list[str]:
     if not html:
         return []
     stripped = _SCRIPT_RE.sub(" ", html)
+    stripped = _flatten_cell_paragraphs(stripped)
     stripped = _BR_RE.sub("\n", stripped)
     stripped = _BLOCK_RE.sub("\n", stripped)
     stripped = _TAG_RE.sub("", stripped)
@@ -130,6 +183,57 @@ def _wrap_lines(lines: list[str], width: int = MAX_LINE_WIDTH) -> list[str]:
         if current:
             wrapped.append(current)
     return wrapped
+
+
+def _img_attributes(tag: str) -> dict[str, str]:
+    return {key.lower(): value for key, value in _ATTR_RE.findall(tag)}
+
+
+def extract_pdf_images(html: str) -> dict[str, bytes]:
+    """Ambil gambar yang ditandai ``data-pdf-img`` dari sebuah HTML.
+
+    Tag ``<img>`` yang ditandai atribut ``data-pdf-img`` disisipkan ke PDF
+    pada posisi baris tempat tag itu berada. Isinya harus berupa PNG yang
+    disandikan sebagai data URL.
+    """
+    images: dict[str, bytes] = {}
+    for match in _IMG_TAG_RE.finditer(html or ""):
+        attrs = _img_attributes(match.group(0))
+        key = (attrs.get("data-pdf-img") or "").strip()
+        src = attrs.get("src") or ""
+        if not key or not src.startswith("data:image/png;base64,"):
+            continue
+        try:
+            images[key] = base64.b64decode(src.split(",", 1)[1], validate=False)
+        except (ValueError, TypeError):
+            continue
+    return images
+
+
+def html_to_layout_lines(html: str) -> list[str]:
+    """Ubah HTML menjadi baris teks dengan penanda gambar.
+
+    Berbeda dengan :func:`html_to_text_lines`, gambar tidak dihapus begitu
+    saja: setiap ``<img data-pdf-img="...">`` menjadi baris penanda sendiri
+    supaya penyusun PDF bisa menaruh gambar di posisi yang benar.
+    """
+    if not html:
+        return []
+
+    def _replace(match: re.Match[str]) -> str:
+        attrs = _img_attributes(match.group(0))
+        key = (attrs.get("data-pdf-img") or "").strip()
+        if not key:
+            return " "
+        return f"\n@@IMG:{key}@@\n"
+
+    return html_to_text_lines(_IMG_TAG_RE.sub(_replace, html))
+
+
+def _image_token_key(line: str) -> str | None:
+    """Kunci gambar pada satu baris penanda, bila baris itu berisi gambar."""
+    match = _IMAGE_TOKEN_RE.match(line.strip())
+    return match.group(1) if match else None
 
 
 def qr_png_bytes(payload: str, *, box_size: int = 6, border: int = 2) -> bytes:
@@ -178,6 +282,25 @@ def render_body_html(html_template: str, body_data: dict[str, Any]) -> str:
         raise PdfRenderError(f"Template surat gagal dirender: {exc}") from exc
 
 
+def _letter_context(
+    body_data: dict[str, Any] | None,
+    *,
+    letter_no: str | None,
+    doc_code: str | None,
+    qr_data_url: str | None,
+    verify_url: str | None,
+    letterhead_name: str | None,
+) -> dict[str, Any]:
+    """Konteks render bersama untuk HTML dan PDF."""
+    context: dict[str, Any] = dict(body_data or {})
+    context.setdefault("letter_no", letter_no or "")
+    context.setdefault("doc_code", doc_code or "")
+    context.setdefault("qr_code", qr_data_url or "")
+    context.setdefault("verify_url", verify_url or "")
+    context.setdefault("letterhead_name", letterhead_name or "")
+    return context
+
+
 def render_html(
     html_template: str,
     body_data: dict[str, Any],
@@ -191,12 +314,14 @@ def render_html(
     printed_at: datetime | None = None,
 ) -> str:
     """Render HTML final surat (kop + isi + footer QR)."""
-    context: dict[str, Any] = dict(body_data or {})
-    context.setdefault("letter_no", letter_no or "")
-    context.setdefault("doc_code", doc_code or "")
-    context.setdefault("qr_code", qr_data_url or "")
-    context.setdefault("verify_url", verify_url or "")
-    context.setdefault("letterhead_name", letterhead_name or "")
+    context = _letter_context(
+        body_data,
+        letter_no=letter_no,
+        doc_code=doc_code,
+        qr_data_url=qr_data_url,
+        verify_url=verify_url,
+        letterhead_name=letterhead_name,
+    )
 
     stamp = format_datetime_id(printed_at or datetime.now())
     body = render_body_html(html_template, context)
@@ -204,22 +329,24 @@ def render_html(
 
     # QR verifikasi berada di footer, rata kanan, sebelah kanan timestamp cetak.
     qr_tag = (
-        f'<img alt="QR verifikasi" src="{qr_data_url}" />' if qr_data_url else ""
+        f'<img alt="QR verifikasi" width="90" height="90" src="{qr_data_url}" />'
+        if qr_data_url
+        else ""
     )
     footer = (
-        '<div class="letter-footer" style="display: flex; justify-content: '
-        'space-between; align-items: flex-end;">'
-        '<div class="letter-footer-meta">'
+        '<table class="letter-footer" width="100%" cellspacing="0" cellpadding="0">'
+        "<tr>"
+        '<td class="letter-footer-meta" style="font-size: 8pt;">'
         f"<div>Nomor Surat: {letter_no or '-'}</div>"
         f"<div>tanggal cetak: {stamp}</div>"
         f"<div>Verifikasi: {verify_url or '-'}</div>"
-        "</div>"
-        f"{qr_tag}"
-        "</div>"
+        "</td>"
+        f'<td class="letter-footer-qr" align="right">{qr_tag}</td>'
+        "</tr></table>"
     )
     return (
         '<!doctype html><html lang="id"><head><meta charset="utf-8" />'
-        "<title>Surat</title></head><body>"
+        f"<title>Surat</title>{LETTER_STYLE}</head><body>"
         f"{header}{body}{footer}"
         "</body></html>"
     )
@@ -244,11 +371,30 @@ def _image_stream(png_bytes: bytes) -> tuple[int, int, bytes]:
     return width, height, zlib.compress(raw, 9)
 
 
+def _image_object(width: int, height: int, stream: bytes) -> bytes:
+    return (
+        f"<< /Type /XObject /Subtype /Image /Width {width} /Height {height} "
+        f"/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode "
+        f"/Length {len(stream)} >>\nstream\n".encode("latin-1")
+        + stream
+        + b"\nendstream"
+    )
+
+
+def _fit_box(pixel_width: int, pixel_height: int) -> tuple[float, float]:
+    """Ukuran gambar dalam poin, diperkecil tanpa mengubah rasio."""
+    if pixel_width <= 0 or pixel_height <= 0:
+        return float(IMAGE_MAX_WIDTH), float(IMAGE_MAX_HEIGHT)
+    ratio = min(IMAGE_MAX_WIDTH / pixel_width, IMAGE_MAX_HEIGHT / pixel_height)
+    return pixel_width * ratio, pixel_height * ratio
+
+
 def _build_pdf(
     *,
     pages: list[list[str]],
     qr_png: bytes | None,
     footer_lines: list[str],
+    images: dict[str, bytes] | None = None,
 ) -> bytes:
     """Susun file PDF dari daftar halaman (tiap halaman = daftar baris).
 
@@ -262,9 +408,11 @@ def _build_pdf(
     2    Pages
     3    Font (Helvetica)
     4    Image (QR)
-    5+   Page & Contents (pasangan)
+    5+   Image (tanda tangan)
+    ..   Page & Contents (pasangan)
     ==== ==========================
     """
+    images = images or {}
     qr_width = qr_height = 0
     qr_stream = b""
     if qr_png:
@@ -273,8 +421,22 @@ def _build_pdf(
     catalog_id = 1
     pages_id = 2
     font_id = 3
-    image_id = 4
-    first_page_id = 5
+    qr_image_id = 4
+
+    image_ids: dict[str, int] = {}
+    image_boxes: dict[str, tuple[float, float]] = {}
+    image_objects: dict[int, bytes] = {}
+    next_id = 5
+    for key, png_bytes in images.items():
+        try:
+            pixel_width, pixel_height, stream = _image_stream(png_bytes)
+        except Exception:  # noqa: BLE001 - gambar rusak dilewati, surat tetap terbit
+            continue
+        image_ids[key] = next_id
+        image_boxes[key] = _fit_box(pixel_width, pixel_height)
+        image_objects[next_id] = _image_object(pixel_width, pixel_height, stream)
+        next_id += 1
+    first_page_id = next_id
 
     page_count = max(len(pages), 1)
     page_ids = [first_page_id + 2 * i for i in range(page_count)]
@@ -290,16 +452,12 @@ def _build_pdf(
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
     )
     if qr_png:
-        objects[image_id] = (
-            f"<< /Type /XObject /Subtype /Image /Width {qr_width} /Height {qr_height} "
-            f"/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode "
-            f"/Length {len(qr_stream)} >>\nstream\n".encode("latin-1")
-            + qr_stream
-            + b"\nendstream"
-        )
+        objects[qr_image_id] = _image_object(qr_width, qr_height, qr_stream)
     else:
-        objects[image_id] = b"<< >>"
+        objects[qr_image_id] = b"<< >>"
+    objects.update(image_objects)
 
+    image_keys = list(image_ids)
     for index, lines in enumerate(pages):
         page_id = page_ids[index]
         content_id = page_id + 1
@@ -326,6 +484,16 @@ def _build_pdf(
         for line in lines:
             if y < BODY_BOTTOM:
                 break
+            image_key = _image_token_key(line)
+            if image_key is not None and image_key in image_ids:
+                width, height = image_boxes[image_key]
+                slot = image_keys.index(image_key) + 2
+                content_parts.append(
+                    f"q {width:.2f} 0 0 {height:.2f} {MARGIN} {y - height:.2f} cm "
+                    f"/Im{slot} Do Q\n".encode("latin-1")
+                )
+                y -= height + 8
+                continue
             content_parts.append(
                 f"BT /F1 {FONT_SIZE} Tf {MARGIN} {y} Td ({_escape_pdf_text(line)}) Tj ET\n".encode(
                     "latin-1"
@@ -341,8 +509,13 @@ def _build_pdf(
         )
 
         resources = f"/Font << /F1 {font_id} 0 R >>"
+        xobjects: list[str] = []
         if qr_png:
-            resources += f" /XObject << /Im1 {image_id} 0 R >>"
+            xobjects.append(f"/Im1 {qr_image_id} 0 R")
+        for slot, key in enumerate(image_keys, start=2):
+            xobjects.append(f"/Im{slot} {image_ids[key]} 0 R")
+        if xobjects:
+            resources += " /XObject << " + " ".join(xobjects) + " >>"
         objects[page_id] = (
             f"<< /Type /Page /Parent {pages_id} 0 R "
             f"/MediaBox [0 0 {PAGE_WIDTH} {PAGE_HEIGHT}] "
@@ -373,6 +546,24 @@ def _build_pdf(
     return bytes(out)
 
 
+def _paginate(lines: list[str], limit: int = LINES_PER_PAGE) -> list[list[str]]:
+    """Bagi baris ke halaman; blok gambar tidak pernah terpenggal."""
+    pages: list[list[str]] = []
+    current: list[str] = []
+    used = 0
+    for line in lines:
+        weight = IMAGE_BLOCK_LINES if _image_token_key(line) else 1
+        if current and used + weight > limit:
+            pages.append(current)
+            current = []
+            used = 0
+        current.append(line)
+        used += weight
+    if current:
+        pages.append(current)
+    return pages or [[]]
+
+
 def render_pdf(
     html_template: str,
     body_data: dict[str, Any],
@@ -389,10 +580,22 @@ def render_pdf(
     ``verify_url`` adalah URL publik untuk verifikasi keaslian surat; QR pada
     PDF mengarah ke URL tersebut dan dicetak di footer setiap halaman, rata
     kiri, sebelah kiri timestamp cetak.
+
+    Gambar bertanda ``data-pdf-img`` (mis. tanda tangan digital) disisipkan ke
+    PDF pada posisi baris tempat tag tersebut berada.
     """
     qr_png = qr_png_bytes(verify_url)
     qr_data_url = "data:image/png;base64," + base64.b64encode(qr_png).decode("ascii")
     stamp = format_datetime_id(printed_at or datetime.now())
+
+    context = _letter_context(
+        body_data,
+        letter_no=letter_no,
+        doc_code=doc_code,
+        qr_data_url=qr_data_url,
+        verify_url=verify_url,
+        letterhead_name=letterhead_name,
+    )
 
     rendered_html = render_html(
         html_template,
@@ -407,19 +610,22 @@ def render_pdf(
     )
 
     header_lines = html_to_text_lines(letterhead_html or "")
-    body_lines = _wrap_lines(html_to_text_lines(render_body_html(html_template, body_data or {})))
+    body_lines = _wrap_lines(html_to_layout_lines(render_body_html(html_template, context)))
 
     all_lines = header_lines + ["", *body_lines]
-    pages: list[list[str]] = [
-        all_lines[i : i + LINES_PER_PAGE] for i in range(0, len(all_lines), LINES_PER_PAGE)
-    ] or [[]]
+    pages = _paginate(all_lines)
 
     footer_lines = [
         f"Nomor Surat: {letter_no or '-'}",
         f"tanggal cetak: {stamp}",
         f"Verifikasi: {_shorten(verify_url, 88)}",
     ]
-    pdf_bytes = _build_pdf(pages=pages, qr_png=qr_png, footer_lines=footer_lines)
+    pdf_bytes = _build_pdf(
+        pages=pages,
+        qr_png=qr_png,
+        footer_lines=footer_lines,
+        images=extract_pdf_images(html_template),
+    )
     return RenderedLetter(
         html=rendered_html,
         pdf_bytes=pdf_bytes,

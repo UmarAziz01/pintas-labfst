@@ -164,6 +164,17 @@ class LetterTypeVersionUpdate(BaseModel):
     is_published: bool | None = None
 
 
+class LetterHtmlPreviewRequest(BaseModel):
+    """Permintaan pratinjau PDF template HTML.
+
+    ``html_template`` boleh berisi draf yang belum tersimpan — panel editor
+    memakainya supaya perubahan terlihat langsung tanpa menyimpan dulu.
+    """
+
+    html_template: str | None = None
+    body_data: dict[str, Any] | None = None
+
+
 # ---------------------------------------------------------------- surat
 
 

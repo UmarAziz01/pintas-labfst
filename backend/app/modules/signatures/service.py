@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import io
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import qrcode
@@ -29,15 +29,20 @@ from app.common.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.common.utils import generate_qr_token
 from app.core.config import settings
 from app.modules.signatures.models import (
+    SIGNATURE_INVITATION_ACCEPTED,
+    SIGNATURE_INVITATION_EXPIRED,
+    SIGNATURE_INVITATION_PENDING,
     SIGNATURE_SOURCE_DRAWN,
     SIGNATURE_SOURCE_UPLOAD,
     SIGNATURE_STATUS_ACTIVE,
     SIGNATURE_STATUS_INACTIVE,
     SIGNATURE_TARGET_LETTER,
     SIGNATURE_TARGET_SERVICE_REQUEST,
+    SignatureInvitation,
     SignatureProfile,
     SignatureToken,
     SignatureUse,
+    serialize_signature_invitation,
     serialize_signature_profile,
     serialize_signature_use,
 )
@@ -45,6 +50,9 @@ from app.modules.signatures.repository import SignaturesRepository
 
 #: Batas jumlah profil tanda tangan per pengguna.
 MAX_PROFILES_PER_USER = 5
+
+#: Masa berlaku undangan tanda tangan (jam).
+INVITATION_TTL_HOURS = 72
 
 #: MIME yang boleh untuk gambar tanda tangan.
 ALLOWED_SIGNATURE_MIME = {
@@ -236,6 +244,160 @@ class SignaturesService:
     ) -> SignatureProfile | None:
         """Ambil profil tanda tangan default milik pengguna."""
         return await self.repo.get_default_profile(tenant_id, owner_user_id)
+
+    async def has_active_signature(
+        self, tenant_id: uuid.UUID, owner_user_id: uuid.UUID
+    ) -> bool:
+        """Apakah pengguna sudah punya tanda tangan digital yang aktif.
+
+        Dipakai sebagai gerbang persetujuan: approver yang belum punya
+        tanda tangan harus mengisinya lebih dulu.
+        """
+        return await self.repo.get_default_profile(tenant_id, owner_user_id) is not None
+
+    # ---------------------------------------------------------- undangan
+
+    async def create_invitation(
+        self,
+        tenant_id: uuid.UUID,
+        owner_user_id: uuid.UUID,
+        *,
+        label: str = "Tanda Tangan",
+        signer_name: str | None = None,
+        signer_identifier: str | None = None,
+        context: dict[str, Any] | None = None,
+        ttl_hours: int = INVITATION_TTL_HOURS,
+    ) -> SignatureInvitation:
+        """Buat undangan tanda tangan sekali-pakai untuk seorang pengguna.
+
+        Undangan yang masih berlaku pada konteks yang sama dipakai ulang —
+        jadi email berikutnya tidak membuat tautan baru.
+        """
+        context = dict(context or {})
+        now = datetime.now(UTC)
+        for existing in await self.repo.list_invitations_for_owner(
+            tenant_id, owner_user_id
+        ):
+            if (existing.context or {}) != context:
+                continue
+            if existing.expires_at is None or existing.expires_at > now:
+                return existing
+
+        for _ in range(10):
+            token = generate_qr_token(20)
+            if not await self.repo.invitation_exists(token):
+                break
+        else:
+            raise ConflictError("Gagal membuat token undangan tanda tangan unik.")
+
+        row = SignatureInvitation(
+            tenant_id=tenant_id,
+            owner_user_id=owner_user_id,
+            token=token,
+            label=label.strip()[:120] or "Tanda Tangan",
+            signer_name=signer_name,
+            signer_identifier=signer_identifier,
+            status=SIGNATURE_INVITATION_PENDING,
+            context=context,
+            expires_at=now + timedelta(hours=ttl_hours),
+        )
+        await self.repo.add_invitation(row)
+        return row
+
+    async def get_invitation(self, tenant_id: uuid.UUID, token: str) -> SignatureInvitation:
+        """Ambil undangan beserta statusnya; tandai kedaluwarsa bila perlu."""
+        row = await self.repo.get_invitation(tenant_id, token)
+        if row is None:
+            raise NotFoundError("Tautan pengisian tanda tangan tidak ditemukan.")
+        return self._expire_if_needed(row)
+
+    async def get_invitation_by_token(self, token: str) -> SignatureInvitation:
+        """Ambil undangan tanpa konteks tenant — tokennya sendiri yang rahasia.
+
+        Tautan undangan dikirim lewat email dan bisa dibuka tanpa konteks
+        tenant (mis. domain root), jadi tenant diturunkan dari barisnya.
+        """
+        row = await self.repo.get_invitation_any_tenant(token)
+        if row is None:
+            raise NotFoundError("Tautan pengisian tanda tangan tidak ditemukan.")
+        return self._expire_if_needed(row)
+
+    def _expire_if_needed(self, row: SignatureInvitation) -> SignatureInvitation:
+        """Tandai undangan kedaluwarsa bila masa berlakunya sudah habis."""
+        if (
+            row.status == SIGNATURE_INVITATION_PENDING
+            and row.expires_at is not None
+            and row.expires_at <= datetime.now(UTC)
+        ):
+            row.status = SIGNATURE_INVITATION_EXPIRED
+        return row
+
+    async def accept_invitation(
+        self,
+        token: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Terima undangan: simpan tanda tangan lalu tutup undangan.
+
+        Dipanggil dari halaman publik — approver tidak perlu login. Profil
+        yang dibuat menjadi milik approver tersebut.
+        """
+        row = await self.get_invitation_by_token(token)
+        if row.status == SIGNATURE_INVITATION_ACCEPTED:
+            raise BadRequestError("Tautan ini sudah pernah dipakai.")
+        if row.status == SIGNATURE_INVITATION_EXPIRED:
+            raise BadRequestError("Tautan ini sudah kedaluwarsa.")
+        tenant_id = row.tenant_id
+
+        from app.api.deps import CurrentUser
+
+        actor = CurrentUser(
+            user_id=str(row.owner_user_id),
+            tenant_id=str(tenant_id),
+        )
+        profile = await self.create_profile(
+            tenant_id,
+            row.owner_user_id,
+            {
+                "label": row.label,
+                "source": payload.get("source") or SIGNATURE_SOURCE_DRAWN,
+                "image_data": payload.get("image_data"),
+                "content_type": payload.get("content_type"),
+                "signer_name": payload.get("signer_name") or row.signer_name,
+                "signer_identifier": (
+                    payload.get("signer_identifier") or row.signer_identifier
+                ),
+            },
+            current_user=actor,
+            tenant_slug=await self._tenant_slug(tenant_id),
+        )
+        row.status = SIGNATURE_INVITATION_ACCEPTED
+        row.used_at = datetime.now(UTC)
+        await self.db.flush()
+        await self._send_followup_approval_email(row)
+        return {
+            "profile": profile,
+            "invitation": serialize_signature_invitation(row),
+        }
+
+    async def _send_followup_approval_email(self, row: SignatureInvitation) -> None:
+        """Kirim email persetujuan setelah tanda tangan tersimpan.
+
+        Email inilah "email berikutnya" yang diminta approver: tautan setuju
+        dan tolak hanya dikirim setelah tanda tangan digitalnya ada.
+        """
+        context = row.context or {}
+        approval_request_id = context.get("approval_request_id")
+        if not approval_request_id:
+            return
+        from app.modules.approvals.service import ApprovalService
+
+        task_id = context.get("task_id")
+        await ApprovalService(self.db).send_approver_emails(
+            row.tenant_id,
+            uuid.UUID(str(approval_request_id)),
+            task_id=uuid.UUID(str(task_id)) if task_id else None,
+        )
 
     # -------------------------------------------------------------- token
 
@@ -565,6 +727,7 @@ def signature_verify_url(token: str) -> str:
 
 __all__ = [
     "ALLOWED_SIGNATURE_MIME",
+    "INVITATION_TTL_HOURS",
     "MAX_PROFILES_PER_USER",
     "SIGNATURE_QR_SIZE",
     "SignaturesService",

@@ -159,6 +159,14 @@ class ServiceType(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixin)
     requires_schedule: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
     )
+    #: Alur persetujuan berjenjang yang dipakai layanan ini.
+    #: Bila diisi, pengajuan berjalan mengikuti tahap-tahap alur tersebut
+    #: alih-alih satu verifikator tunggal.
+    approval_flow_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("approval_flows.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
     )
@@ -226,6 +234,14 @@ class ServiceRequest(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMix
     verifier_email: Mapped[str | None] = mapped_column(String(200), nullable=True)
     #: NIP pembimbing — disalin dari ``member_profiles`` saat tiket dibuat.
     verifier_nip: Mapped[str | None] = mapped_column(String(30), nullable=True)
+
+    #: Permintaan persetujuan pada mesin alur berjenjang.
+    #: Terisi bila jenis layanan memakai ``approval_flow_id``.
+    approval_request_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("approval_requests.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
     approval_status: Mapped[str] = mapped_column(
         String(20), nullable=False, default=APPROVAL_PENDING, server_default=text("'pending'")
@@ -447,6 +463,7 @@ def serialize_service_type(row: ServiceType) -> dict[str, Any]:
         "requires_members": row.requires_members,
         "requires_schedule": row.requires_schedule,
         "is_active": row.is_active,
+        "approval_flow_id": str(row.approval_flow_id) if row.approval_flow_id else None,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }

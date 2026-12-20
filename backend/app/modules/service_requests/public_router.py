@@ -14,7 +14,7 @@ sengaja dibuat generik agar tidak membocorkan apakah suatu nomor tiket ada.
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -246,6 +246,34 @@ async def prefill_public_service_request(
         _tenant_id(tenant), ticket_code=ticket_code, applicant_id=applicant_id
     )
     return success_response(data=data, message="Prefill data retrieved.")
+
+
+@public_router.get("/public/service-requests/{ticket_code}/letter.pdf")
+async def download_public_letter(
+    ticket_code: str,
+    request: Request,
+    tenant: Annotated[TenantContext, Depends(resolve_public_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    token: Annotated[str, Query(min_length=8, max_length=200)],
+) -> Response:
+    """Unduh surat pengajuan tanpa login.
+
+    Token pelacakan yang sama dengan tautan lacak status menjadi
+    otorisasinya, jadi pemohon yang menerima email keberhasilan bisa
+    langsung mengunduh suratnya.
+    """
+    await _enforce_rate_limit(
+        request, "letter-download", limit=TRACK_LIMIT, window_seconds=TRACK_WINDOW_SECONDS
+    )
+    data = await ServiceRequestService(db).letter_pdf_public(
+        _tenant_id(tenant), ticket_code=ticket_code, tracking_token=token
+    )
+    filename = f"surat-{ticket_code}.pdf"
+    return Response(
+        content=data,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @public_router.get("/public/approvals/one-click")

@@ -21,6 +21,7 @@ from app.modules.letters.models import (
     DEFAULT_SURAT_IZIN_PENELITIAN,
     DEFAULT_SURAT_PENGANTAR_PRAKTIKUM,
 )
+from app.modules.letters.service_templates import SERVICE_LETTER_SPECS
 
 #: Kode layanan → slug folder surat.
 SERVICE_CODE_TO_SLUG: dict[str, str] = {
@@ -28,12 +29,31 @@ SERVICE_CODE_TO_SLUG: dict[str, str] = {
 }
 
 #: Kode jenis surat → kode layanan asal surat.
+#:
+#: Surat siap pakai (HTML) diletakkan lebih dulu supaya layanan memakai
+#: template yang sudah lengkap dengan blok tanda tangan dan QR keaslian.
+#: Jenis surat bawaan lama dan varian DOCX tetap dipetakan sebagai pilihan
+#: lain untuk layanan yang sama.
 LETTER_TYPE_SERVICE_CODES: dict[str, str] = {
+    **{spec.code: spec.service_code for spec in SERVICE_LETTER_SPECS},
     DEFAULT_SURAT_IZIN_PENELITIAN: "PM",
     DEFAULT_SURAT_PENGANTAR_PRAKTIKUM: "P",
     DEFAULT_FORM_F06: "UJI",
     **{spec.code: spec.service_code for spec in DOCX_LETTER_TYPE_SPECS},
 }
+
+#: Kode layanan → kode jenis surat. Satu layanan bisa punya beberapa jenis
+#: surat; yang dipakai adalah jenis surat pertama pada daftar.
+SERVICE_LETTER_TYPE_CODES: dict[str, str] = {}
+for _letter_code, _service_code in LETTER_TYPE_SERVICE_CODES.items():
+    SERVICE_LETTER_TYPE_CODES.setdefault(_service_code, _letter_code)
+
+
+def letter_type_code_for_service(service_code: str | None) -> str | None:
+    """Kode jenis surat yang dipakai sebuah kode layanan."""
+    if not service_code:
+        return None
+    return SERVICE_LETTER_TYPE_CODES.get(service_code.strip().upper())
 
 
 def folder_slug_for_service(service_code: str | None) -> str | None:
@@ -46,5 +66,7 @@ def folder_slug_for_service(service_code: str | None) -> str | None:
 __all__ = [
     "LETTER_TYPE_SERVICE_CODES",
     "SERVICE_CODE_TO_SLUG",
+    "SERVICE_LETTER_TYPE_CODES",
     "folder_slug_for_service",
+    "letter_type_code_for_service",
 ]

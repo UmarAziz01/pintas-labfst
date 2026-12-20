@@ -166,6 +166,13 @@ class Settings(BaseSettings):
     WHATSAPP_API_URL: str = ""
     WHATSAPP_API_TOKEN: str = ""
 
+    # ---- Logo pada header email ----
+    # URL logo kiri dan kanan yang tampil di pita header setiap email.
+    # Kosongkan bila logo tidak ingin ditampilkan.
+    EMAIL_HEADER_LOGO_LEFT_URL: str = ""
+    EMAIL_HEADER_LOGO_RIGHT_URL: str = ""
+    EMAIL_HEADER_LOGO_HEIGHT: int = 32
+
     # ---- [FASE 2] AI Guard Agent (External LLM API) ----
     AI_GUARD_ENABLED: bool = False
     LLM_API_BASE_URL: str = "https://api.openai.com/v1"

@@ -39,6 +39,7 @@ from app.modules.approvals.models import (
     ACTION_REJECT,
     ACTION_TOKEN_TTL_HOURS,
     APPROVER_TYPE_FIXED_UNIT,
+    APPROVER_TYPE_REQUEST_VERIFIER,
     APPROVER_TYPE_REQUESTER_UNIT,
     APPROVER_TYPE_SPECIFIC_USER,
     APPROVER_TYPE_SUBJECT_UNIT,
@@ -220,6 +221,28 @@ class ApprovalService:
         await self.db.flush()
         return await self.get_flow(tenant_id, flow.id)
 
+    async def ensure_flow(
+        self, tenant_id: uuid.UUID, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Pastikan sebuah alur ada — dibuat bila belum, dilengkapi bila kosong.
+
+        Dipakai untuk alur bawaan sistem: namanya menjadi kunci, sehingga
+        pemanggilan berulang tidak membuat alur ganda.
+        """
+        name = str(payload.get("name") or "").strip()
+        if not name:
+            raise BadRequestError("Nama alur wajib diisi.")
+        flow = await self.repo.get_flow_by_name(tenant_id, name)
+        if flow is None:
+            return await self.create_flow(tenant_id, payload, None)
+        steps = await self.repo.list_steps(tenant_id, flow.id)
+        if not steps:
+            for index, step_payload in enumerate(payload.get("steps") or [], start=1):
+                await self._validate_specific_user(tenant_id, step_payload)
+                self.db.add(self._build_step(tenant_id, flow.id, step_payload, index))
+            await self.db.flush()
+        return await self.get_flow(tenant_id, flow.id)
+
     async def _validate_specific_user(
         self, tenant_id: uuid.UUID, step_payload: dict[str, Any]
     ) -> None:
@@ -249,7 +272,11 @@ class ApprovalService:
         if approver_type not in APPROVER_TYPES:
             raise BadRequestError(f"Jenis approver '{approver_type}' tidak dikenal.")
         role_code = step_payload.get("approver_role_code")
-        if approver_type != APPROVER_TYPE_SPECIFIC_USER and not role_code:
+        if (
+            approver_type
+            not in (APPROVER_TYPE_SPECIFIC_USER, APPROVER_TYPE_REQUEST_VERIFIER)
+            and not role_code
+        ):
             raise BadRequestError("Kode peran approver wajib diisi untuk jenis approver ini.")
         if approver_type == APPROVER_TYPE_SPECIFIC_USER and not step_payload.get("approver_ref"):
             raise BadRequestError("approver_ref wajib diisi untuk approver_type=specific_user.")
@@ -447,7 +474,7 @@ class ApprovalService:
             description=f"Alur: {flow.name}",
             to_status=REQUEST_STATUS_PENDING,
             actor_user_id=self._actor_uuid(current_user),
-            actor_name=current_user.email,
+            actor_name=current_user.email if current_user else "Sistem",
         )
 
         tasks: list[ApprovalTask] = []
@@ -519,7 +546,7 @@ class ApprovalService:
         """Unit yang menjadi cakupan pencarian approver untuk satu tahap."""
         scope_unit_id: uuid.UUID | None = None
         if step.approver_type == APPROVER_TYPE_SUBJECT_UNIT:
-            scope_unit_id = request.subject_unit_id
+            scope_unit_id = request.subject_unit_id or request.requester_unit_id
         elif step.approver_type == APPROVER_TYPE_REQUESTER_UNIT:
             scope_unit_id = request.requester_unit_id
         elif step.approver_type == APPROVER_TYPE_FIXED_UNIT and step.approver_ref:
@@ -542,6 +569,19 @@ class ApprovalService:
                 return []
             try:
                 user_id = uuid.UUID(step.approver_ref)
+            except ValueError:
+                return []
+            if not await self.repo.user_exists(user_id):
+                return []
+            return [user_id]
+
+        if step.approver_type == APPROVER_TYPE_REQUEST_VERIFIER:
+            # Pembimbing/verifikator diambil dari pengajuan itu sendiri.
+            raw = (request.context or {}).get("verifier_user_id")
+            if not raw:
+                return []
+            try:
+                user_id = uuid.UUID(str(raw))
             except ValueError:
                 return []
             if not await self.repo.user_exists(user_id):
@@ -698,6 +738,9 @@ class ApprovalService:
 
         await self._assert_may_decide(tenant_id, task, actor_user_id)
 
+        if decision == DECISION_APPROVE:
+            await self._assert_has_signature(tenant_id, actor_user_id)
+
         step = self._step_for(request, task.step_order)
         if decision == DECISION_RETURN and step and not step.get("allow_return", True):
             raise BadRequestError("Tahap ini tidak mengizinkan pengembalian untuk revisi.")
@@ -734,7 +777,8 @@ class ApprovalService:
 
         await self.db.flush()
         tasks = await self.repo.list_tasks(tenant_id, request.id)
-        self._replan(
+        previous_step = request.current_step_order
+        outcome = self._replan(
             request,
             request.flow_snapshot or {},
             tasks,
@@ -742,7 +786,50 @@ class ApprovalService:
             request.context or {},
         )
         await self.db.flush()
+        await self._sync_entity(tenant_id, request)
+        if outcome.active_step_order and outcome.active_step_order != previous_step:
+            # Tahap berikutnya aktif — approvernya belum tahu, jadi kirimi email.
+            await self.send_approver_emails(
+                tenant_id, request.id, step_order=outcome.active_step_order
+            )
         return await self.get_request(tenant_id, request.id)
+
+    async def _sync_entity(
+        self, tenant_id: uuid.UUID, request: ApprovalRequest
+    ) -> None:
+        """Terjemahkan hasil alur ke modul pemilik entitas.
+
+        Untuk pengajuan layanan, tiket ikut berubah status: disetujui berarti
+        nomor surat terbit dan pemohon menerima email keberhasilan, ditolak
+        berarti tiket ditutup beserta alasannya.
+        """
+        if request.entity_type != "service_request":
+            return
+        if request.status not in (REQUEST_STATUS_APPROVED, REQUEST_STATUS_REJECTED):
+            return
+        try:
+            entity_id = uuid.UUID(str(request.entity_id))
+        except (ValueError, TypeError):
+            return
+
+        from app.modules.service_requests.service import ServiceRequestService
+
+        note = None
+        if request.status == REQUEST_STATUS_REJECTED:
+            note = "Ditolak pada alur persetujuan."
+        try:
+            await ServiceRequestService(self.db).sync_from_approval(
+                tenant_id,
+                entity_id,
+                request.status,
+                note,
+            )
+        except Exception:  # noqa: BLE001 - kegagalan sinkron tidak membatalkan alur
+            logger.warning(
+                "Gagal menyinkronkan tiket %s dari alur persetujuan %s",
+                request.entity_id,
+                request.id,
+            )
 
     def _step_for(
         self, request: ApprovalRequest, step_order: int
@@ -751,6 +838,23 @@ class ApprovalService:
             if int(step.get("step_order") or 0) == step_order:
                 return step
         return None
+
+    async def _assert_has_signature(
+        self, tenant_id: uuid.UUID, actor_user_id: uuid.UUID
+    ) -> None:
+        """Pastikan approver sudah mengisi tanda tangan digital.
+
+        Surat yang terbit memakai tanda tangan para approver, jadi persetujuan
+        tanpa tanda tangan akan menghasilkan surat dengan slot kosong.
+        """
+        from app.modules.signatures.service import SignaturesService
+
+        signatures = SignaturesService(self.db)
+        if not await signatures.has_active_signature(tenant_id, actor_user_id):
+            raise BadRequestError(
+                "Tanda tangan digital belum diisi. Isi tanda tangan terlebih "
+                "dahulu sebelum menyetujui pengajuan ini."
+            )
 
     async def _assert_may_decide(
         self, tenant_id: uuid.UUID, task: ApprovalTask, actor_user_id: uuid.UUID
@@ -865,17 +969,25 @@ class ApprovalService:
         *,
         base_url: str | None = None,
         ttl_hours: int = ACTION_TOKEN_TTL_HOURS,
+        task_ids: list[uuid.UUID] | None = None,
     ) -> list[dict[str, Any]]:
         """Terbitkan token aksi (setuju/tolak) untuk email approver.
 
         Hasilnya adalah daftar tautan siap kirim —irim lewat modul
         notifications (lihat :meth:`send_approver_emails`).
+
+        ``task_ids`` membatasi penerbitan token ke tugas tertentu; dipakai
+        ketika hanya approver yang sudah punya tanda tangan yang boleh
+        menerima tautan persetujuan.
         """
         request = await self.repo.get_request(tenant_id, request_id)
         if request is None:
             raise NotFoundError("Permintaan persetujuan tidak ditemukan.")
         tasks = await self.repo.list_tasks(tenant_id, request.id)
         pending = [task for task in tasks if task.status == TASK_STATUS_PENDING]
+        if task_ids is not None:
+            wanted = {str(task_id) for task_id in task_ids}
+            pending = [task for task in pending if str(task.id) in wanted]
 
         base = (base_url or "").rstrip("/")
         expires_at = self._now() + timedelta(hours=ttl_hours)
@@ -914,78 +1026,148 @@ class ApprovalService:
         request_id: uuid.UUID,
         *,
         base_url: str | None = None,
+        task_id: uuid.UUID | None = None,
+        step_order: int | None = None,
     ) -> list[dict[str, Any]]:
         """Terbitkan token lalu kirim email persetujuan ke tiap approver.
 
         Modul ``notifications`` dimiliki agen lain; modul ini hanya memakai
         antarmuka publiknya (:meth:`NotificationService.send_approval_request`).
+
+        Cakupan penerima bisa dibatasi ke satu tugas (``task_id``) atau satu
+        tahap (``step_order``) — dipakai ketika tahap berikutnya aktif.
+
+        **Gerbang tanda tangan.** Approver yang belum punya tanda tangan
+        digital tidak menerima tautan persetujuan. Ia menerima email
+        specialise yang berisi tautan pengisian tanda tangan tanpa login;
+        tautan setuju/tolak menyusul pada email berikutnya, setelah tanda
+        tangannya tersimpan.
         """
         from app.modules.notifications.mailer import public_base_url
         from app.modules.notifications.service import NotificationService
+        from app.modules.signatures.service import SignaturesService
 
         request = await self.repo.get_request(tenant_id, request_id)
         if request is None:
             raise NotFoundError("Permintaan persetujuan tidak ditemukan.")
 
         base = base_url or await public_base_url(tenant_id)
-        issued = await self.issue_action_tokens(tenant_id, request_id, base_url=base)
+        tasks = await self.repo.list_tasks(tenant_id, request.id)
+        pending = [task for task in tasks if task.status == TASK_STATUS_PENDING]
+        if task_id is not None:
+            pending = [task for task in pending if str(task.id) == str(task_id)]
+        if step_order is not None:
+            pending = [task for task in pending if task.step_order == step_order]
 
-        by_task: dict[str, dict[str, dict[str, Any]]] = {}
-        for item in issued:
-            by_task.setdefault(item["task_id"], {})[item["action"]] = item
-
-        user_ids = [
-            uuid.UUID(item["assignee_user_id"])
-            for item in issued
-            if item["assignee_user_id"]
+        assignee_ids = [
+            task.assignee_user_id for task in pending if task.assignee_user_id is not None
         ]
-        contacts = await self.repo.user_contacts(tenant_id, list(set(user_ids)))
+        contacts = await self.repo.user_contacts(tenant_id, list(set(assignee_ids)))
         members = MemberService(self.db)
-
+        signatures = SignaturesService(self.db)
         notifier = NotificationService(self.db)
+
         results: list[dict[str, Any]] = []
-        for task_id, actions in by_task.items():
-            assignee = next(
-                (
-                    item["assignee_user_id"]
-                    for item in issued
-                    if item["task_id"] == task_id and item["assignee_user_id"]
-                ),
-                None,
-            )
-            if not assignee:
+        for task in pending:
+            assignee = task.assignee_user_id
+            if assignee is None:
+                # Tugas tanpa assignee (peran terbuka) tidak bisa dikirimi email.
                 continue
-            contact = contacts.get(uuid.UUID(assignee))
+            contact = contacts.get(assignee)
             if not contact:
                 continue
             # Semua alamat yang dicentang approver dipakai sebagai tujuan
             # notifikasi; alamat email akun tetap menjadi cadangan.
-            recipients = await members.notification_emails(
-                uuid.UUID(assignee), tenant_id
-            )
+            recipients = await members.notification_emails(assignee, tenant_id)
             if not recipients:
                 recipients = [contact[0]]
-            approve_url = actions.get(ACTION_APPROVE, {}).get("action_url", "")
-            reject_url = actions.get(ACTION_REJECT, {}).get("action_url", "")
+
+            payload = self._email_payload(request, contact[1])
+
+            if not await signatures.has_active_signature(tenant_id, assignee):
+                invitation = await signatures.create_invitation(
+                    tenant_id,
+                    assignee,
+                    label="Tanda Tangan Digital",
+                    signer_name=contact[1],
+                    context={
+                        "approval_request_id": str(request.id),
+                        "task_id": str(task.id),
+                    },
+                )
+                sign_url = f"{base.rstrip('/')}/sign/invite/{invitation.token}"
+                for recipient in recipients:
+                    sent = await notifier.send_signature_request(
+                        tenant_id,
+                        recipient=recipient,
+                        request_data=payload,
+                        sign_url=sign_url,
+                    )
+                    results.append(
+                        {
+                            "task_id": str(task.id),
+                            "recipient": recipient,
+                            "sent": sent,
+                            "awaiting_signature": True,
+                        }
+                    )
+                continue
+
+            issued = await self.issue_action_tokens(
+                tenant_id, request_id, base_url=base, task_ids=[task.id]
+            )
+            approve_url = next(
+                (item["action_url"] for item in issued if item["action"] == ACTION_APPROVE),
+                "",
+            )
+            reject_url = next(
+                (item["action_url"] for item in issued if item["action"] == ACTION_REJECT),
+                "",
+            )
             for recipient in recipients:
                 sent = await notifier.send_approval_request(
                     tenant_id,
                     recipient=recipient,
-                    request_data={
-                        "ticket_code": request.entity_id,
-                        "title": f"Persetujuan {request.entity_type} {request.entity_id}",
-                        "subject": request.context.get("title")
-                        if isinstance(request.context, dict)
-                        else None,
-                    },
+                    request_data=payload,
                     approve_url=approve_url,
                     reject_url=reject_url,
                 )
                 results.append(
-                    {"task_id": task_id, "recipient": recipient, "sent": sent}
+                    {
+                        "task_id": str(task.id),
+                        "recipient": recipient,
+                        "sent": sent,
+                        "awaiting_signature": False,
+                    }
                 )
         await self.db.flush()
         return results
+
+    def _email_payload(
+        self, request: ApprovalRequest, approver_name: str | None = None
+    ) -> dict[str, Any]:
+        """Data pengajuan yang dipamerkan pada email persetujuan.
+
+        Konteks permintaan (yang diisi pemanggil saat memulai alur) jadi
+        sumber utama; sisanya dipakai sebagai cadangan agar email tetap
+        informatif meski konteksnya kosong.
+        """
+        context = request.context or {}
+        payload = {
+            "ticket_code": context.get("ticket_code") or request.entity_id,
+            "letter_no": context.get("letter_no"),
+            "service_label": context.get("service_label"),
+            "applicant_name": context.get("applicant_name"),
+            "applicant_id": context.get("applicant_id"),
+            "applicant_org": context.get("applicant_org"),
+            "title": context.get("title") or f"Persetujuan {request.entity_type}",
+            "room_name": context.get("room_name"),
+            "scheduled_date": context.get("scheduled_date"),
+            "scheduled_time": context.get("scheduled_time"),
+            "items_summary": context.get("items_summary"),
+            "verifier_name": approver_name,
+        }
+        return {key: value for key, value in payload.items() if value is not None}
 
     async def token_info(self, tenant_id: uuid.UUID, token: str) -> dict[str, Any]:
         """Ringkasan "apa yang sedang saya setujui?" untuk halaman konfirmasi."""

@@ -4,6 +4,10 @@
 halaman yang menampilkan gambar tanda tangan beserta watermark identitas
 (nama, NIP/NIM, id tanda tangan, URL copyright).
 
+``GET/POST /public/signatures/invitations/{token}`` — appease approver yang
+belum punya tanda tangan: ia membuka tautan dari email, menggambar tanda
+tangannya di layar, dan sistem menyimpannya tanpa perlu login.
+
 Verifikasi bersifat lintas tenant: QR dicetak pada dokumen fisik dan bisa
 dipindai siapa pun, tanpa konteks tenant maupun akun. Karena itu halaman ini
 tidak memakai filter RLS tenant.
@@ -15,7 +19,7 @@ import base64
 from collections.abc import AsyncGenerator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +27,10 @@ from app.common.exceptions import RateLimitExceeded
 from app.common.responses import success_response
 from app.core.database import get_db_session
 from app.core.redis import check_rate_limit
+from app.modules.signatures.models import (
+    SIGNATURE_INVITATION_PENDING,
+    serialize_signature_invitation,
+)
 from app.modules.signatures.service import SignaturesService
 from app.modules.signatures.verify_page import render_signature_verify_page
 
@@ -31,6 +39,8 @@ public_router = APIRouter(tags=["Public Signatures"])
 #: Batas request per jendela waktu (detik).
 VERIFY_LIMIT = 30
 VERIFY_WINDOW_SECONDS = 60
+INVITE_LIMIT = 20
+INVITE_WINDOW_SECONDS = 600
 
 
 def _client_key(request: Request, scope: str) -> str:
@@ -96,6 +106,54 @@ async def verify_signature(
     if image_data_url:
         payload["image_data_url"] = image_data_url
     return success_response(data=payload, message=data.get("message", "Verifikasi selesai."))
+
+
+@public_router.get("/public/signatures/invitations/{token}")
+async def get_signature_invitation(
+    token: str,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(_unscoped_db)],
+) -> dict:
+    """Ringkasan undangan tanda tangan untuk halaman pengisian."""
+    await _enforce_rate_limit(
+        request, "invitation-view", limit=INVITE_LIMIT, window_seconds=INVITE_WINDOW_SECONDS
+    )
+    row = await SignaturesService(db).get_invitation_by_token(token)
+    data = serialize_signature_invitation(row)
+    data["usable"] = row.status == SIGNATURE_INVITATION_PENDING
+    return success_response(data=data, message="Undangan tanda tangan ditemukan.")
+
+
+@public_router.post("/public/signatures/invitations/{token}")
+async def accept_signature_invitation(
+    token: str,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(_unscoped_db)],
+    file: Annotated[UploadFile, File()],
+    source: Annotated[str, Form()] = "drawn",
+    signer_name: Annotated[str | None, Form()] = None,
+    signer_identifier: Annotated[str | None, Form()] = None,
+) -> dict:
+    """Simpan tanda tangan dari undangan — tanpa login.
+
+    Gambar dikirim sebagai multipart. Frontend menggambar coretan di layar
+    lalu mengirimnya sebagai PNG.
+    """
+    await _enforce_rate_limit(
+        request, "invitation-accept", limit=INVITE_LIMIT, window_seconds=INVITE_WINDOW_SECONDS
+    )
+    data = await SignaturesService(db).accept_invitation(
+        token,
+        {
+            "image_data": await file.read(),
+            "content_type": file.content_type or "image/png",
+            "source": source,
+            "signer_name": signer_name,
+            "signer_identifier": signer_identifier,
+        },
+    )
+    await db.commit()
+    return success_response(data=data, message="Tanda tangan berhasil disimpan.")
 
 
 __all__ = ["public_router"]

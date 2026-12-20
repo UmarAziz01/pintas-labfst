@@ -325,6 +325,43 @@ class ServiceRequestService:
             self.db.add(ServiceType(tenant_id=tenant_id, **definition))
         await self.db.flush()
 
+    async def ensure_default_approval_flows(self, tenant_id: uuid.UUID) -> None:
+        """Pastikan tiap layanan punya alur persetujuan bawaan.
+
+        Alur dibuat sekali per tenant dan ditautkan ke jenis layanannya.
+        Jenis layanan yang admin sudah tautkan ke alur lain tidak ditimpa;
+        layanan yang tadinya tanpa persetujuan ikut memakai persetujuan
+        supaya suratnya ditandatangani sebelum terbit.
+        """
+        from sqlalchemy import select
+
+        from app.modules.approvals.service import ApprovalService
+        from app.modules.service_requests.approval_flows import (
+            DEFAULT_APPROVAL_FLOW_SPECS,
+        )
+        from app.modules.service_requests.models import ServiceType
+
+        approvals = ApprovalService(self.db)
+        flow_ids: dict[str, uuid.UUID] = {}
+        for spec in DEFAULT_APPROVAL_FLOW_SPECS:
+            flow = await approvals.ensure_flow(tenant_id, spec.as_payload())
+            flow_ids[spec.service_code] = uuid.UUID(str(flow["id"]))
+
+        await self.ensure_default_service_types(tenant_id)
+        rows = (
+            await self.db.execute(
+                select(ServiceType).where(ServiceType.tenant_id == tenant_id)
+            )
+        ).scalars().all()
+        for row in rows:
+            flow_id = flow_ids.get(row.code)
+            if flow_id is None:
+                continue
+            if row.approval_flow_id is None:
+                row.approval_flow_id = flow_id
+                row.needs_approval = True
+        await self.db.flush()
+
     async def get_service_type(
         self, tenant_id: uuid.UUID, service_type_id: uuid.UUID
     ) -> dict[str, Any]:
@@ -358,6 +395,7 @@ class ServiceRequestService:
             requires_members=payload.get("requires_members", False),
             requires_schedule=payload.get("requires_schedule", True),
             is_active=payload.get("is_active", True),
+            approval_flow_id=self._parse_flow_id(payload.get("approval_flow_id")),
         )
         self.db.add(row)
         await self.db.flush()
@@ -369,6 +407,8 @@ class ServiceRequestService:
         row = await self.repo.get_service_type(tenant_id, service_type_id)
         if row is None:
             raise NotFoundError("Jenis layanan tidak ditemukan.")
+        if "approval_flow_id" in payload:
+            row.approval_flow_id = self._parse_flow_id(payload["approval_flow_id"])
         for field in (
             "category",
             "code",
@@ -389,6 +429,16 @@ class ServiceRequestService:
                 setattr(row, field, value)
         await self.db.flush()
         return serialize_service_type(row)
+
+    @staticmethod
+    def _parse_flow_id(value: Any) -> uuid.UUID | None:
+        """Terjemahkan id alur persetujuan dari payload menjadi UUID."""
+        if value in (None, ""):
+            return None
+        try:
+            return uuid.UUID(str(value))
+        except (ValueError, TypeError):
+            raise BadRequestError("Alur persetujuan tidak dikenal.") from None
 
     async def delete_service_type(
         self, tenant_id: uuid.UUID, service_type_id: uuid.UUID
@@ -532,6 +582,7 @@ class ServiceRequestService:
             raise NotFoundError("Jenis layanan tidak ditemukan.")
         if not service_type.is_active:
             raise BadRequestError("Jenis layanan ini sedang tidak aktif.")
+        await self.ensure_default_approval_flows(tenant_id)
 
         year = datetime.now(UTC).year
         items_payload = list(payload.get("items") or [])
@@ -685,6 +736,21 @@ class ServiceRequestService:
             # Token pelacakan hanya diberikan sekali, saat tiket dibuat —
             # detail tiket tidak pernah membocorkannya.
             data["tracking_token"] = request.tracking_token
+        if service_type.needs_approval and service_type.approval_flow_id:
+            try:
+                await self._start_approval_chain(tenant_id, request, service_type)
+            except Exception:  # noqa: BLE001 - alur gagal tidak boleh batalkan tiket
+                logger.warning(
+                    "Gagal memulai alur persetujuan untuk tiket %s", request.ticket_code
+                )
+        elif not service_type.needs_approval:
+            # Layanan tanpa persetujuan langsung terbit suratnya.
+            try:
+                await self._issue_letter_for_request(tenant_id, request)
+            except Exception:  # noqa: BLE001 - surat tidak boleh batalkan tiket
+                logger.warning(
+                    "Gagal menerbitkan surat untuk tiket %s", request.ticket_code
+                )
         await self._notify_new_request(tenant_id, request, data)
         return data
 
@@ -790,8 +856,13 @@ class ServiceRequestService:
         room_name: str | None,
         status_label: str,
         note: str | None = None,
+        download_url: str | None = None,
     ) -> None:
-        """Kirim email perubahan status ke pemohon (bila emailnya diisi)."""
+        """Kirim email perubahan status ke pemohon (bila emailnya diisi).
+
+        Bila surat sudah terbit, email memakai template keberhasilan yang
+        memuat tautan unduh surat.
+        """
         recipients = await self._applicant_recipients(tenant_id, request)
         if not recipients:
             return
@@ -799,14 +870,24 @@ class ServiceRequestService:
         payload = await self._email_payload(request, room_name)
         payload["status_label"] = status_label
         payload["note"] = note
+        track_url = f"{base_url}/public/track?kode={request.ticket_code}"
         for recipient in recipients:
             try:
-                await self.notifications.send_status_update(
-                    tenant_id,
-                    recipient=recipient,
-                    request_data=payload,
-                    track_url=f"{base_url}/public/track?kode={request.ticket_code}",
-                )
+                if download_url:
+                    await self.notifications.send_approval_success(
+                        tenant_id,
+                        recipient=recipient,
+                        request_data=payload,
+                        track_url=track_url,
+                        download_url=download_url,
+                    )
+                else:
+                    await self.notifications.send_status_update(
+                        tenant_id,
+                        recipient=recipient,
+                        request_data=payload,
+                        track_url=track_url,
+                    )
             except Exception:  # noqa: BLE001 - notifikasi tidak boleh fatal
                 logger.warning(
                     "Gagal mengirim email status untuk tiket %s", request.ticket_code
@@ -821,12 +902,17 @@ class ServiceRequestService:
         hanya tercatat di ``email_logs``.
         """
         if request.verifier_email and request.approval_status == APPROVAL_PENDING:
-            try:
-                await self.send_approval_email(tenant_id, request.id)
-            except Exception:  # noqa: BLE001 - notifikasi tidak boleh fatal
-                logger.warning(
-                    "Gagal mengirim email verifikasi untuk tiket %s", request.ticket_code
-                )
+            if request.approval_request_id is not None:
+                # Tiket memakai alur berjenjang — email persetujuan dikirim
+                # oleh mesin alur, satu email per approver pada tiap tahap.
+                pass
+            else:
+                try:
+                    await self.send_approval_email(tenant_id, request.id)
+                except Exception:  # noqa: BLE001 - notifikasi tidak boleh fatal
+                    logger.warning(
+                        "Gagal mengirim email verifikasi untuk tiket %s", request.ticket_code
+                    )
         if request.applicant_email or request.requester_user_id:
             try:
                 await self.send_ticket_issued_email(tenant_id, request.id)
@@ -837,6 +923,95 @@ class ServiceRequestService:
                 )
 
     # ------------------------------------------- email & approval one-click
+
+    async def _start_approval_chain(
+        self,
+        tenant_id: uuid.UUID,
+        request: ServiceRequest,
+        service_type: ServiceType,
+    ) -> None:
+        """Mulai alur persetujuan berjenjang untuk sebuah tiket.
+
+        Alur diambil dari ``service_types.approval_flow_id`` sehingga tiap
+        layanan punya jalur persetujuan sendiri. Setiap approver pada
+        tahap berjalan menerima emailnya sendiri.
+        """
+        from app.api.deps import CurrentUser
+        from app.modules.approvals.service import ApprovalService
+
+        approvals = ApprovalService(self.db)
+        actor = (
+            CurrentUser(user_id=str(request.requester_user_id), tenant_id=str(tenant_id))
+            if request.requester_user_id
+            else None
+        )
+        context = await self._approval_context(tenant_id, request)
+        result = await approvals.start_request(
+            tenant_id,
+            {
+                "flow_id": str(service_type.approval_flow_id),
+                "entity_type": "service_request",
+                "entity_id": str(request.id),
+                "requester_user_id": (
+                    str(request.requester_user_id) if request.requester_user_id else None
+                ),
+                "requester_unit_id": str(request.org_unit_id) if request.org_unit_id else None,
+                "subject_unit_id": await self._subject_unit_id(tenant_id, request),
+                "context": context,
+            },
+            actor,  # type: ignore[arg-type]
+        )
+        request.approval_request_id = uuid.UUID(str(result["id"]))
+        await self.db.flush()
+        await approvals.send_approver_emails(tenant_id, request.approval_request_id)
+
+    async def _subject_unit_id(
+        self, tenant_id: uuid.UUID, request: ServiceRequest
+    ) -> str | None:
+        """Unit pemilik ruang yang dipakai — cakupannya untuk tahap kepala lab.
+
+        Ruanglah yang menentukan siapa yang menandatangani, jadi alur
+        persetujuan memakai unit pemilik ruang sebagai cakupan tahap kepala
+        laboratorium.
+        """
+        if request.room_id is None:
+            return str(request.org_unit_id) if request.org_unit_id else None
+        from sqlalchemy import select
+
+        from app.modules.rooms.models import Room
+
+        org_unit_id = (
+            await self.db.execute(
+                select(Room.org_unit_id).where(
+                    Room.id == request.room_id, Room.tenant_id == tenant_id
+                )
+            )
+        ).scalar_one_or_none()
+        if org_unit_id is not None:
+            return str(org_unit_id)
+        return str(request.org_unit_id) if request.org_unit_id else None
+
+    async def _approval_context(
+        self, tenant_id: uuid.UUID, request: ServiceRequest
+    ) -> dict[str, Any]:
+        """Ringkasan tiket yang ikut di email persetujuan."""
+        payload = await self._email_payload(request, None)
+        return {
+            "ticket_code": request.ticket_code,
+            "letter_no": request.letter_no,
+            "service_label": request.service_label,
+            "applicant_name": request.applicant_name,
+            "applicant_id": request.applicant_id,
+            "applicant_org": request.applicant_org,
+            "title": request.title,
+            "scheduled_date": payload.get("scheduled_date"),
+            "scheduled_time": payload.get("scheduled_time"),
+            "items_summary": payload.get("items_summary"),
+            "service_request_id": str(request.id),
+            "verifier_user_id": (
+                str(request.verifier_user_id) if request.verifier_user_id else None
+            ),
+        }
 
     async def _email_payload(
         self, request: ServiceRequest, room_name: str | None
@@ -1227,7 +1402,10 @@ class ServiceRequestService:
             actor_name="Verifikator",
         )
         await self.db.flush()
-        await self._notify_status_change(tenant_id, request, room_name, "Disetujui")
+        download_url = await self._issue_letter_for_request(tenant_id, request, room_name)
+        await self._notify_status_change(
+            tenant_id, request, room_name, "Disetujui", download_url=download_url
+        )
         return await self._serialize_detail(request, room_name)
 
     async def reject_request(
@@ -1717,6 +1895,164 @@ class ServiceRequestService:
         )
         id_ok = request.applicant_id.strip().lower() == (applicant_id or "").strip().lower()
         return token_ok and id_ok
+
+    async def letter_pdf_public(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        ticket_code: str,
+        tracking_token: str,
+    ) -> bytes:
+        """PDF surat pengikut pengajuan, diambil tanpa login.
+
+        Token pelacakan yang sama dengan yang dipakai untuk lacak status
+        menjadi otorisasinya — pemohon yang menerima email pengajuan
+        disetujui punya tautan ini.
+        """
+        request = await self.repo.get_request_by_ticket(tenant_id, ticket_code)
+        if request is None:
+            raise NotFoundError("Surat tidak ditemukan.")
+        if not secrets.compare_digest(
+            request.tracking_token or "", (tracking_token or "").strip()
+        ):
+            raise NotFoundError("Surat tidak ditemukan.")
+
+        from app.modules.letters.service import LettersService
+
+        data = await LettersService(self.db).pdf_bytes_for_service_request(
+            tenant_id, request.id
+        )
+        if not data:
+            raise NotFoundError("Surat belum tersedia untuk diunduh.")
+        return data
+
+    async def sync_from_approval(
+        self,
+        tenant_id: uuid.UUID,
+        request_id: uuid.UUID,
+        approval_status: str,
+        note: str | None = None,
+    ) -> dict[str, Any]:
+        """Terapkan hasil alur persetujuan ke tiket pengajuan.
+
+        Dipanggil mesin alur setelah tahap terakhir diputuskan: tiket yang
+        disetujui dirinci ke surat dan pemohon diberi email keberhasilan,
+        tiket yang ditolak ditutup dengan alasannya.
+        """
+        row = await self.repo.get_request(tenant_id, request_id)
+        if row is None:
+            raise NotFoundError("Tiket pengajuan tidak ditemukan.")
+        request, room_name = row
+        if request.approval_status != APPROVAL_PENDING:
+            return await self._serialize_detail(request, room_name)
+
+        if approval_status == APPROVAL_APPROVED:
+            return await self.approve_request(tenant_id, request.id, note)
+        if approval_status == APPROVAL_REJECTED:
+            return await self.reject_request(
+                tenant_id, request.id, note or "Ditolak pada alur persetujuan."
+            )
+        return await self._serialize_detail(request, room_name)
+
+    async def _approval_actors(
+        self, tenant_id: uuid.UUID, request: ServiceRequest
+    ) -> list[dict[str, Any]]:
+        """Profil tanda tangan para approver yang sudah menyetujui.
+
+        Urutannya mengikuti urutan tahap alur supaya tanda tangan pertama
+        masuk ke placeholder pertama pada template.
+        """
+        if request.approval_request_id is None:
+            return []
+        from app.modules.approvals.models import TASK_STATUS_APPROVED
+        from app.modules.approvals.service import ApprovalService
+        from app.modules.signatures.service import SignaturesService
+
+        approvals = ApprovalService(self.db)
+        signatures = SignaturesService(self.db)
+        tasks = await approvals.repo.list_tasks(tenant_id, request.approval_request_id)
+        actors: list[dict[str, Any]] = []
+        for task in sorted(tasks, key=lambda item: (item.step_order, str(item.id))):
+            if task.status != TASK_STATUS_APPROVED or task.assignee_user_id is None:
+                continue
+            profile = await signatures.ensure_default_profile(
+                tenant_id, task.assignee_user_id
+            )
+            if profile is None:
+                continue
+            actors.append(
+                {
+                    "profile_id": str(profile.id),
+                    "user_id": str(task.assignee_user_id),
+                    "mode": "image",
+                    "name": profile.signer_name,
+                    "identifier": profile.signer_identifier,
+                }
+            )
+        return actors
+
+    async def _letter_issuer(
+        self, tenant_id: uuid.UUID, request: ServiceRequest
+    ) -> CurrentUser | None:
+        """Pengguna yang tercatat menerbitkan surat.
+
+        Penyimpanan PDF surat butuh pemilik berkas, jadi surat diterbitkan atas
+        nama approver yang giving persetujuan terakhir; bila tidak ada alur
+        persetujuan, atas nama pemohon.
+        """
+        user_id = request.requester_user_id
+        if request.approval_request_id is not None:
+            from app.modules.approvals.models import TASK_STATUS_APPROVED
+            from app.modules.approvals.service import ApprovalService
+
+            tasks = await ApprovalService(self.db).repo.list_tasks(
+                tenant_id, request.approval_request_id
+            )
+            decided = [
+                task
+                for task in tasks
+                if task.status == TASK_STATUS_APPROVED and task.assignee_user_id
+            ]
+            if decided:
+                latest = max(
+                    decided,
+                    key=lambda task: (task.decided_at or task.created_at, task.step_order),
+                )
+                user_id = latest.assignee_user_id
+        if user_id is None:
+            return None
+        return CurrentUser(user_id=str(user_id), tenant_id=str(tenant_id))
+
+    async def _issue_letter_for_request(
+        self, tenant_id: uuid.UUID, request: ServiceRequest, room_name: str | None = None
+    ) -> str | None:
+        """Terbitkan surat pengikut pengajuan dan kembalikan tautan unduhnya."""
+        from app.modules.letters.service import LettersService
+        from app.modules.notifications.mailer import public_base_url
+
+        letters = LettersService(self.db)
+        actors = await self._approval_actors(tenant_id, request)
+        try:
+            issued = await letters.issue_for_service_request(
+                tenant_id,
+                request,
+                actors=actors,
+                tenant_slug=await letters.repo.get_tenant_slug(tenant_id),
+                room_name=room_name,
+                current_user=await self._letter_issuer(tenant_id, request),
+            )
+        except Exception:  # noqa: BLE001 - surat tidak boleh menggagalkan pengajuan
+            logger.warning(
+                "Gagal menerbitkan surat untuk tiket %s", request.ticket_code
+            )
+            return None
+        if not issued or not issued.get("pdf_object_id"):
+            return None
+        base_url = await public_base_url(tenant_id)
+        return (
+            f"{base_url}/public/service-requests/{request.ticket_code}"
+            f"/letter.pdf?token={request.tracking_token}"
+        )
 
     async def cancel_public(
         self,

@@ -112,6 +112,8 @@ export interface ServiceType {
   requires_members: boolean
   requires_schedule: boolean
   is_active: boolean
+  /** Alur persetujuan berjenjang yang dipakai layanan ini (null = verifikator tunggal). */
+  approval_flow_id: string | null
 }
 
 export interface ServiceRequestItem {
