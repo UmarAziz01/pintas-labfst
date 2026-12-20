@@ -88,6 +88,22 @@ _MEDIA_PART_RE = re.compile(r"^word/media/[^/]+$")
 #: Batas selisih rasio sisi saat mencocokkan gambar PDF dengan media DOCX.
 _RATIO_TOLERANCE = 0.06
 
+#: Namespace utama WordprocessingML.
+_WML_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+#: Nomor daftar yang ditulis Word di depan paragraf, mis. ``1. Pemegang``.
+_LIST_PREFIX_RE = re.compile(r"^\s*(?:\d+[.)]|[•·*])\s+")
+
+#: Selisih tepi kiri yang masih dianggap satu kolom teks.
+_COLUMN_TOLERANCE = 12.0
+
+#: Toleransi baris "penuh" terhadap margin kanan kolom teks.
+_FULL_LINE_TOLERANCE = 10.0
+
+#: Tanda baca penutup kalimat; baris yang berakhir demikian bukan kelanjutan
+#: paragraf.
+_SENTENCE_ENDINGS = (".", "!", "?", ":", ";", "…")
+
 
 def _image_pixel_size(data: bytes) -> tuple[int, int] | None:
     """Baca ukuran piksel gambar dari header berkas (PNG, JPEG, atau GIF)."""
@@ -141,6 +157,117 @@ def _docx_media(docx_bytes: bytes) -> list[tuple[str, bytes]]:
     finally:
         archive.close()
     return media
+
+
+def _normalize_text(value: str) -> str:
+    """Rapatkan spasi berulang dan buang spasi di tepi teks."""
+    return re.sub(r"\s+", " ", value).strip()
+
+
+def _paragraph_align(node: ET.Element) -> str:
+    """Perataan paragraf dari ``w:jc`` bila paragraf menyatakannya."""
+    props = node.find(f"{_WML_NS}pPr")
+    if props is None:
+        return ""
+    justify = props.find(f"{_WML_NS}jc")
+    if justify is None:
+        return ""
+    value = (justify.get(f"{_WML_NS}val") or "").strip().lower()
+    if value in ("center", "right"):
+        return value
+    if value in ("left", "both", "start", "justify"):
+        return "left"
+    return ""
+
+
+def _docx_paragraphs(docx_bytes: bytes) -> list[tuple[str, str]]:
+    """Kumpulkan teks dan perataan paragraf pada badan dokumen DOCX.
+
+    Paragraf DOCX menjadi acuan pemenggalan baris. Satu paragraf panjang bisa
+    terbungkus menjadi beberapa baris di PDF, dan batas paragraf itu tidak
+    bisa ditebak dari posisi teks saja.
+    """
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(docx_bytes))
+    except zipfile.BadZipError:
+        return []
+    try:
+        raw = archive.read("word/document.xml")
+    except (KeyError, OSError):
+        return []
+    finally:
+        archive.close()
+
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError:
+        return []
+
+    # Paragraf di dalam kotak teks berdiri sendiri, tidak menyusun alur
+    # paragraf badan dokumen.
+    boxed = set()
+    for box in root.iter(f"{_WML_NS}txbxContent"):
+        for node in box.iter(f"{_WML_NS}p"):
+            boxed.add(id(node))
+
+    paragraphs: list[tuple[str, str]] = []
+    for node in root.iter(f"{_WML_NS}p"):
+        if id(node) in boxed:
+            continue
+        parts: list[str] = []
+        for child in node.iter():
+            if child.tag == f"{_WML_NS}t":
+                parts.append(child.text or "")
+            elif child.tag in (f"{_WML_NS}tab", f"{_WML_NS}br"):
+                parts.append(" ")
+        text = _normalize_text("".join(parts))
+        if text:
+            paragraphs.append((text, _paragraph_align(node)))
+    return paragraphs
+
+
+def _assign_paragraphs(
+    blocks: list[dict[str, Any]], paragraphs: list[tuple[str, str]]
+) -> None:
+    """Petakan tiap blok teks ke indeks paragraf DOCX asalnya.
+
+    Pencocokan berjalan berurutan mengikuti urutan baca dokumen, sehingga teks
+    yang tidak dikenal — mis. isi header atau footer — tidak menggeser
+    pemetaan paragraf.
+    """
+    if not paragraphs:
+        return
+
+    cursor = 0
+    offset = 0
+    for block in blocks:
+        text = _LIST_PREFIX_RE.sub("", _normalize_text(block["text"]))
+        if not text:
+            block["paragraph"] = -1
+            continue
+
+        found = -1
+        position = -1
+        current = paragraphs[cursor][0]
+        position = current.find(text, offset)
+        if position < 0:
+            position = current.find(text)
+        if position >= 0:
+            found = cursor
+        else:
+            for index in range(cursor + 1, len(paragraphs)):
+                position = paragraphs[index][0].find(text)
+                if position >= 0:
+                    found = index
+                    break
+
+        if found >= 0:
+            cursor = found
+            offset = position + len(text)
+            block["paragraph"] = found
+            block["paragraphAlign"] = paragraphs[found][1]
+        else:
+            block["paragraph"] = -1
 
 
 def _match_media(
@@ -345,7 +472,7 @@ def _extract_text_blocks(
     """Kumpulkan blok teks beserta gaya fontnya."""
     blocks: list[dict[str, Any]] = []
     for node in page.findall("text"):
-        content = "".join(node.itertext()).strip()
+        content = _normalize_text("".join(node.itertext()))
         if not content:
             continue
         font = fonts.get(node.get("font") or "", {})
@@ -380,7 +507,9 @@ def _alignment(blocks: list[dict[str, Any]]) -> None:
 
     Area isi disimpulkan dari seluruh blok: teks yang duduk di tengah area
     dianggap rata tengah, teks yang menempel di sisi kanan area dianggap rata
-    kanan.
+    kanan. Blok yang tersusun dari beberapa baris memakai baris terakhirnya
+    sebagai penentu, sebab baris penutuplah yang memperlihatkan perataan
+    sebenarnya saat paragraf membungkus.
     """
     if not blocks:
         return
@@ -390,42 +519,80 @@ def _alignment(blocks: list[dict[str, Any]]) -> None:
     tolerance = max(4.0, (right_edge - left_edge) * 0.04)
 
     for block in blocks:
-        middle = block["x"] + block["width"] / 2
+        declared = block.get("paragraphAlign")
+        if declared:
+            block["align"] = declared
+            continue
+        left = block.get("tailX", block["x"])
+        right = left + block.get("tailWidth", block["width"])
+        middle = (left + right) / 2
         if abs(middle - center) <= tolerance:
             block["align"] = "center"
-        elif block["x"] + block["width"] >= right_edge - tolerance:
+        elif right >= right_edge - tolerance:
             block["align"] = "right"
         else:
             block["align"] = "left"
 
 
-def _same_column(current: dict[str, Any], block: dict[str, Any]) -> bool:
-    """Apakah dua blok berada pada kolom yang sama.
+def _column_right(blocks: list[dict[str, Any]], block: dict[str, Any]) -> float:
+    """Margin kanan kolom teks tempat blok berada."""
+    right = block["x"] + block["width"]
+    for other in blocks:
+        if abs(other["x"] - block["x"]) <= _COLUMN_TOLERANCE:
+            right = max(right, other["x"] + other["width"])
+    return right
 
-    Label dan nilainya pada satu baris — label di kiri, nilai di kanan —
-    tidak boleh digabung menjadi satu elemen; keduanya berdiri sendiri di
-    kolomnya.
-    """
-    align = current.get("align", "left")
+
+def _adjacent(current: dict[str, Any], block: dict[str, Any]) -> bool:
+    """Apakah baris ``block`` melanjutkan baris ``current`` secara vertikal."""
+    same_style = (
+        current["fontSize"] == block["fontSize"]
+        and current["fontFamily"] == block["fontFamily"]
+        and current["bold"] == block["bold"]
+        and current["italic"] == block["italic"]
+        and current["underline"] == block["underline"]
+        and current["color"] == block["color"]
+    )
+    if not same_style:
+        return False
+    if block["y"] < current["y"] + current["height"] - 1.5:
+        return False
+    if block["y"] - (current["y"] + current["height"]) > block["fontSize"] * 0.9:
+        return False
     tolerance = max(6.0, current["fontSize"] * 0.6)
-    if align == "center":
-        current_middle = current["x"] + current["width"] / 2
-        block_middle = block["x"] + block["width"] / 2
-        return abs(current_middle - block_middle) <= tolerance
-    if align == "right":
-        return abs(
-            (current["x"] + current["width"]) - (block["x"] + block["width"])
-        ) <= tolerance
-    return abs(current["x"] - block["x"]) <= tolerance
+    # Baris lanjutan tidak pernah bergeser ke kiri dari tepi paragraf.
+    return block["x"] >= current["x"] - tolerance
+
+
+def _continues(
+    current: dict[str, Any], block: dict[str, Any], blocks: list[dict[str, Any]]
+) -> bool:
+    """Duga kelanjutan baris saat pemetaan paragraf DOCX tidak tersedia.
+
+    Kalimat yang panjang membungkus ke baris berikutnya: baris yang memuat
+    awal kalimat biasanya penuh sampai margin kanan kolom dan tidak diakhiri
+    tanda baca penutup kalimat.
+    """
+    if not _adjacent(current, block):
+        return False
+    if current["text"].rstrip().endswith(_SENTENCE_ENDINGS):
+        return False
+    tolerance = max(6.0, current["fontSize"] * 0.6)
+    if abs(block["x"] - current["x"]) > tolerance:
+        return False
+    return (
+        current["x"] + current["width"]
+        >= _column_right(blocks, current) - _FULL_LINE_TOLERANCE
+    )
 
 
 def _merge_lines(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Gabungkan baris berurutan satu paragraf menjadi satu elemen.
 
-    Baris digabung bila font, perataan, kolom, dan jarak vertikanya cocok —
-    hasilnya satu elemen teks berisi beberapa baris, sehingga mudah disunting
-    admin. Dua blok yang berdampingan horizontal (label dan nilai pada satu
-    baris) tidak digabung.
+    Baris digabung bila berasal dari paragraf DOCX yang sama dan berurutan
+    secara vertikal, sehingga kalimat panjang yang membungkus ke beberapa baris
+    tetap menjadi satu elemen. Dua blok yang berdampingan horizontal (label dan
+    nilai pada satu baris) tidak digabung.
     """
     if not blocks:
         return []
@@ -434,26 +601,22 @@ def _merge_lines(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     merged: list[dict[str, Any]] = [dict(ordered[0])]
     for block in ordered[1:]:
         current = merged[-1]
-        same_style = (
-            current["fontSize"] == block["fontSize"]
-            and current["fontFamily"] == block["fontFamily"]
-            and current["bold"] == block["bold"]
-            and current["italic"] == block["italic"]
-            and current["underline"] == block["underline"]
-            and current["color"] == block["color"]
-            and current.get("align", "left") == block.get("align", "left")
-        )
-        gap = block["y"] - (current["y"] + current["height"])
-        below = block["y"] >= current["y"] + current["height"] - 1.5
-        close_enough = gap <= block["fontSize"] * 0.9
-        if same_style and below and close_enough and _same_column(current, block):
-            current["text"] = f"{current['text']}\n{block['text']}"
-            bottom = max(current["y"] + current["height"], block["y"] + block["height"])
-            current["height"] = bottom - current["y"]
-            current["x"] = min(current["x"], block["x"])
-            current["width"] = max(current["width"], block["x"] + block["width"] - current["x"])
+        paragraph = current.get("paragraph", -1)
+        same_paragraph = paragraph >= 0 and paragraph == block.get("paragraph", -1)
+        if same_paragraph:
+            join = _adjacent(current, block)
         else:
+            join = paragraph < 0 and _continues(current, block, blocks)
+        if not join:
             merged.append(dict(block))
+            continue
+        current["text"] = f"{current['text']}\n{block['text']}"
+        bottom = max(current["y"] + current["height"], block["y"] + block["height"])
+        current["height"] = bottom - current["y"]
+        current["x"] = min(current["x"], block["x"])
+        current["width"] = max(current["width"], block["x"] + block["width"] - current["x"])
+        current["tailX"] = block["x"]
+        current["tailWidth"] = block["width"]
     return merged
 
 
@@ -674,7 +837,6 @@ async def _extract_objects(
         }
 
     blocks = _extract_text_blocks(page, fonts)
-    _alignment(blocks)
 
     images: list[dict[str, Any]] = []
     for node in page.findall("image"):
@@ -757,7 +919,11 @@ async def docx_to_layout(docx_bytes: bytes) -> tuple[dict[str, Any], dict[str, b
         blocks, images, page_width, page_height = await _extract_objects(pdf_path, workdir)
         segments = await _extract_segments(pdf_path, workdir)
 
+        # Paragraf DOCX menjadi acuan pemenggalan baris: kalimat panjang yang
+        # membungkus ke beberapa baris tetap menjadi satu elemen.
+        _assign_paragraphs(blocks, _docx_paragraphs(docx_bytes))
         text_blocks = _merge_lines(blocks)
+        _alignment(text_blocks)
         text_elements = _build_text_elements(text_blocks)
         line_elements = _build_line_elements(segments)
 
@@ -789,7 +955,7 @@ async def docx_to_layout(docx_bytes: bytes) -> tuple[dict[str, Any], dict[str, b
                     "text": "",
                     "placeholder": "",
                     "slot": "",
-                    "objectId": "",
+                    "objectId": key,
                     "fontSize": 11.0,
                     "bold": False,
                     "italic": False,
