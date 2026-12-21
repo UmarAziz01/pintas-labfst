@@ -96,6 +96,7 @@ def send_push_notification(
     body: str,
     link: str | None = None,
     category: str = "general",
+    notification_id: str | None = None,
 ) -> None:
     """Kirim satu pesan push terenkripsi ke push service.
 
@@ -103,7 +104,15 @@ def send_push_notification(
     lewat ``asyncio.to_thread``.
     """
     vapid = require_vapid()
-    payload = json.dumps({"title": title, "body": body, "link": link, "category": category})
+    payload = json.dumps(
+        {
+            "title": title,
+            "body": body,
+            "link": link,
+            "category": category,
+            "notification_id": notification_id,
+        }
+    )
     webpush(
         subscription_info={
             "endpoint": endpoint,

@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,6 +33,10 @@ from app.modules.notifications.repository import InAppNotificationRepository
 from app.modules.notifications.service import NotificationService
 
 router = APIRouter()
+
+#: Jeda heartbeat SSE (detik). Nilai ini menentukan seberapa cepat proxy
+#: dianggap connection sudah mati.
+HEARTBEAT_SECONDS = 20
 
 
 class TestEmailRequest(BaseModel):
@@ -327,3 +332,64 @@ async def push_subscriptions(
     user_id = _own_user_id(current_user)
     rows = await NotificationService(db).list_push_subscriptions(tenant_id, user_id=user_id)
     return success_response(data=rows, message="Push subscriptions retrieved.")
+
+
+# ------------------------------------------------------------------- stream
+
+
+@router.get("/stream")
+async def notification_stream(
+    request: Request,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_optional_tenant)],
+    tenant_slug: Annotated[str | None, Query()] = None,
+) -> StreamingResponse:
+    """Aliran notifikasi realtime (Server-Sent Events).
+
+    Satu koneksi per pengguna; setiap notifikasi in-app baru langsung dikirim
+    ke tab yang terbuka tanpa perlu polling. Notifikasi Push (native browser)
+    tetap dikirim lewat Web Push sehingga tetap sampai walau tab ditutup.
+    """
+    from app.modules.notifications.stream import channel_for, resolve_tenant_id_by_slug
+
+    user_id = _own_user_id(current_user)
+    tenant_id = tenant_ctx.tenant_id
+    if tenant_id is None and tenant_slug:
+        tenant_id = await resolve_tenant_id_by_slug(tenant_slug)
+    if tenant_id is None:
+        tenant_id = _own_tenant_id(tenant_ctx, current_user)
+
+    channel = channel_for(tenant_id, user_id)
+
+    async def event_stream():
+        from app.core.redis import get_redis
+
+        redis = get_redis()
+        pubsub = redis.pubsub()
+        await pubsub.subscribe(channel)
+        try:
+            yield "event: ready\ndata: {}\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                message = await pubsub.get_message(
+                    ignore_subscribe_messages=True, timeout=HEARTBEAT_SECONDS
+                )
+                if message and message.get("type") == "message":
+                    yield f"event: notification\ndata: {message['data']}\n\n"
+                else:
+                    # Heartbeat menjaga koneksi tetap hidup di tengah proxy.
+                    yield ": heartbeat\n\n"
+        finally:
+            await pubsub.unsubscribe(channel)
+            await pubsub.aclose()
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

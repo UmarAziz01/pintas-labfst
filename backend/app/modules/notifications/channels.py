@@ -214,13 +214,30 @@ async def send_in_app_channel(
 
     if recipient_user_id is None:
         raise ChannelDeliveryError("Notifikasi in-app membutuhkan recipient_user_id.")
-    await InAppNotificationRepository(db).create(
+    row = await InAppNotificationRepository(db).create(
         tenant_id=tenant_id,
         user_id=recipient_user_id,
         title=str(payload.get("title") or "Notifikasi"),
         body=str(payload.get("body") or payload.get("text_body") or ""),
         category=str(payload.get("category") or "general"),
         link=payload.get("link"),
+    )
+    # Tab yang sedang terbuka menerima notifikasi ini seketika lewat SSE —
+    # tanpa perlu menunggu polling.
+    from app.modules.notifications.stream import publish_notification_event
+
+    await publish_notification_event(
+        tenant_id,
+        recipient_user_id,
+        {
+            "id": str(row.id),
+            "title": row.title,
+            "body": row.body,
+            "category": row.category,
+            "link": row.link,
+            "is_read": row.is_read,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+        },
     )
     return recipient
 
@@ -268,6 +285,7 @@ async def send_push_channel(
             body=str(payload.get("body") or ""),
             link=payload.get("link"),
             category=str(payload.get("category") or "general"),
+            notification_id=payload.get("notification_id"),
         )
     except WebPushException as exc:
         if is_subscription_gone(exc):

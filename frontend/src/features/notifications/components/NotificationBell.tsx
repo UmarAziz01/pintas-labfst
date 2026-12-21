@@ -6,7 +6,7 @@
  * sebagai popup di browser memakai toast global.
  */
 
-import { useEffect, useMemo, useRef } from "react"
+import { useMemo } from "react"
 import { useNavigate } from "react-router-dom"
 import { Bell, CheckCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -17,7 +17,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { useFeedbackStore } from "@/core/feedback/feedbackStore"
 import {
   useMarkAllNotificationsRead,
   useMarkNotificationRead,
@@ -43,7 +42,6 @@ function relativeTime(iso: string | null): string {
 
 export function NotificationBell() {
   const navigate = useNavigate()
-  const pushToast = useFeedbackStore((state) => state.pushToast)
 
   const countQ = useUnreadNotificationCount()
   const listQ = useNotifications()
@@ -52,26 +50,6 @@ export function NotificationBell() {
 
   const unread = countQ.data ?? 0
   const items = useMemo(() => listQ.data ?? [], [listQ.data])
-
-  // Popup di browser saat notifikasi baru masuk. ID notifikasi terakhir yang
-  // sudah diproses disimpan di ref supaya notifikasi lama tidak muncul lagi.
-  const lastSeenId = useRef<string | null>(null)
-  useEffect(() => {
-    const latest = items[0]
-    if (!latest) return
-    if (lastSeenId.current === null) {
-      lastSeenId.current = latest.id
-      return
-    }
-    if (lastSeenId.current === latest.id) return
-    lastSeenId.current = latest.id
-    if (latest.is_read) return
-    pushToast({
-      title: latest.title,
-      message: latest.body,
-      severity: "info",
-    })
-  }, [items, pushToast])
 
   return (
     <DropdownMenu>

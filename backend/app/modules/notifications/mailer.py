@@ -11,6 +11,7 @@ import logging
 import smtplib
 from dataclasses import dataclass
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 from typing import Any
 
 from app.core.app_config import runtime_config
@@ -76,6 +77,12 @@ async def load_smtp_config(tenant_id: Any | None = None) -> SmtpConfig:
     )
 
 
+def _msgid_domain(from_email: str) -> str:
+    """Domain untuk header Message-ID — diambil dari domain alamat pengirim."""
+    _, _, domain = from_email.rpartition("@")
+    return domain or None
+
+
 def build_message(
     config: SmtpConfig,
     *,
@@ -94,6 +101,9 @@ def build_message(
         else config.from_email
     )
     message["To"] = to_email
+    # Gmail memasukkan email tanpa header Date dan Message-ID ke spam.
+    message["Date"] = formatdate(localtime=True)
+    message["Message-ID"] = make_msgid(domain=_msgid_domain(config.from_email))
     reply_to = reply_to_email or config.from_email
     if reply_to:
         message["Reply-To"] = (

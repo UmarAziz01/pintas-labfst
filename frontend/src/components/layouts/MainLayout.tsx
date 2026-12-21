@@ -5,11 +5,15 @@ import { CommandPalette } from "@/components/navigation/CommandPalette"
 import { BannerStack } from "@/components/feedback/FeedbackOverlay"
 import { Button } from "@/components/ui/button"
 import { NotificationBell } from "@/features/notifications/components/NotificationBell"
+import { useNotificationRealtime } from "@/features/notifications/api/useNotificationRealtime"
 import { Code2, Menu } from "lucide-react"
 
 export default function MainLayout() {
   const location = useLocation()
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+
+  // Satu-satunya sumber notifikasi realtime untuk seluruh aplikasi.
+  useNotificationRealtime()
 
   // Tutup panel navigasi setiap kali rute berubah. Pola "state saat render"
   // dipakai agar tidak perlu effect yang menulis state.

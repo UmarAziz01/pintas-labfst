@@ -32,7 +32,29 @@ self.addEventListener("push", (event) => {
     data: { link: data.link || "/" },
   }
 
-  event.waitUntil(self.registration.showNotification(title, options))
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+      const visible = clientList.filter((client) => client.visibilityState === "visible")
+
+      // Tab yang sedang terbuka ditangani aplikasi sendiri (toast + nada
+      // dering), jadi notifikasi native tidak perlu muncul lagi di sini.
+      if (visible.length > 0) {
+        return Promise.all(
+          visible.map((client) =>
+            client.postMessage({
+              type: "pintas-notification",
+              notification_id: data.notification_id || null,
+              title: title,
+              body: data.body || "",
+              link: data.link || "/",
+            }),
+          ),
+        )
+      }
+
+      return self.registration.showNotification(title, options)
+    }),
+  )
 })
 
 self.addEventListener("notificationclick", (event) => {

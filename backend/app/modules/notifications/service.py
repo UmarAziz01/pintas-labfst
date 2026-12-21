@@ -403,6 +403,7 @@ class NotificationService:
                     template=category[:60],
                     payload={
                         "subscription_id": str(subscription.id),
+                        "notification_id": str(notification_id),
                         "title": title,
                         "body": body,
                         "category": category,

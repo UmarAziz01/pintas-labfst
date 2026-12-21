@@ -212,7 +212,14 @@ def render_email(
         if footer
         else ""
     )
-    return f"""
+    return f"""<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{escape(heading)}</title>
+</head>
+<body style="margin:0;padding:0;background:{BRAND['surface']};">
     <div style="font-family:{_FONT};background:{BRAND['surface']};padding:24px;">
       <div style="max-width:560px;margin:0 auto;background:{BRAND['card']};border-radius:12px;
                   border:1px solid {BRAND['border']};overflow:hidden;">
@@ -229,6 +236,8 @@ def render_email(
         </div>
       </div>
     </div>
+</body>
+</html>
     """
 
 

@@ -246,7 +246,7 @@ class InAppNotificationRepository:
         now: datetime,
     ) -> int:
         """Tandai semua notifikasi milik user sebagai sudah dibaca."""
-        rows = await self.list_for_user(tenant_id, user_id, only_unread=True, limit=1000)
+        rows, _ = await self.list_for_user(tenant_id, user_id, only_unread=True, limit=1000)
         for row in rows:
             row.is_read = True
             row.read_at = now
