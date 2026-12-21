@@ -40,6 +40,13 @@ export const queryKeys = {
     approverRoles: (tenantSlug = getActiveTenantSlug()) =>
       ["approvals", tenantSlug, "approver-roles"] as const,
   },
+  notifications: {
+    all: (tenantSlug = getActiveTenantSlug()) => ["notifications", tenantSlug] as const,
+    list: (tenantSlug = getActiveTenantSlug()) =>
+      ["notifications", tenantSlug, "list"] as const,
+    unreadCount: (tenantSlug = getActiveTenantSlug()) =>
+      ["notifications", tenantSlug, "unread-count"] as const,
+  },
   letters: {
     list: (tenantSlug = getActiveTenantSlug()) => ["letters", tenantSlug, "list"] as const,
     detail: (tenantSlug = getActiveTenantSlug(), id: string) =>

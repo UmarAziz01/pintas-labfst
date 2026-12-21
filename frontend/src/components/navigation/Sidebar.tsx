@@ -51,6 +51,7 @@ import {
 import { useEffectivePermissions } from "@/core/auth/useEffectivePermissions"
 import { useWorkspaces, type WorkspaceTenant } from "@/core/auth/useWorkspaces"
 import { useNavBadgeCounters } from "@/features/service-requests/api/useNavBadgeCounters"
+import { NotificationBell } from "@/features/notifications/components/NotificationBell"
 import { useJoinTenant, useLogout } from "@/features/auth/api/useAuthMutations"
 import { normalizeApiError } from "@/core/api/errorHandler"
 import { Input } from "@/components/ui/input"
@@ -436,22 +437,25 @@ const updateCollapsed = useCallback(
                   </span>
                 </div>
               </Link>
-              <button
-                type="button"
-                className="h-8 w-8 flex items-center justify-center rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 text-muted-foreground transition-colors shrink-0"
-                onClick={() =>
-                  isMobile
-                    ? onMobileOpenChange?.(false)
-                    : updateCollapsed(true)
-                }
-                title={isMobile ? "Tutup menu" : "Tutup sidebar (Ctrl + /)"}
-              >
-                {isMobile ? (
-                  <X className="h-4 w-4" />
-                ) : (
-                  <PanelLeftClose className="h-4 w-4" />
-                )}
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                {!isMobile && <NotificationBell />}
+                <button
+                  type="button"
+                  className="h-8 w-8 flex items-center justify-center rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 text-muted-foreground transition-colors shrink-0"
+                  onClick={() =>
+                    isMobile
+                      ? onMobileOpenChange?.(false)
+                      : updateCollapsed(true)
+                  }
+                  title={isMobile ? "Tutup menu" : "Tutup sidebar (Ctrl + /)"}
+                >
+                  {isMobile ? (
+                    <X className="h-4 w-4" />
+                  ) : (
+                    <PanelLeftClose className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
             </>
           ) : (
             <div className="w-full flex justify-center items-center">

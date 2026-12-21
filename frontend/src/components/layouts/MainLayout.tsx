@@ -4,6 +4,7 @@ import Sidebar from "@/components/navigation/Sidebar"
 import { CommandPalette } from "@/components/navigation/CommandPalette"
 import { BannerStack } from "@/components/feedback/FeedbackOverlay"
 import { Button } from "@/components/ui/button"
+import { NotificationBell } from "@/features/notifications/components/NotificationBell"
 import { Code2, Menu } from "lucide-react"
 
 export default function MainLayout() {
@@ -42,15 +43,18 @@ export default function MainLayout() {
             <span className="font-bold text-base tracking-tight truncate">Pintas</span>
           </Link>
 
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            onClick={() => setMobileNavOpen(true)}
-            aria-label="Buka menu navigasi"
-            title="Buka menu navigasi"
-          >
-            <Menu className="h-6 w-6" />
-          </Button>
+          <div className="flex items-center gap-1">
+            <NotificationBell />
+            <Button
+              variant="ghost"
+              size="icon-lg"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Buka menu navigasi"
+              title="Buka menu navigasi"
+            >
+              <Menu className="h-6 w-6" />
+            </Button>
+          </div>
         </header>
 
         <main className="flex-1 p-4 md:p-8">

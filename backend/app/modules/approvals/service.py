@@ -509,6 +509,10 @@ class ApprovalService:
 
         self._replan(request, snapshot, tasks, request.current_step_order or 1, context)
         await self.db.flush()
+
+        # Approver tahap pertama langsung diberi tahu lewat email dan
+        # notifikasi in-app. Kegagalan notifikasi tidak membatalkan pengajuan.
+        await self._notify_step(tenant_id, request, request.current_step_order)
         return await self.get_request(tenant_id, request.id)
 
     async def _create_tasks(
@@ -812,12 +816,135 @@ class ApprovalService:
         )
         await self.db.flush()
         await self._sync_entity(tenant_id, request)
+        await self._notify_requester(tenant_id, request, decision=decision, note=note)
         if outcome.active_step_order and outcome.active_step_order != previous_step:
-            # Tahap berikutnya aktif — approvernya belum tahu, jadi kirimi email.
-            await self.send_approver_emails(
-                tenant_id, request.id, step_order=outcome.active_step_order
-            )
+            # Tahap berikutnya aktif — approvernya belum tahu, jadi kirimi email
+            # dan notifikasi in-app.
+            await self._notify_step(tenant_id, request, outcome.active_step_order)
         return await self.get_request(tenant_id, request.id)
+
+    async def _notify_step(
+        self, tenant_id: uuid.UUID, request: ApprovalRequest, step_order: int | None
+    ) -> None:
+        """Beri tahu approver satu tahap lewat email dan notifikasi in-app.
+
+        Kegagalan notifikasi dicatat, tidak pernah membatalkan transaksi
+        bisnis — pengajuan tetap jalan walau email gagal terkirim.
+        """
+        from app.modules.notifications.service import NotificationService
+
+        try:
+            tasks = await self.repo.list_tasks(tenant_id, request.id)
+        except Exception:  # noqa: BLE001
+            logger.warning("Gagal membaca tugas untuk notifikasi %s", request.id)
+            return
+
+        pending = [task for task in tasks if task.status == TASK_STATUS_PENDING]
+        if step_order is not None:
+            pending = [task for task in pending if task.step_order == step_order]
+        assignees = [task.assignee_user_id for task in pending if task.assignee_user_id]
+        if not assignees:
+            return
+
+        contacts = await self.repo.user_contacts(tenant_id, list(set(assignees)))
+        notifier = NotificationService(self.db)
+        subject = self._email_payload(request)
+
+        for task in pending:
+            assignee = task.assignee_user_id
+            if assignee is None:
+                continue
+            step = self._step_for(request, task.step_order)
+            step_name = str((step or {}).get("name") or f"Tahap {task.step_order}")
+            title = subject.get("title") or "Pengajuan"
+            try:
+                await notifier.notify_in_app(
+                    tenant_id,
+                    user_id=assignee,
+                    title="Ada persetujuan yang menunggu Anda",
+                    body=(
+                        f"“{title}” menunggu persetujuan Anda pada tahap "
+                        f"“{step_name}”."
+                    ),
+                    category="approval",
+                    link="/approvals",
+                )
+            except Exception:  # noqa: BLE001 - notifikasi tak boleh menggagalkan alur
+                logger.warning(
+                    "Gagal membuat notifikasi in-app untuk %s (%s)", assignee, request.id
+                )
+
+        # Email persetujuan (tautan setuju/tolak atau undangan tanda tangan)
+        # dikirim ke alamat email yang terdaftar pada approver.
+        try:
+            await self.send_approver_emails(tenant_id, request.id, step_order=step_order)
+        except Exception:  # noqa: BLE001 - notifikasi tak boleh menggagalkan alur
+            logger.warning("Gagal mengirim email persetujuan untuk %s", request.id)
+
+    async def _notify_requester(
+        self,
+        tenant_id: uuid.UUID,
+        request: ApprovalRequest,
+        *,
+        decision: str,
+        note: str | None,
+    ) -> None:
+        """Beri tahu pemohon tentang keputusan approver lewat email dan in-app."""
+        from app.modules.notifications.mailer import public_base_url
+        from app.modules.notifications.service import NotificationService
+
+        requester = request.requester_user_id
+        if requester is None:
+            return
+
+        contacts = await self.repo.user_contacts(tenant_id, [requester])
+        contact = contacts.get(requester)
+        if not contact:
+            return
+
+        label = {
+            DECISION_APPROVE: "Disetujui",
+            DECISION_REJECT: "Ditolak",
+            DECISION_RETURN: "Dikembalikan untuk revisi",
+        }.get(decision, decision)
+        subject = self._email_payload(request)
+        payload = {
+            "ticket_code": subject.get("ticket_code") or request.entity_id,
+            "applicant_name": subject.get("applicant_name"),
+            "status_label": label,
+            "note": note,
+            "title": subject.get("title"),
+        }
+
+        notifier = NotificationService(self.db)
+        try:
+            await notifier.notify_in_app(
+                tenant_id,
+                user_id=requester,
+                title=f"Persetujuan {label.lower()}",
+                body=(
+                    f"“{subject.get('title') or 'Pengajuan'}” {label.lower()}"
+                    + (f" — {note}" if note else "")
+                ),
+                category="approval",
+                link="/approvals",
+            )
+        except Exception:  # noqa: BLE001 - notifikasi tak boleh menggagalkan alur
+            logger.warning("Gagal membuat notifikasi in-app untuk pemohon %s", requester)
+
+        try:
+            base = await public_base_url(tenant_id)
+            track_url = f"{base.rstrip('/')}/approvals"
+            sent = await notifier.send_status_update(
+                tenant_id,
+                recipient=contact[0],
+                request_data=payload,
+                track_url=track_url,
+            )
+            if not sent:
+                logger.warning("Email status persetujuan gagal terkirim ke %s", contact[0])
+        except Exception:  # noqa: BLE001 - notifikasi tak boleh menggagalkan alur
+            logger.warning("Gagal mengirim email status persetujuan ke %s", contact[0])
 
     async def _sync_entity(
         self, tenant_id: uuid.UUID, request: ApprovalRequest

@@ -963,7 +963,8 @@ class ServiceRequestService:
         )
         request.approval_request_id = uuid.UUID(str(result["id"]))
         await self.db.flush()
-        await approvals.send_approver_emails(tenant_id, request.approval_request_id)
+        # Email + notifikasi in-app untuk approver tahap pertama sudah dikirim
+        # oleh `start_request` di modul approvals.
 
     async def _subject_unit_id(
         self, tenant_id: uuid.UUID, request: ServiceRequest
