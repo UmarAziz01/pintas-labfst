@@ -77,6 +77,22 @@ class ApprovalRepository:
         )
         return list((await self.db.execute(stmt)).scalars().all())
 
+    async def list_steps_for_flows(
+        self, tenant_id: uuid.UUID, flow_ids: list[uuid.UUID]
+    ) -> list[ApprovalFlowStep]:
+        """Semua tahap dari beberapa alur sekaligus, urut per alur."""
+        if not flow_ids:
+            return []
+        stmt = (
+            select(ApprovalFlowStep)
+            .where(
+                ApprovalFlowStep.tenant_id == tenant_id,
+                ApprovalFlowStep.flow_id.in_(flow_ids),
+            )
+            .order_by(ApprovalFlowStep.flow_id, ApprovalFlowStep.step_order)
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
+
     async def get_step(
         self, tenant_id: uuid.UUID, step_id: uuid.UUID
     ) -> ApprovalFlowStep | None:
@@ -289,6 +305,77 @@ class ApprovalRepository:
             )
             for row in rows
         ]
+
+    async def approver_candidates(
+        self, tenant_id: uuid.UUID
+    ) -> list[dict[str, Any]]:
+        """Daftar orang yang bisa menjadi approver di tenant ini.
+
+        Semua pemegang peran aktif dikelompokkan dengan nama & email-nya
+        supaya form konfigurasi alur bisa memilih orang tanpa mengetik UUID.
+        """
+        stmt = (
+            select(
+                User.id,
+                User.full_name,
+                User.username,
+                User.email,
+                Role.code,
+                OrgUnit.name,
+            )
+            .join(UserRole, UserRole.user_id == User.id)
+            .join(Role, Role.id == UserRole.role_id)
+            .outerjoin(OrgUnit, OrgUnit.id == UserRole.org_unit_id)
+            .where(
+                UserRole.tenant_id == tenant_id,
+                UserRole.revoked_at.is_(None),
+                UserRole.valid_from <= datetime.now(UTC),
+                or_(UserRole.valid_until.is_(None), UserRole.valid_until > datetime.now(UTC)),
+                Role.deleted_at.is_(None),
+                Role.is_active.is_(True),
+                User.deleted_at.is_(None),
+                User.status == "active",
+            )
+            .order_by(User.full_name, Role.code)
+        )
+        rows = (await self.db.execute(stmt)).all()
+
+        grouped: dict[uuid.UUID, dict[str, Any]] = {}
+        for row in rows:
+            entry = grouped.setdefault(
+                row.id,
+                {
+                    "id": str(row.id),
+                    "full_name": row.full_name,
+                    "username": row.username,
+                    "email": row.email,
+                    "role_codes": [],
+                    "org_unit_names": [],
+                },
+            )
+            if row.code not in entry["role_codes"]:
+                entry["role_codes"].append(row.code)
+            if row.name and row.name not in entry["org_unit_names"]:
+                entry["org_unit_names"].append(row.name)
+        return list(grouped.values())
+
+    async def approver_roles(self, tenant_id: uuid.UUID) -> list[dict[str, Any]]:
+        """Daftar peran aktif di tenant ini untuk dipilih sebagai kode peran approver.
+
+        Dipisah dari endpoint `/iam/roles` supaya pengelola alur tidak perlu
+        izin `role:read` — cukup izin alur persetujuan.
+        """
+        stmt = (
+            select(Role.code, Role.name)
+            .where(
+                Role.tenant_id == tenant_id,
+                Role.deleted_at.is_(None),
+                Role.is_active.is_(True),
+            )
+            .order_by(Role.name)
+        )
+        rows = (await self.db.execute(stmt)).all()
+        return [{"code": row.code, "name": row.name} for row in rows]
 
     async def user_scopes(
         self, tenant_id: uuid.UUID, user_id: uuid.UUID

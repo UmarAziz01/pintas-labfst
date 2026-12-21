@@ -11,6 +11,7 @@ ApproverType = Literal[
     "fixed_unit",
     "specific_user",
     "role_holder",
+    "request_verifier",
 ]
 
 Decision = Literal["approve", "reject", "return"]
@@ -65,6 +66,8 @@ class ApprovalFlowUpdateRequest(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     entity_type: str | None = Field(default=None, min_length=1, max_length=50)
     is_active: bool | None = None
+    steps: list[ApprovalFlowStepInput] | None = None
+    """Kalau diisi, daftar tahap alur diganti seluruhnya dengan daftar ini."""
 
 
 class ApprovalRequestCreateRequest(BaseModel):

@@ -33,6 +33,12 @@ export const queryKeys = {
   approvals: {
     inbox: (tenantSlug = getActiveTenantSlug()) => ["approvals", tenantSlug, "inbox"] as const,
     flows: (tenantSlug = getActiveTenantSlug()) => ["approvals", tenantSlug, "flows"] as const,
+    approverTypes: (tenantSlug = getActiveTenantSlug()) =>
+      ["approvals", tenantSlug, "approver-types"] as const,
+    approverCandidates: (tenantSlug = getActiveTenantSlug()) =>
+      ["approvals", tenantSlug, "approver-candidates"] as const,
+    approverRoles: (tenantSlug = getActiveTenantSlug()) =>
+      ["approvals", tenantSlug, "approver-roles"] as const,
   },
   letters: {
     list: (tenantSlug = getActiveTenantSlug()) => ["letters", tenantSlug, "list"] as const,

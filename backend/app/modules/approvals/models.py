@@ -69,6 +69,48 @@ APPROVER_TYPES = (
     APPROVER_TYPE_REQUEST_VERIFIER,
 )
 
+#: Metadata tiap jenis approver — label, penjelasan, dan kolom yang wajib
+#: diisi. Dipakai endpoint ``/approvals/approver-types`` supaya frontend
+#: tidak perlu menduplikasi definisi jenis approver.
+APPROVER_TYPE_META: dict[str, dict[str, Any]] = {
+    APPROVER_TYPE_SUBJECT_UNIT: {
+        "label": "Unit Subjek",
+        "description": "Semua pemegang peran ini pada unit tempat objek yang diajukan berada.",
+        "requires_role_code": True,
+        "requires_ref": False,
+    },
+    APPROVER_TYPE_REQUESTER_UNIT: {
+        "label": "Unit Pemohon",
+        "description": "Semua pemegang peran ini pada unit asal orang yang mengajukan.",
+        "requires_role_code": True,
+        "requires_ref": False,
+    },
+    APPROVER_TYPE_FIXED_UNIT: {
+        "label": "Unit Tetap",
+        "description": "Semua pemegang peran ini pada unit tetap yang ditentukan di awal alur.",
+        "requires_role_code": True,
+        "requires_ref": False,
+    },
+    APPROVER_TYPE_SPECIFIC_USER: {
+        "label": "Pengguna Tertentu",
+        "description": "Hanya satu orang yang dipilih manual sebagai approver.",
+        "requires_role_code": False,
+        "requires_ref": True,
+    },
+    APPROVER_TYPE_ROLE_HOLDER: {
+        "label": "Pemegang Peran",
+        "description": "Semua pemegang peran ini di tenant ini, tanpa batas unit.",
+        "requires_role_code": True,
+        "requires_ref": False,
+    },
+    APPROVER_TYPE_REQUEST_VERIFIER: {
+        "label": "Verifikator Pengajuan",
+        "description": "Verifikator yang dicantumkan pada pengajuan itu sendiri.",
+        "requires_role_code": False,
+        "requires_ref": False,
+    },
+}
+
 # ------------------------------------------------------------- request status
 
 REQUEST_STATUS_PENDING = "pending"

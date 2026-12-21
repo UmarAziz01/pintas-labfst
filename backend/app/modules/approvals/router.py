@@ -11,12 +11,14 @@ from app.api.deps import (
     TenantContext,
     get_db,
     get_pagination,
+    require_any_permission,
     require_permission,
     resolve_tenant,
 )
 from app.common.exceptions import NotFoundError
 from app.common.pagination import PaginationMeta, PaginationParams
 from app.common.responses import success_response
+from app.modules.approvals.models import APPROVER_TYPE_META, APPROVER_TYPES
 from app.modules.approvals.schemas import (
     ApprovalDecisionRequest,
     ApprovalFlowCreateRequest,
@@ -302,3 +304,67 @@ async def list_approval_inbox(
     """Tasks awaiting my decision."""
     rows = await _service(db).list_inbox(_tenant_id(tenant_ctx), _actor_id(current_user))
     return success_response(data=rows, message="Approval inbox retrieved.")
+
+
+# ----------------------------------------------------------------- metadata
+
+
+@router.get("/approver-types")
+async def list_approver_types(
+    _: Annotated[
+        CurrentUser,
+        Depends(
+            require_any_permission(
+                "approval:flow:list",
+                "approval:flow:manage",
+                "approval:inbox:list",
+            )
+        ),
+    ],
+) -> dict:
+    """Metadata jenis approver beserta kolom yang wajib diisi per jenis."""
+    return success_response(
+        data=[
+            {"value": value, **APPROVER_TYPE_META[value]} for value in APPROVER_TYPES
+        ],
+        message="Approver types retrieved.",
+    )
+
+
+@router.get("/approver-candidates")
+async def list_approver_candidates(
+    _: Annotated[
+        CurrentUser,
+        Depends(
+            require_any_permission(
+                "approval:flow:list",
+                "approval:flow:manage",
+                "approval:inbox:list",
+            )
+        ),
+    ],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Orang-orang yang bisa dipilih sebagai approver pada tenant aktif."""
+    rows = await _service(db).list_approver_candidates(_tenant_id(tenant_ctx))
+    return success_response(data=rows, message="Approver candidates retrieved.")
+
+
+@router.get("/approver-roles")
+async def list_approver_roles(
+    _: Annotated[
+        CurrentUser,
+        Depends(
+            require_any_permission(
+                "approval:flow:list",
+                "approval:flow:manage",
+            )
+        ),
+    ],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Peran yang bisa dipilih sebagai kode peran approver pada tenant aktif."""
+    rows = await _service(db).list_approver_roles(_tenant_id(tenant_ctx))
+    return success_response(data=rows, message="Approver roles retrieved.")

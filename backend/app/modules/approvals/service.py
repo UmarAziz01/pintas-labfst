@@ -184,7 +184,13 @@ class ApprovalService:
         rows = await self.repo.list_flows(
             tenant_id, entity_type=entity_type, include_inactive=include_inactive
         )
-        return [serialize_flow(row) for row in rows]
+        if not rows:
+            return []
+        steps = await self.repo.list_steps_for_flows(tenant_id, [row.id for row in rows])
+        grouped: dict[uuid.UUID, list[dict[str, Any]]] = {}
+        for step in steps:
+            grouped.setdefault(step.flow_id, []).append(serialize_step(step))
+        return [serialize_flow(row, steps=grouped.get(row.id, [])) for row in rows]
 
     async def get_flow(self, tenant_id: uuid.UUID, flow_id: uuid.UUID) -> dict[str, Any]:
         flow = await self.repo.get_flow(tenant_id, flow_id)
@@ -310,8 +316,27 @@ class ApprovalService:
             flow.entity_type = str(payload["entity_type"]).strip()
         if payload.get("is_active") is not None:
             flow.is_active = bool(payload["is_active"])
+        if payload.get("steps") is not None:
+            await self._replace_steps(tenant_id, flow.id, payload["steps"] or [])
         await self.db.flush()
         return await self.get_flow(tenant_id, flow.id)
+
+    async def _replace_steps(
+        self, tenant_id: uuid.UUID, flow_id: uuid.UUID, steps: list[dict[str, Any]]
+    ) -> None:
+        """Ganti seluruh tahap sebuah alur dengan daftar baru.
+
+        Request yang sedang berjalan memakai ``flow_snapshot`` yang dibekukan
+        saat request dibuat, jadi mengganti tahap tidak merusak request
+        yang sedang berjalan.
+        """
+        for existing in await self.repo.list_steps(tenant_id, flow_id):
+            await self.db.delete(existing)
+        await self.db.flush()
+        for index, step_payload in enumerate(steps, start=1):
+            await self._validate_specific_user(tenant_id, step_payload)
+            self.db.add(self._build_step(tenant_id, flow_id, step_payload, index))
+        await self.db.flush()
 
     async def delete_flow(self, tenant_id: uuid.UUID, flow_id: uuid.UUID) -> None:
         flow = await self.repo.get_flow(tenant_id, flow_id)
@@ -875,6 +900,16 @@ class ApprovalService:
         )
         if not allowed:
             raise PermissionDenied("Anda tidak memegang peran approver pada unit ini.")
+
+    # ------------------------------------------------------------- metadata
+
+    async def list_approver_candidates(self, tenant_id: uuid.UUID) -> list[dict[str, Any]]:
+        """Orang yang bisa dipilih sebagai approver di tenant ini."""
+        return await self.repo.approver_candidates(tenant_id)
+
+    async def list_approver_roles(self, tenant_id: uuid.UUID) -> list[dict[str, Any]]:
+        """Peran yang bisa dipilih sebagai kode peran approver di tenant ini."""
+        return await self.repo.approver_roles(tenant_id)
 
     # ---------------------------------------------------------------- inbox
 

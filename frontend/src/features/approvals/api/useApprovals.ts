@@ -41,6 +41,36 @@ export type ApproverType =
   | "fixed_unit"
   | "specific_user"
   | "role_holder"
+  | "request_verifier"
+
+/**
+ * Metadata satu jenis approver dari backend (`GET /approvals/approver-types`).
+ * `requires_role_code` / `requires_ref` menentukan kolom mana yang wajib
+ * diisi pada form konfigurasi tahap.
+ */
+export interface ApproverTypeMeta {
+  value: ApproverType
+  label: string
+  description: string
+  requires_role_code: boolean
+  requires_ref: boolean
+}
+
+/** Orang yang bisa dipilih sebagai approver (`GET /approvals/approver-candidates`). */
+export interface ApproverCandidate {
+  id: string
+  full_name: string
+  username: string | null
+  email: string
+  role_codes: string[]
+  org_unit_names: string[]
+}
+
+/** Peran yang bisa dipilih sebagai kode peran approver (`GET /approvals/approver-roles`). */
+export interface ApproverRole {
+  code: string
+  name: string
+}
 
 /** Keputusan yang boleh diberikan approver atas satu tugas. */
 export type ApprovalDecision = "approve" | "reject" | "return"
@@ -212,6 +242,7 @@ export interface ApprovalFlowUpdateInput {
   description?: string | null
   entity_type?: string
   is_active?: boolean
+  steps?: ApprovalFlowStepInput[]
 }
 
 /** Payload pembuatan approval request. */
@@ -251,24 +282,11 @@ export const APPROVAL_TASK_STATUS_LABEL: Record<ApprovalTaskStatus, string> = {
   cancelled: "Dibatalkan",
 }
 
-export const APPROVER_TYPE_LABEL: Record<ApproverType, string> = {
-  subject_unit: "Unit Subjek",
-  requester_unit: "Unit Pemohon",
-  fixed_unit: "Unit Tetap",
-  specific_user: "Pengguna Tertentu",
-  role_holder: "Pemegang Peran",
-}
-
 export const APPROVAL_DECISION_LABEL: Record<ApprovalDecision, string> = {
   approve: "Setujui",
   reject: "Tolak",
   return: "Kembalikan",
 }
-
-/** Opsi dropdown jenis approver. */
-export const APPROVER_TYPE_OPTIONS: { value: ApproverType; label: string }[] = (
-  Object.keys(APPROVER_TYPE_LABEL) as ApproverType[]
-).map((value) => ({ value, label: APPROVER_TYPE_LABEL[value] }))
 
 // ------------------------------------------------------------------ utils
 
@@ -380,6 +398,54 @@ export function useApprovalInbox(options: { enabled?: boolean } = {}) {
       return resp.data.data
     },
     enabled: options.enabled ?? true,
+  })
+}
+
+/**
+ * Metadata jenis approver. Sumbernya backend supaya label, penjelasan, dan
+ * kolom yang wajib diisi tidak perlu diduplikasi di frontend.
+ */
+export function useApproverTypes(options: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: queryKeys.approvals.approverTypes(),
+    queryFn: async () => {
+      const resp = await apiClient.get<ApiEnvelope<ApproverTypeMeta[]>>(
+        "/approvals/approver-types",
+      )
+      return resp.data.data
+    },
+    enabled: options.enabled ?? true,
+    staleTime: 5 * 60 * 1000,
+  })
+}
+
+/** Orang-orang yang bisa dipilih sebagai approver pada tenant aktif. */
+export function useApproverCandidates(options: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: queryKeys.approvals.approverCandidates(),
+    queryFn: async () => {
+      const resp = await apiClient.get<ApiEnvelope<ApproverCandidate[]>>(
+        "/approvals/approver-candidates",
+      )
+      return resp.data.data
+    },
+    enabled: options.enabled ?? true,
+    staleTime: 60 * 1000,
+  })
+}
+
+/** Peran yang bisa dipilih sebagai kode peran approver pada tenant aktif. */
+export function useApproverRoles(options: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: queryKeys.approvals.approverRoles(),
+    queryFn: async () => {
+      const resp = await apiClient.get<ApiEnvelope<ApproverRole[]>>(
+        "/approvals/approver-roles",
+      )
+      return resp.data.data
+    },
+    enabled: options.enabled ?? true,
+    staleTime: 60 * 1000,
   })
 }
 

@@ -14,9 +14,9 @@
 
 import { useMemo, useState } from "react"
 import {
-  CheckSquare,
+  ArrowDown,
+  ArrowUp,
   Clock,
-  GitBranch,
   Loader2,
   Pencil,
   Plus,
@@ -47,14 +47,15 @@ import {
   APPROVAL_DECISION_LABEL,
   APPROVAL_REQUEST_STATUS_LABEL,
   APPROVAL_TASK_STATUS_LABEL,
-  APPROVER_TYPE_LABEL,
-  APPROVER_TYPE_OPTIONS,
   approvalContextTitle,
   useApprovalFlow,
   useApprovalFlows,
   useApprovalInbox,
   useApprovalRequest,
   useApprovalRequests,
+  useApproverCandidates,
+  useApproverRoles,
+  useApproverTypes,
   useCreateApprovalFlow,
   useDeleteApprovalFlow,
   useDecideApprovalTask,
@@ -66,6 +67,7 @@ import {
   type ApprovalRequestStatus,
   type ApprovalTaskStatus,
   type ApproverType,
+  type ApproverTypeMeta,
 } from "@/features/approvals/api/useApprovals"
 import { useDocumentTitle } from "@/hooks/useDocumentTitle"
 
@@ -129,14 +131,55 @@ function taskStatusVariant(status: ApprovalTaskStatus): BadgeVariant {
   }
 }
 
-/** Teks ringkas untuk approver sebuah tahap. */
-function approverText(step: {
-  approver_type: ApproverType
-  approver_ref: string | null
-  approver_role_code: string | null
-}): string {
-  const role = step.approver_role_code ?? step.approver_ref ?? "-"
-  return `${APPROVER_TYPE_LABEL[step.approver_type]} · ${role}`
+/**
+ * Teks ringkas untuk approver sebuah tahap.
+ *
+ * `typeLabels` diisi dari metadata backend (`/approvals/approver-types`) agar
+ * label jenis approver selalu sama dengan mesin persetujuan. Untuk tahap
+ * berjenenis pengguna tertentu, `approverNames` dipakai agar yang tampil
+ * nama & username orangnya — bukan UUID mentah.
+ */
+function approverText(
+  step: {
+    approver_type: ApproverType
+    approver_ref: string | null
+    approver_role_code: string | null
+  },
+  typeLabels: Record<string, string>,
+  approverNames: Record<string, string> = {},
+): string {
+  const person = step.approver_ref ? approverNames[step.approver_ref] : undefined
+  const target = person ?? step.approver_role_code ?? step.approver_ref ?? "-"
+  return `${typeLabels[step.approver_type] ?? step.approver_type} · ${target}`
+}
+
+/** Peta label jenis approver dari metadata backend. */
+function useApproverTypeLabels(): Record<string, string> {
+  const typesQ = useApproverTypes()
+  return useMemo(() => {
+    const map: Record<string, string> = {}
+    for (const meta of typesQ.data ?? []) map[meta.value] = meta.label
+    return map
+  }, [typesQ.data])
+}
+
+/**
+ * Peta id pengguna → "nama (username)" untuk ditampilkan di daftar tahap.
+ *
+ * Approver bertipe `specific_user` disimpan sebagai UUID, jadi tanpa peta ini
+ * yang tampil hanya deretan karakter hex.
+ */
+function useApproverNames(): Record<string, string> {
+  const candidatesQ = useApproverCandidates()
+  return useMemo(() => {
+    const map: Record<string, string> = {}
+    for (const candidate of candidatesQ.data ?? []) {
+      map[candidate.id] = candidate.username
+        ? `${candidate.full_name} (${candidate.username})`
+        : candidate.full_name
+    }
+    return map
+  }, [candidatesQ.data])
 }
 
 // --------------------------------------------------------- detail request
@@ -144,6 +187,8 @@ function approverText(step: {
 /** Panel detail request: langkah, tugas, dan timeline. */
 function ApprovalRequestDetail({ requestId }: { requestId: string | null }) {
   const requestQ = useApprovalRequest(requestId)
+  const typeLabels = useApproverTypeLabels()
+  const approverNames = useApproverNames()
   const request = requestQ.data
 
   const tasksByStep = useMemo(() => {
@@ -240,7 +285,8 @@ function ApprovalRequestDetail({ requestId }: { requestId: string | null }) {
                           )}
                         </div>
                         <p className="text-xs text-muted-foreground">
-                          {approverText(step)} · Kuorum {step.min_approvals}
+                          {approverText(step, typeLabels, approverNames)} · Kuorum{" "}
+                          {step.min_approvals}
                           {step.sla_hours ? ` · SLA ${step.sla_hours} jam` : ""}
                         </p>
                         {statuses.length > 0 && (
@@ -568,14 +614,16 @@ export function ApprovalInboxPage() {
           if (!open) setDetailId(null)
         }}
       >
-        <DialogContent className="max-w-3xl">
-          <DialogHeader>
+        <DialogContent className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+          <DialogHeader className="border-b px-4 py-3 pr-12">
             <DialogTitle>Detail Permintaan Persetujuan</DialogTitle>
             <DialogDescription>
               Langkah-langkah alur, status tugas approver, dan riwayat perubahan.
             </DialogDescription>
           </DialogHeader>
-          <ApprovalRequestDetail requestId={detailId} />
+          <div className="flex-1 overflow-y-auto px-4 py-4">
+            <ApprovalRequestDetail requestId={detailId} />
+          </div>
         </DialogContent>
       </Dialog>
 
@@ -648,6 +696,20 @@ function emptyStepDraft(index: number): StepDraft {
   }
 }
 
+/** Ubah tahap yang tersimpan di server menjadi draft form. */
+function stepToDraft(step: ApprovalFlowStep): StepDraft {
+  return {
+    key: step.id,
+    name: step.name,
+    approver_type: step.approver_type,
+    approver_ref: step.approver_ref ?? "",
+    approver_role_code: step.approver_role_code ?? "",
+    min_approvals: String(step.min_approvals ?? 1),
+    sla_hours: step.sla_hours == null ? "" : String(step.sla_hours),
+    allow_return: step.allow_return ?? true,
+  }
+}
+
 /** Dialog buat / ubah template alur beserta daftar langkah. */
 function FlowFormDialog({
   open,
@@ -663,6 +725,10 @@ function FlowFormDialog({
   const update = useUpdateApprovalFlow()
   const isEdit = flow !== null
 
+  // Endpoint daftar alur tidak menyertakan tahap-tahapnya, jadi saat mode ubah
+  // detail alur diambil terpisah untuk memuat draft tahap ke form.
+  const flowQ = useApprovalFlow(isEdit ? (flow?.id ?? null) : null)
+
   // Form di-reset dari nilai awal tiap kali dialog dibuka (parent memberi
   // `key` baru untuk target yang berbeda).
   const [name, setName] = useState(flow?.name ?? "")
@@ -671,8 +737,84 @@ function FlowFormDialog({
   const [isActive, setIsActive] = useState(flow?.is_active ?? true)
   const [steps, setSteps] = useState<StepDraft[]>(flow ? [] : [emptyStepDraft(1)])
 
+  // Tahap yang sudah tersimpan dimuat ke draft begitu datanya tiba. Signature
+  // mencegah draft lokal tertimpa saat query di-refetch.
+  const remoteSteps = flowQ.data?.steps ?? []
+  const remoteSignature = remoteSteps
+    .map((step) => `${step.id}:${step.updated_at ?? ""}`)
+    .join("|")
+  const [loadedSignature, setLoadedSignature] = useState<string | null>(null)
+  if (isEdit && remoteSignature !== loadedSignature) {
+    setLoadedSignature(remoteSignature)
+    setSteps(remoteSteps.map(stepToDraft))
+  }
+
+  // Metadata jenis approver, daftar peran, dan kandidat approver diambil dari
+  // backend supaya kolom form selalu sinkron dengan aturan di server.
+  const typeMetaQ = useApproverTypes()
+  const rolesQ = useApproverRoles()
+  const candidatesQ = useApproverCandidates()
+
+  const typeMetaMap = useMemo(() => {
+    const map: Record<string, ApproverTypeMeta> = {}
+    for (const meta of typeMetaQ.data ?? []) map[meta.value] = meta
+    return map
+  }, [typeMetaQ.data])
+
+  const typeOptions = useMemo(
+    () =>
+      (typeMetaQ.data ?? []).map((meta) => ({
+        value: meta.value,
+        label: meta.label,
+        description: meta.description,
+      })),
+    [typeMetaQ.data]
+  )
+
+  const roleOptions = useMemo(
+    () =>
+      (rolesQ.data ?? []).map((role) => ({
+        value: role.code,
+        label: role.name,
+        description: role.code,
+      })),
+    [rolesQ.data]
+  )
+
+  const candidateOptions = useMemo(
+    () =>
+      (candidatesQ.data ?? []).map((candidate) => ({
+        value: candidate.id,
+        label: candidate.full_name,
+        description: [candidate.email, ...candidate.role_codes].join(" · "),
+      })),
+    [candidatesQ.data]
+  )
+
   const patchStep = (key: string, patch: Partial<StepDraft>) => {
     setSteps((prev) => prev.map((s) => (s.key === key ? { ...s, ...patch } : s)))
+  }
+
+  /** Ganti jenis approver lalu bersihkan kolom yang tak lagi dipakai. */
+  const changeStepType = (key: string, nextType: ApproverType, current: StepDraft) => {
+    const meta = typeMetaMap[nextType]
+    patchStep(key, {
+      approver_type: nextType,
+      approver_role_code: meta?.requires_role_code ? current.approver_role_code : "",
+      approver_ref: meta?.requires_ref ? current.approver_ref : "",
+    })
+  }
+
+  /** Pindahkan satu tahap naik/turun dalam urutan alur. */
+  const moveStep = (index: number, delta: number) => {
+    setSteps((prev) => {
+      const target = index + delta
+      if (target < 0 || target >= prev.length) return prev
+      const next = [...prev]
+      const [item] = next.splice(index, 1)
+      next.splice(target, 0, item)
+      return next
+    })
   }
 
   const submit = () => {
@@ -697,6 +839,7 @@ function FlowFormDialog({
             description: description.trim() || null,
             entity_type: entityType.trim(),
             is_active: isActive,
+            steps: payloadSteps,
           },
         },
         { onSuccess: () => onOpenChange(false) },
@@ -717,12 +860,39 @@ function FlowFormDialog({
   }
 
   const busy = create.isPending || update.isPending
-  const valid = name.trim().length > 0 && entityType.trim().length > 0
+
+  /** Pesan error per tahap; dipakai untuk menandai tahap yang belum lengkap. */
+  const stepErrors = useMemo(() => {
+    const map: Record<string, string[]> = {}
+    for (const step of steps) {
+      const errors: string[] = []
+      const meta = typeMetaMap[step.approver_type]
+      if (step.name.trim().length === 0) errors.push("Nama tahap wajib diisi.")
+      if (meta?.requires_role_code && step.approver_role_code.trim().length === 0) {
+        errors.push("Kode peran wajib diisi untuk jenis approver ini.")
+      }
+      if (meta?.requires_ref && step.approver_ref.trim().length === 0) {
+        errors.push("Referensi approver wajib diisi untuk jenis approver ini.")
+      }
+      map[step.key] = errors
+    }
+    return map
+  }, [steps, typeMetaMap])
+
+  const stepsValid = steps.every((step) => (stepErrors[step.key]?.length ?? 0) === 0)
+  /** Detail alur belum selesai dimuat — tombol simpan ditahan agar tahap tak terhapus. */
+  const stepsLoading = isEdit && flowQ.isLoading
+  const valid =
+    name.trim().length > 0 &&
+    entityType.trim().length > 0 &&
+    steps.length > 0 &&
+    stepsValid &&
+    !stepsLoading
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+        <DialogHeader className="border-b px-4 py-3 pr-12">
           <DialogTitle>{isEdit ? "Ubah Alur Persetujuan" : "Buat Alur Persetujuan"}</DialogTitle>
           <DialogDescription>
             {isEdit
@@ -731,7 +901,7 @@ function FlowFormDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-3">
+        <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
           <div className="space-y-1.5">
             <Label htmlFor="flow-name">Nama Alur</Label>
             <Input
@@ -780,13 +950,20 @@ function FlowFormDialog({
             />
           </div>
 
-          {!isEdit && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label>Tahap Persetujuan</Label>
+          <div className="space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <Label>Tahap Persetujuan</Label>
+                  <p className="text-[11px] text-muted-foreground">
+                    {isEdit
+                      ? "Mengubah daftar tahap akan mengganti seluruh tahap alur ini. Permintaan yang sedang berjalan tetap memakai aturan yang dibekukan saat pengajuan dibuat."
+                      : "Urutan tahap mengikuti urutan di bawah. Tahap pertama Approver pertama."}
+                  </p>
+                </div>
                 <Button
                   size="sm"
                   variant="outline"
+                  disabled={stepsLoading}
                   onClick={() => setSteps((prev) => [...prev, emptyStepDraft(prev.length + 1)])}
                 >
                   <Plus className="h-4 w-4" />
@@ -794,7 +971,14 @@ function FlowFormDialog({
                 </Button>
               </div>
 
-              {steps.length === 0 && (
+              {stepsLoading && (
+                <p className="flex items-center gap-2 rounded-lg border border-dashed p-4 text-xs text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Memuat tahap alur...
+                </p>
+              )}
+
+              {!stepsLoading && steps.length === 0 && (
                 <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
                   Belum ada tahap. Alur tanpa tahap tidak dapat dipakai.
                 </p>
@@ -806,16 +990,36 @@ function FlowFormDialog({
                     <span className="text-xs font-semibold text-muted-foreground">
                       Tahap {index + 1}
                     </span>
-                    <Button
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label={`Hapus tahap ${index + 1}`}
-                      onClick={() =>
-                        setSteps((prev) => prev.filter((s) => s.key !== step.key))
-                      }
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label={`Naikkan tahap ${index + 1}`}
+                        disabled={index === 0}
+                        onClick={() => moveStep(index, -1)}
+                      >
+                        <ArrowUp className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label={`Turunkan tahap ${index + 1}`}
+                        disabled={index === steps.length - 1}
+                        onClick={() => moveStep(index, 1)}
+                      >
+                        <ArrowDown className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label={`Hapus tahap ${index + 1}`}
+                        onClick={() =>
+                          setSteps((prev) => prev.filter((s) => s.key !== step.key))
+                        }
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
                   </div>
 
                   <div className="space-y-1.5">
@@ -835,32 +1039,65 @@ function FlowFormDialog({
                         id={`${step.key}-approver-type`}
                         value={step.approver_type}
                         onChange={(v) =>
-                          patchStep(step.key, { approver_type: v as ApproverType })
+                          changeStepType(step.key, v as ApproverType, step)
                         }
-                        options={APPROVER_TYPE_OPTIONS}
+                        options={typeOptions}
+                        placeholder={typeMetaQ.isLoading ? "Memuat jenis approver…" : "Pilih jenis approver"}
                         aria-label="Jenis approver"
                       />
+                      {typeMetaMap[step.approver_type]?.description ? (
+                        <p className="text-[11px] text-muted-foreground">
+                          {typeMetaMap[step.approver_type]?.description}
+                        </p>
+                      ) : null}
                     </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor={`${step.key}-role`}>Kode Peran</Label>
-                      <Input
-                        id={`${step.key}-role`}
-                        value={step.approver_role_code}
-                        onChange={(e) =>
-                          patchStep(step.key, { approver_role_code: e.target.value })
-                        }
-                        placeholder="mis. KEPALA_LAB"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor={`${step.key}-ref`}>Referensi Approver</Label>
-                      <Input
-                        id={`${step.key}-ref`}
-                        value={step.approver_ref}
-                        onChange={(e) => patchStep(step.key, { approver_ref: e.target.value })}
-                        placeholder="UUID pengguna atau unit"
-                      />
-                    </div>
+
+                    {typeMetaMap[step.approver_type]?.requires_role_code !== false && (
+                      <div className="space-y-1.5">
+                        <Label htmlFor={`${step.key}-role`}>Kode Peran</Label>
+                        <OptionSelect
+                          id={`${step.key}-role`}
+                          value={step.approver_role_code}
+                          onChange={(v) => patchStep(step.key, { approver_role_code: v })}
+                          options={roleOptions}
+                          placeholder={rolesQ.isLoading ? "Memuat peran…" : "Pilih peran"}
+                          aria-label="Kode peran approver"
+                        />
+                        <p className="text-[11px] text-muted-foreground">
+                          Semua pemegang peran ini menjadi kandidat approver. Berapa
+                          yang harus menyetujui diatur oleh Kuorum Minimal.
+                        </p>
+                      </div>
+                    )}
+
+                    {typeMetaMap[step.approver_type]?.requires_ref ? (
+                      <div className="space-y-1.5">
+                        <Label htmlFor={`${step.key}-ref`}>Referensi Approver</Label>
+                        <OptionSelect
+                          id={`${step.key}-ref`}
+                          value={step.approver_ref}
+                          onChange={(v) => patchStep(step.key, { approver_ref: v })}
+                          options={candidateOptions}
+                          placeholder={
+                            candidatesQ.isLoading ? "Memuat kandidat…" : "Pilih orang"
+                          }
+                          aria-label="Referensi approver"
+                        />
+                        <p className="text-[11px] text-muted-foreground">
+                          Hanya orang ini yang menjadi approver pada tahap ini.
+                        </p>
+                      </div>
+                    ) : null}
+
+                    {step.approver_type === "request_verifier" ? (
+                      <div className="space-y-1.5">
+                        <p className="rounded-lg border border-dashed p-2.5 text-[11px] text-muted-foreground">
+                          Approver diambil otomatis dari verifikator yang dicantumkan
+                          pada pengajuan.
+                        </p>
+                      </div>
+                    ) : null}
+
                     <div className="space-y-1.5">
                       <Label htmlFor={`${step.key}-min`}>Kuorum Minimal</Label>
                       <Input
@@ -882,24 +1119,40 @@ function FlowFormDialog({
                         placeholder="mis. 24"
                       />
                     </div>
-                    <div className="flex items-end justify-between rounded-lg border p-2.5">
-                      <Label htmlFor={`${step.key}-return`}>Boleh Dikembalikan</Label>
-                      <Switch
-                        id={`${step.key}-return`}
-                        checked={step.allow_return}
-                        onCheckedChange={(checked) =>
-                          patchStep(step.key, { allow_return: checked })
-                        }
-                      />
-                    </div>
                   </div>
+
+                  <div className="flex items-start justify-between gap-3 rounded-lg border p-2.5">
+                    <div className="space-y-0.5">
+                      <Label htmlFor={`${step.key}-return`}>Boleh Dikembalikan</Label>
+                      <p className="text-[11px] text-muted-foreground">
+                        Jika aktif, approver pada tahap ini boleh mengembalikan
+                        pengajuan ke pemohon untuk diperbaiki — bukan hanya
+                        menyetujui atau menolak.
+                      </p>
+                    </div>
+                    <Switch
+                      id={`${step.key}-return`}
+                      checked={step.allow_return}
+                      onCheckedChange={(checked) =>
+                        patchStep(step.key, { allow_return: checked })
+                      }
+                      className="mt-0.5 shrink-0"
+                    />
+                  </div>
+
+                  {(stepErrors[step.key]?.length ?? 0) > 0 && (
+                    <ul className="space-y-0.5 text-[11px] text-destructive">
+                      {stepErrors[step.key]?.map((err) => (
+                        <li key={err}>{err}</li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               ))}
             </div>
-          )}
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="mx-0 mb-0 rounded-b-xl border-t px-4 py-3 sm:justify-end">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Batal
           </Button>
@@ -915,6 +1168,8 @@ function FlowFormDialog({
 /** Daftar read-only langkah-langkah sebuah alur. */
 function FlowStepsPanel({ flowId }: { flowId: string }) {
   const flowQ = useApprovalFlow(flowId)
+  const typeLabels = useApproverTypeLabels()
+  const approverNames = useApproverNames()
   const steps: ApprovalFlowStep[] = flowQ.data?.steps ?? []
 
   if (flowQ.isLoading) {
@@ -950,7 +1205,7 @@ function FlowStepsPanel({ flowId }: { flowId: string }) {
             )}
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            {approverText(step)} · Kuorum {step.min_approvals}
+            {approverText(step, typeLabels, approverNames)} · Kuorum {step.min_approvals}
             {step.sla_hours ? ` · SLA ${step.sla_hours} jam` : " · Tanpa SLA"}
           </p>
         </li>
@@ -1101,6 +1356,7 @@ export function ApprovalFlowsPage() {
       )}
 
       <FlowFormDialog
+        key={editingFlow?.id ?? "new"}
         open={formOpen}
         onOpenChange={(open) => {
           setFormOpen(open)
