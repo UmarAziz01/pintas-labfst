@@ -166,6 +166,13 @@ class Settings(BaseSettings):
     WHATSAPP_API_URL: str = ""
     WHATSAPP_API_TOKEN: str = ""
 
+    # ---- Web Push (notifikasi native browser) ----
+    VAPID_PUBLIC_KEY: str = ""
+    """Kunci publik VAPID base64url. Dikosongkan = Web Push nonaktif."""
+    VAPID_PRIVATE_KEY: str = ""
+    """Kunci privat VAPID base64url. Buat dengan `python scripts/generate_vapid_keys.py`."""
+    VAPID_SUBJECT: str = "mailto:notifications@sinflab.my.id"
+
     # ---- Logo pada header email ----
     # URL logo kiri dan kanan yang tampil di pita header setiap email.
     # Kosongkan bila logo tidak ingin ditampilkan.

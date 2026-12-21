@@ -40,9 +40,11 @@ from app.modules.notifications.mailer import public_base_url
 from app.modules.notifications.models import (
     CHANNEL_EMAIL,
     CHANNEL_IN_APP,
+    CHANNEL_PUSH,
     CHANNEL_WHATSAPP,
     DEFAULT_MAX_ATTEMPTS,
     NotificationOutbox,
+    serialize_push_subscription,
 )
 from app.modules.notifications.repository import OutboxRepository
 
@@ -326,9 +328,13 @@ class NotificationService:
         link: str | None = None,
         idempotency_key: str | None = None,
     ) -> bool:
-        """Buat notifikasi in-app untuk seorang pengguna."""
+        """Buat notifikasi in-app untuk seorang pengguna.
+
+        Notifikasi yang sama sekaligus diteruskan ke browser pengguna lewat
+        Web Push — selama ia mengaktifkan notifikasi browser.
+        """
         key = idempotency_key or f"in_app:{user_id}:{category}:{uuid.uuid4().hex}"
-        return await self._enqueue_and_flush(
+        sent = await self._enqueue_and_flush(
             tenant_id,
             channel=CHANNEL_IN_APP,
             recipient=str(user_id),
@@ -342,6 +348,127 @@ class NotificationService:
             idempotency_key=key,
             recipient_user_id=user_id,
         )
+        if sent:
+            await self._enqueue_push(
+                tenant_id,
+                user_id=user_id,
+                title=title,
+                body=body,
+                category=category,
+                link=link,
+            )
+        return sent
+
+    async def _enqueue_push(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        user_id: uuid.UUID,
+        title: str,
+        body: str,
+        category: str,
+        link: str | None,
+    ) -> None:
+        """Teruskan notifikasi ke seluruh subscription Web Push milik pengguna."""
+        from app.modules.notifications.push import push_enabled
+        from app.modules.notifications.repository import (
+            InAppNotificationRepository,
+            PushSubscriptionRepository,
+        )
+
+        if not push_enabled():
+            return
+
+        subscriptions = await PushSubscriptionRepository(self.db).list_for_user(
+            tenant_id, user_id
+        )
+        if not subscriptions:
+            return
+
+        # Id notifikasi in-app dipakai sebagai bagian idempotency key push
+        # supaya pesan yang sama tidak terkirim dua kali ke subscription sama.
+        rows, _ = await InAppNotificationRepository(self.db).list_for_user(
+            tenant_id, user_id, limit=1
+        )
+        if not rows:
+            return
+        notification_id = rows[0].id
+
+        for subscription in subscriptions:
+            try:
+                await self._enqueue_and_flush(
+                    tenant_id,
+                    channel=CHANNEL_PUSH,
+                    recipient=str(subscription.id),
+                    template=category[:60],
+                    payload={
+                        "subscription_id": str(subscription.id),
+                        "title": title,
+                        "body": body,
+                        "category": category,
+                        "link": link,
+                    },
+                    idempotency_key=f"push:{notification_id}:{subscription.id}",
+                    recipient_user_id=user_id,
+                )
+            except Exception:  # noqa: BLE001 - push tidak boleh menggagalkan alur
+                logger.warning(
+                    "Gagal mengirim push ke subscription %s", subscription.id
+                )
+
+    # ------------------------------------------------------------ web push
+
+    async def subscribe_push(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        user_id: uuid.UUID,
+        endpoint: str,
+        p256dh: str,
+        auth_secret: str,
+        user_agent: str | None = None,
+    ) -> dict[str, Any]:
+        """Daftarkan subscription Web Push milik seorang pengguna."""
+        from app.modules.notifications.repository import PushSubscriptionRepository
+
+        row = await PushSubscriptionRepository(self.db).upsert(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            endpoint=endpoint,
+            p256dh=p256dh,
+            auth_secret=auth_secret,
+            user_agent=user_agent,
+        )
+        await self.db.flush()
+        return serialize_push_subscription(row)
+
+    async def unsubscribe_push(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        user_id: uuid.UUID,
+        endpoint: str,
+    ) -> bool:
+        """Cabut subscription Web Push milik seorang pengguna."""
+        from app.modules.notifications.repository import PushSubscriptionRepository
+
+        repo = PushSubscriptionRepository(self.db)
+        row = await repo.find_by_endpoint(tenant_id, user_id, endpoint)
+        if row is None:
+            return False
+        await repo.deactivate(row.id, reason="Dicabut oleh pengguna.")
+        return True
+
+    async def list_push_subscriptions(
+        self, tenant_id: uuid.UUID, *, user_id: uuid.UUID
+    ) -> list[dict[str, Any]]:
+        """Daftar subscription Web Push milik seorang pengguna."""
+        from app.modules.notifications.repository import PushSubscriptionRepository
+
+        rows = await PushSubscriptionRepository(self.db).list_for_user(
+            tenant_id, user_id, only_active=False
+        )
+        return [serialize_push_subscription(row) for row in rows]
 
     async def notify_whatsapp(
         self,

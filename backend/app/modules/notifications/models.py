@@ -48,7 +48,8 @@ CHANNEL_EMAIL = "email"
 CHANNEL_WHATSAPP = "whatsapp"
 CHANNEL_TELEGRAM = "telegram"
 CHANNEL_IN_APP = "in_app"
-CHANNELS = (CHANNEL_EMAIL, CHANNEL_WHATSAPP, CHANNEL_TELEGRAM, CHANNEL_IN_APP)
+CHANNEL_PUSH = "push"
+CHANNELS = (CHANNEL_EMAIL, CHANNEL_WHATSAPP, CHANNEL_TELEGRAM, CHANNEL_IN_APP, CHANNEL_PUSH)
 
 #: Status baris outbox.
 OUTBOX_STATUS_PENDING = "pending"
@@ -137,6 +138,51 @@ class NotificationOutbox(Base, UUIDMixin, TenantMixin, TimestampMixin):
         server_default=func.now(),
     )
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PushSubscription(Base, UUIDMixin, TenantMixin, TimestampMixin):
+    """Subscription Web Push milik satu pengguna (browser/perangkat).
+
+    Satu pengguna boleh punya lebih dari satu subscription — misalnya satu
+    untuk browser di laptop dan satu untuk PWA di ponsel.
+    """
+
+    __tablename__ = "push_subscriptions"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "user_id", "endpoint", name="uq_push_subscriptions_user_endpoint"
+        ),
+        Index("ix_push_subscriptions_tenant_user", "tenant_id", "user_id"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    endpoint: Mapped[str] = mapped_column(Text, nullable=False)
+    p256dh: Mapped[str] = mapped_column(Text, nullable=False)
+    auth_secret: Mapped[str] = mapped_column(Text, nullable=False)
+    user_agent: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    failure_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+def serialize_push_subscription(row: PushSubscription) -> dict[str, Any]:
+    """Serialisasi subscription push (tanpa membocorkan kunci privat)."""
+    return {
+        "id": str(row.id),
+        "endpoint": row.endpoint,
+        "is_active": row.is_active,
+        "user_agent": row.user_agent,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
 
 
 class InAppNotification(Base, UUIDMixin, TenantMixin, TimestampMixin):

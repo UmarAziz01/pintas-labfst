@@ -24,6 +24,7 @@ import {
   useNotifications,
   useUnreadNotificationCount,
 } from "@/features/notifications/api/useNotifications"
+import { PushNotificationToggle } from "@/features/notifications/components/PushNotificationToggle"
 
 function relativeTime(iso: string | null): string {
   if (!iso) return ""
@@ -141,6 +142,9 @@ export function NotificationBell() {
             ))}
           </div>
         )}
+
+        <DropdownMenuSeparator className="my-0" />
+        <PushNotificationToggle />
       </DropdownMenuContent>
     </DropdownMenu>
   )

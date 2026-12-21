@@ -225,6 +225,59 @@ async def send_in_app_channel(
     return recipient
 
 
+async def send_push_channel(
+    *,
+    db: Any,
+    tenant_id: Any,
+    recipient: str,
+    payload: dict[str, Any],
+) -> str:
+    """Kirim notifikasi Web Push ke subscription browser.
+
+    ``recipient`` adalah id baris ``push_subscriptions``. Bila push service
+    menyatakan subscription sudah tidak berlaku (404/410), subscription
+    dimatikan agar tidak dikirimi lagi.
+    """
+    import uuid
+
+    from pywebpush import WebPushException
+
+    from app.modules.notifications.push import (
+        is_subscription_gone,
+        send_push_notification_async,
+    )
+    from app.modules.notifications.repository import PushSubscriptionRepository
+
+    raw_id = payload.get("subscription_id") or recipient
+    try:
+        subscription_id = uuid.UUID(str(raw_id))
+    except ValueError as exc:
+        raise ChannelDeliveryError("Subscription push tidak valid.") from exc
+
+    repo = PushSubscriptionRepository(db)
+    row = await repo.get(subscription_id)
+    if row is None or not row.is_active:
+        return "Subscription push tidak aktif."
+
+    try:
+        await send_push_notification_async(
+            endpoint=row.endpoint,
+            p256dh=row.p256dh,
+            auth_secret=row.auth_secret,
+            title=str(payload.get("title") or "Notifikasi"),
+            body=str(payload.get("body") or ""),
+            link=payload.get("link"),
+            category=str(payload.get("category") or "general"),
+        )
+    except WebPushException as exc:
+        if is_subscription_gone(exc):
+            await repo.deactivate(subscription_id, reason=str(exc))
+            return "Subscription push dicabut browser."
+        await repo.mark_failure(subscription_id, reason=str(exc))
+        raise ChannelDeliveryError(f"Gagal mengirim push: {exc}") from exc
+    return "ok"
+
+
 #: Dispatcher kanal -> fungsi pengirim.
 CHANNEL_SENDERS = {
     CHANNEL_EMAIL: send_email_channel,

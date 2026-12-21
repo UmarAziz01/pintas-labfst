@@ -26,12 +26,14 @@ from app.modules.notifications.channels import (
     ChannelDeliveryError,
     send_email_channel,
     send_in_app_channel,
+    send_push_channel,
     send_telegram_channel,
     send_whatsapp_channel,
 )
 from app.modules.notifications.models import (
     CHANNEL_EMAIL,
     CHANNEL_IN_APP,
+    CHANNEL_PUSH,
     CHANNEL_TELEGRAM,
     CHANNEL_WHATSAPP,
     OUTBOX_STATUS_DEAD,
@@ -144,6 +146,13 @@ async def dispatch_row(
                 tenant_id=row.tenant_id,
                 recipient=row.recipient,
                 recipient_user_id=row.recipient_user_id,
+                payload=payload,
+            )
+        elif row.channel == CHANNEL_PUSH:
+            await send_push_channel(
+                db=db,
+                tenant_id=row.tenant_id,
+                recipient=row.recipient,
                 payload=payload,
             )
         else:

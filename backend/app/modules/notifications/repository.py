@@ -15,6 +15,7 @@ from app.modules.notifications.models import (
     OUTBOX_STATUS_PENDING,
     InAppNotification,
     NotificationOutbox,
+    PushSubscription,
 )
 
 
@@ -273,6 +274,102 @@ class InAppNotificationRepository:
             await self.db.delete(row)
         await self.db.flush()
         return len(rows)
+
+
+class PushSubscriptionRepository:
+    """Akses data tabel ``push_subscriptions`` (subscription Web Push)."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def upsert(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        user_id: uuid.UUID,
+        endpoint: str,
+        p256dh: str,
+        auth_secret: str,
+        user_agent: str | None = None,
+    ) -> PushSubscription:
+        """Daftarkan atau segarkan subscription milik seorang pengguna.
+
+        Endpoint yang sama dipoles ulang — ini yang terjadi ketika browser
+        membuat subscription baru untuk perangkat yang sama.
+        """
+        stmt = select(PushSubscription).where(
+            PushSubscription.tenant_id == tenant_id,
+            PushSubscription.user_id == user_id,
+            PushSubscription.endpoint == endpoint,
+        )
+        row = (await self.db.execute(stmt)).scalar_one_or_none()
+        if row is None:
+            row = PushSubscription(
+                tenant_id=tenant_id,
+                user_id=user_id,
+                endpoint=endpoint,
+                p256dh=p256dh,
+                auth_secret=auth_secret,
+            )
+            self.db.add(row)
+        else:
+            row.p256dh = p256dh
+            row.auth_secret = auth_secret
+            row.is_active = True
+            row.failure_count = 0
+            row.last_error = None
+        row.user_agent = user_agent
+        await self.db.flush()
+        return row
+
+    async def list_for_user(
+        self, tenant_id: uuid.UUID, user_id: uuid.UUID, *, only_active: bool = True
+    ) -> list[PushSubscription]:
+        """Daftar subscription milik seorang pengguna."""
+        filters = [
+            PushSubscription.tenant_id == tenant_id,
+            PushSubscription.user_id == user_id,
+        ]
+        if only_active:
+            filters.append(PushSubscription.is_active.is_(True))
+        stmt = select(PushSubscription).where(*filters).order_by(PushSubscription.created_at.desc())
+        return list((await self.db.execute(stmt)).scalars().all())
+
+    async def get(self, subscription_id: uuid.UUID) -> PushSubscription | None:
+        """Ambil satu subscription berdasarkan id."""
+        stmt = select(PushSubscription).where(PushSubscription.id == subscription_id)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def find_by_endpoint(
+        self, tenant_id: uuid.UUID, user_id: uuid.UUID, endpoint: str
+    ) -> PushSubscription | None:
+        """Cari subscription milik user berdasarkan endpoint."""
+        stmt = select(PushSubscription).where(
+            PushSubscription.tenant_id == tenant_id,
+            PushSubscription.user_id == user_id,
+            PushSubscription.endpoint == endpoint,
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def deactivate(
+        self, subscription_id: uuid.UUID, *, reason: str | None = None
+    ) -> None:
+        """Matikan subscription (browser mencabut izin atau device hilang)."""
+        row = await self.get(subscription_id)
+        if row is None:
+            return
+        row.is_active = False
+        row.last_error = reason
+        await self.db.flush()
+
+    async def mark_failure(self, subscription_id: uuid.UUID, *, reason: str) -> None:
+        """Catat kegagalan kirim push pada subscription."""
+        row = await self.get(subscription_id)
+        if row is None:
+            return
+        row.failure_count = (row.failure_count or 0) + 1
+        row.last_error = reason[:2000]
+        await self.db.flush()
 
 
 #: Ekspor konstanta kanal agar pemanggil tidak perlu mengimpor dari models.

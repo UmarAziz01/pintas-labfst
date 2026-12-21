@@ -46,6 +46,10 @@ export const queryKeys = {
       ["notifications", tenantSlug, "list"] as const,
     unreadCount: (tenantSlug = getActiveTenantSlug()) =>
       ["notifications", tenantSlug, "unread-count"] as const,
+    pushPublicKey: (tenantSlug = getActiveTenantSlug()) =>
+      ["notifications", tenantSlug, "push", "public-key"] as const,
+    pushSubscriptions: (tenantSlug = getActiveTenantSlug()) =>
+      ["notifications", tenantSlug, "push", "subscriptions"] as const,
   },
   letters: {
     list: (tenantSlug = getActiveTenantSlug()) => ["letters", tenantSlug, "list"] as const,
