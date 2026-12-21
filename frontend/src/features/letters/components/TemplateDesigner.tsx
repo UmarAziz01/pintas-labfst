@@ -72,7 +72,6 @@ const ZOOM_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5]
 
 function elementDefaults(
   type: LetterLayoutElementType,
-  page: LetterLayout["page"],
   pageWidth: number,
 ): LetterLayoutElement {
   const id = `el_${Math.random().toString(36).slice(2, 10)}`
@@ -170,7 +169,7 @@ export function TemplateDesigner({
 
   const addElement = useCallback(
     (type: LetterLayoutElementType) => {
-      const element = elementDefaults(type, page, pageWidth)
+      const element = elementDefaults(type, pageWidth)
       onLayoutChange({ ...layout, elements: [...layout.elements, element] })
       setSelectedId(element.id)
     },

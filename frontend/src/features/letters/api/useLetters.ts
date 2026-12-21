@@ -1388,6 +1388,33 @@ export function useImportLetterLayout() {
   })
 }
 
+/**
+ * Pratinjau PDF template HTML.
+ *
+ * Template yang belum tersimpan boleh ikut dikirim, sehingga admin melihat
+ * hasil karyanya langsung tanpa menyimpan dulu.
+ */
+export function usePreviewHtmlTemplatePdf() {
+  return useMutation({
+    mutationFn: async ({
+      versionId,
+      htmlTemplate,
+      bodyData,
+    }: {
+      versionId: string
+      htmlTemplate?: string
+      bodyData?: Record<string, unknown>
+    }) => {
+      const response = await apiClient.post(
+        `/letters/letter-type-versions/${versionId}/template-html/preview-pdf`,
+        { html_template: htmlTemplate, body_data: bodyData ?? {} },
+        { responseType: "blob", headers: { "X-Silent-Feedback": "true" } },
+      )
+      return response.data as Blob
+    },
+  })
+}
+
 /** Ringkasan template DOCX (placeholder, pemetaan, skema formulir). */
 export function useDocxTemplate(versionId: string | null) {
   return useQuery({

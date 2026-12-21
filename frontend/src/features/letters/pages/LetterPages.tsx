@@ -2547,7 +2547,7 @@ export function LetterAdminConfigPage() {
       <PageHeader
         breadcrumbs={[{ label: "Persuratan" }, { label: "Konfigurasi" }]}
         title="Konfigurasi Surat & Penomoran"
-        subtitle="Atur kop surat, pola nomor otomatis, dan versi template surat lewat desainer layout atau unggah DOCX."
+        subtitle="Atur kop surat, pola nomor otomatis, dan versi template surat lewat editor HTML."
         // icon={Settings2}
       />
 
@@ -3284,10 +3284,10 @@ function LetterTypeVersionsPanel({
                     {version.change_note ?? "—"}
                   </td>
                   <td className="px-3 py-2 text-xs">
-                    {version.render_mode === "docx" ? (
-                      <Badge variant="outline">DOCX</Badge>
-                    ) : version.html_template ? (
+                    {version.html_template ? (
                       <Badge variant="outline">HTML</Badge>
+                    ) : version.docx_object_id ? (
+                      <Badge variant="outline">DOCX</Badge>
                     ) : (
                       <span className="text-muted-foreground">—</span>
                     )}

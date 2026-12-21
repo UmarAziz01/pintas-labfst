@@ -112,17 +112,21 @@ def _signature_block(slots: tuple[str, ...]) -> str:
     teks, jadi isi satu sel harus berdiri sendiri — kalau gambar dan
     jabatan dipisah ke baris tabel yang berbeda, keduanya tertumpuk di
     margin kiri dan menyatu dengan nama di bawahnya.
+
+    Lebar kolom ditulis lewat atribut HTML ``width`` — konverter HTML ke
+    PDF mengabaikan ``width`` dari CSS, sehingga tanpa atribut ini kedua
+    kolom tanda tangan saling menempel.
     """
     cells = "".join(
-        '<td class="sig-cell">'
+        '<td align="center" width="50%">'
         f"<strong>{SIGNATURE_LABELS[slot]}</strong>"
-        '<div align="center">{{ttd_' + slot + "}}</div>"
-        "<strong>{{" + slot + "_name}}</strong>"
+        "<br />{{ttd_" + slot + "}}"
+        "<br /><strong>{{" + slot + "_name}}</strong>"
         "<br />{{" + slot + "_identifier}}"
-        "</td>"
+        "<br /></td>"
         for slot in slots
     )
-    return f'<table class="sig"><tr>{cells}</tr></table>'
+    return f'<table class="sig" width="100%" cellspacing="0" cellpadding="0"><tr>{cells}</tr></table>'
 
 
 def _form_box(title: str) -> str:
@@ -222,6 +226,12 @@ HTML_PREVIEW_SAMPLE_DATA: dict[str, str] = {
     "return_date": "19 Januari 2027",
     "members": "Ahmad Fauzi Ramadhan, Siti Aminah",
     "statement": "Seluruh kewajiban terkait penggunaan laboratorium telah dipenuhi.",
+    "pembimbing_name": "Dr. Budi Santoso, M.T.",
+    "pembimbing_identifier": "NIP. 198001122005011001",
+    "kalab_name": "Yuanita Rachmawati, M.Sc.",
+    "kalab_identifier": "NIP. 198808192019032009",
+    "dekan_name": "Prof. Dr. H. Abdul Mujib, M.Ag.",
+    "dekan_identifier": "NIP. 196805121994031001",
 }
 
 
