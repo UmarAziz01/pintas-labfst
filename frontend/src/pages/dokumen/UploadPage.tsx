@@ -1,6 +1,6 @@
 import { useState, useRef } from "react"
 import { useNavigate } from "react-router-dom"
-import { UploadCloud, FilePlus2, X, FileWarning, CheckCircle2, ExternalLink } from "lucide-react"
+import { UploadCloud, X, FileWarning, CheckCircle2, ExternalLink } from "lucide-react"
 import { PageHeader } from "@/components/PageHeader"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -144,7 +144,7 @@ export default function UploadPage() {
                 />
               </div>
               <p className="text-xs text-muted-foreground flex items-center gap-2">
-                <Spinner size="sm" showDots={false} />
+                <Spinner size="sm" />
                 Mengirim + menjalankan RAM-First engine...
               </p>
             </div>
@@ -202,7 +202,7 @@ function ReviewQueueSection() {
       <CardContent>
         {queueQ.isLoading ? (
           <div className="py-6 flex justify-center">
-            <Spinner size="sm" showDots={false} label="Memuat antrian..." />
+            <Spinner size="sm" label="Memuat antrian..." />
           </div>
         ) : items.length === 0 ? (
           <p className="text-sm text-muted-foreground py-2">
@@ -322,7 +322,7 @@ function ReviewItem({
             disabled={!labelId || confirm.isPending}
           >
             {confirm.isPending ? (
-              <Spinner size="sm" showDots={false} />
+              <Spinner size="sm" />
             ) : (
               <>
                 <CheckCircle2 className="h-4 w-4 mr-1.5" />

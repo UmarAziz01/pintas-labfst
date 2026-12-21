@@ -489,7 +489,7 @@ export default function DokumenListPage() {
           Menampilkan {visibleCount} dari {totalDocs} dokumen.
           {debouncedSearch && fulltextQ.isFetching && (
             <span className="ml-2 inline-flex items-center gap-1">
-              <Spinner size="sm" showDots={false} /> mencocokkan OCR...
+              <Spinner size="sm" /> mencocokkan OCR...
             </span>
           )}
         </p>
@@ -518,7 +518,7 @@ export default function DokumenListPage() {
           >
             {isBulkDownloading ? (
               <>
-                <Spinner size="sm" showDots={false} />
+                <Spinner size="sm" />
                 Mengunduh...
               </>
             ) : (
@@ -537,7 +537,7 @@ export default function DokumenListPage() {
           >
             {deleteMut.isPending ? (
               <>
-                <Spinner size="sm" showDots={false} />
+                <Spinner size="sm" />
                 Menghapus...
               </>
             ) : (

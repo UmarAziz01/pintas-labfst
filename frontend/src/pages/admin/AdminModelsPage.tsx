@@ -1,5 +1,5 @@
 import { useRef, useState } from "react"
-import { Upload, Brain, FileCode2, AlertTriangle, RotateCw, Copy } from "lucide-react"
+import { Upload, FileCode2, AlertTriangle, RotateCw, Copy } from "lucide-react"
 import { PageHeader } from "@/components/PageHeader"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -93,7 +93,7 @@ export default function AdminModelsPage() {
                 <Badge variant="outline" className="ml-1 text-[10px]">belum load</Badge>
               )
             ) : (
-              <Spinner size="sm" showDots={false} className="inline ml-1" />
+              <Spinner size="sm" className="inline ml-1" />
             )}
           </CardDescription>
         </CardHeader>

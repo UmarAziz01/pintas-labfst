@@ -103,7 +103,7 @@ export default function LoginPage() {
         <Button type="submit" className="w-full" disabled={isLoading}>
           {isLoading ? (
             <span className="inline-flex items-center gap-2">
-              <Spinner size="sm" showDots={false} />
+              <Spinner size="sm" />
               Memproses...
             </span>
           ) : (

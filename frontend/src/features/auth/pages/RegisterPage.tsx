@@ -142,7 +142,7 @@ export default function RegisterPage() {
         <Button type="submit" className="w-full" disabled={registerMutation.isPending}>
           {registerMutation.isPending ? (
             <span className="inline-flex items-center gap-2">
-              <Spinner size="sm" showDots={false} /> Mendaftarkan...
+              <Spinner size="sm" /> Mendaftarkan...
             </span>
           ) : (
             "Daftar"
