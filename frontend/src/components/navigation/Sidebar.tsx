@@ -14,6 +14,7 @@ import {
   UserPlus,
   Globe,
   ChevronRight,
+  X,
 } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -63,6 +64,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 
 const SIDEBAR_WIDTH_KEY = "sidebar-width"
 const SIDEBAR_COLLAPSED_KEY = "sidebar-collapsed"
@@ -95,7 +97,14 @@ function loadOpenGroups(): string[] {
   }
 }
 
-export default function Sidebar() {
+export default function Sidebar({
+  mobileOpen = false,
+  onMobileOpenChange,
+}: {
+  /** Panel navigasi terbuka di layar kecil. */
+  mobileOpen?: boolean
+  onMobileOpenChange?: (open: boolean) => void
+}) {
   const location = useLocation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -125,6 +134,11 @@ export default function Sidebar() {
   const [searchQuery] = useState("")
   const [showLogoutDialog, setShowLogoutDialog] = useState(false)
   const sidebarRef = useRef<HTMLElement>(null)
+
+  /** Di layar kecil sidebar jadi panel geser (drawer), bukan kolom tetap. */
+  const isMobile = useMediaQuery("(max-width: 767.98px)")
+  /** Mode mini hanya berlaku di layar lebar; di mobile panel selalu penuh. */
+  const mini = isCollapsed && !isMobile
 
   /** Permission efektif user pada tenant aktif (sumber: /auth/workspaces). */
   const effectivePermissions = useEffectivePermissions()
@@ -363,15 +377,38 @@ const updateCollapsed = useCallback(
 
   return (
     <>
+      {isMobile && mobileOpen && (
+        <button
+          type="button"
+          aria-label="Tutup menu navigasi"
+          onClick={() => onMobileOpenChange?.(false)}
+          className="fixed inset-0 z-40 bg-black/40"
+        />
+      )}
+
       <aside
         ref={sidebarRef}
-        className={`border-r bg-white dark:bg-zinc-950 flex flex-col justify-between h-screen sticky top-0 transition-[width] duration-200 ease-out z-20 select-none ${
-          isCollapsed ? "w-16" : ""
+        inert={isMobile && !mobileOpen ? true : undefined}
+        aria-label="Navigasi utama"
+        className={`border-r bg-white dark:bg-zinc-950 flex flex-col justify-between h-screen select-none ${
+          isMobile
+            ? `fixed inset-y-0 left-0 z-50 shadow-xl transition-transform duration-200 ease-out ${
+                mobileOpen ? "translate-x-0" : "-translate-x-full"
+              }`
+            : `sticky top-0 z-20 transition-[width] duration-200 ease-out ${
+                isCollapsed ? "w-16" : ""
+              }`
         }`}
-        style={{ width: isCollapsed ? "68px" : `${sidebarWidth}px` }}
+        style={{
+          width: isMobile
+            ? "min(280px, 85vw)"
+            : isCollapsed
+              ? "68px"
+              : `${sidebarWidth}px`,
+        }}
       >
-        <div className="h-14 border-b flex items-center justify-between px-3 gap-2 shrink-0">
-          {!isCollapsed ? (
+        <div className="h-16 md:h-14 border-b flex items-center justify-between px-3 gap-2 shrink-0">
+          {!mini ? (
             <>
               <Link
                 to="/beranda"
@@ -402,10 +439,18 @@ const updateCollapsed = useCallback(
               <button
                 type="button"
                 className="h-8 w-8 flex items-center justify-center rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 text-muted-foreground transition-colors shrink-0"
-                onClick={() => updateCollapsed(true)}
-                title="Tutup sidebar (Ctrl + /)"
+                onClick={() =>
+                  isMobile
+                    ? onMobileOpenChange?.(false)
+                    : updateCollapsed(true)
+                }
+                title={isMobile ? "Tutup menu" : "Tutup sidebar (Ctrl + /)"}
               >
-                <PanelLeftClose className="h-4 w-4" />
+                {isMobile ? (
+                  <X className="h-4 w-4" />
+                ) : (
+                  <PanelLeftClose className="h-4 w-4" />
+                )}
               </button>
             </>
           ) : (
@@ -434,10 +479,10 @@ const updateCollapsed = useCallback(
           <DropdownMenu>
             <DropdownMenuTrigger
               className={`w-full h-10 flex items-center rounded-lg border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors ${
-                isCollapsed ? "justify-center px-0" : "justify-between px-2.5 gap-2"
+                mini ? "justify-center px-0" : "justify-between px-2.5 gap-2"
               }`}
               title={
-                isCollapsed
+                mini
                   ? `${tenant?.name ?? "Semua Tenant / Guest"}${activeDepartment ? ` • ${activeDepartment.name}` : ""}`
                   : undefined
               }
@@ -452,7 +497,7 @@ const updateCollapsed = useCallback(
                 ) : (
                   <Building2 className="h-4 w-4 shrink-0 text-primary" />
                 )}
-                {!isCollapsed && (
+                {!mini && (
                   <div className="flex flex-col text-left min-w-0 leading-tight">
                     <span className="text-xs font-semibold truncate">
                       {tenant?.name ?? (user?.is_platform_admin ? "Platform (Semua)" : "Guest / Pilih Tenant")}
@@ -469,7 +514,7 @@ const updateCollapsed = useCallback(
                   </div>
                 )}
               </div>
-              {!isCollapsed && <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
+              {!mini && <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
             </DropdownMenuTrigger>
             <DropdownMenuContent side="right" align="start" className="w-72 max-h-96 overflow-y-auto">
               <DropdownMenuGroup>
@@ -553,7 +598,7 @@ const updateCollapsed = useCallback(
         </div>
 
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
-          {!isCollapsed && (
+          {!mini && (
             <p className="px-2.5 py-1 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
               Menu
             </p>
@@ -565,7 +610,7 @@ const updateCollapsed = useCallback(
               key={entry.path}
               entry={entry}
               isActive={isActive}
-              isCollapsed={isCollapsed}
+              isCollapsed={mini}
             />
           ))}
 
@@ -575,7 +620,7 @@ const updateCollapsed = useCallback(
               key={group.id}
               group={group}
               isActive={isActive}
-              isCollapsed={isCollapsed}
+              isCollapsed={mini}
               open={openGroups.includes(group.id) || activeGroupIds.has(group.id)}
               onOpenChange={(open) => toggleGroup(group.id, open)}
               badges={badgeCounters}
@@ -592,24 +637,24 @@ const updateCollapsed = useCallback(
         </div>
 
         <div className="p-2 border-t bg-zinc-50/75 dark:bg-zinc-900/50 space-y-1.5 shrink-0 flex flex-col">
-          {!isCollapsed ? (
+          {!mini ? (
             <div className="flex flex-col gap-1 justify-center">
-              {/* <LanguageToggle isCollapsed={isCollapsed} /> */}
-              {/* <ModeToggle isCollapsed={isCollapsed} /> */}
+              {/* <LanguageToggle isCollapsed={mini} /> */}
+              {/* <ModeToggle isCollapsed={mini} /> */}
             </div>
           ) : (
             <div className="flex flex-col gap-1.5">
-              {/* <LanguageToggle isCollapsed={isCollapsed} /> */}
-              {/* <ModeToggle isCollapsed={isCollapsed} /> */}
+              {/* <LanguageToggle isCollapsed={mini} /> */}
+              {/* <ModeToggle isCollapsed={mini} /> */}
             </div>
           )}
 
           <DropdownMenu>
             <DropdownMenuTrigger
               className={`w-full h-12 flex items-center rounded-lg ${
-                isCollapsed ? "justify-center px-0" : "justify-between px-2"
+                mini ? "justify-center px-0" : "justify-between px-2"
               } hover:bg-white dark:hover:bg-zinc-800 border border-transparent hover:border-zinc-200 dark:hover:border-zinc-700 transition-colors`}
-              title={isCollapsed ? user?.full_name : undefined}
+              title={mini ? user?.full_name : undefined}
             >
               <div className="flex items-center gap-2 min-w-0">
                 <Avatar className="h-7 w-7 shrink-0">
@@ -617,7 +662,7 @@ const updateCollapsed = useCallback(
                     {initialsFromName(user?.full_name ?? "?")}
                   </AvatarFallback>
                 </Avatar>
-                {!isCollapsed && (
+                {!mini && (
                   <div className="flex flex-col text-left truncate leading-tight">
                     <span className="text-xs font-semibold truncate">{user?.full_name ?? "Pengguna"}</span>
                     <span className="text-[10px] text-muted-foreground truncate">{user?.email}</span>
@@ -701,16 +746,16 @@ const updateCollapsed = useCallback(
             onClick={() => setShowLogoutDialog(true)}
             disabled={logoutMutation.isPending}
             className={`w-full h-8 flex items-center rounded-md text-xs font-medium text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/40 border border-red-200/60 dark:border-red-900/40 transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
-              isCollapsed ? "justify-center px-0" : "justify-start px-2.5 gap-2"
+              mini ? "justify-center px-0" : "justify-start px-2.5 gap-2"
             }`}
-            title={isCollapsed ? "Logout" : undefined}
+            title={mini ? "Logout" : undefined}
           >
             {logoutMutation.isPending ? (
-              <Spinner size="sm" showDots={false} />
+              <Spinner size="sm" />
             ) : (
               <LogOut className="h-3.5 w-3.5 shrink-0" />
             )}
-            {!isCollapsed && (
+            {!mini && (
               <span>{logoutMutation.isPending ? "Memproses..." : "Logout"}</span>
             )}
           </button>
@@ -718,7 +763,7 @@ const updateCollapsed = useCallback(
       </aside>
 
       <div
-        className="w-1 bg-transparent hover:bg-primary/20 cursor-col-resize active:bg-primary/40 transition-colors z-20"
+        className="hidden md:block w-1 bg-transparent hover:bg-primary/20 cursor-col-resize active:bg-primary/40 transition-colors z-20"
         onMouseDown={() => setIsResizing(true)}
       />
 
