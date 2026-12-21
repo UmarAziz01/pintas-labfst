@@ -14,7 +14,6 @@
 import { useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
-  Bell,
   CheckCheck,
   ExternalLink,
   Inbox,
@@ -111,62 +110,49 @@ export default function NotificationsPage() {
       <PageHeader
         title="Notifikasi"
         subtitle="Arsip seluruh notifikasi yang pernah Anda terima. Notifikasi disimpan permanen dan dapat dihapus manual."
-        icon={Bell}
         actions={
-          <>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => markAllRead.mutate()}
-              disabled={markAllRead.isPending}
-            >
-              <CheckCheck className="h-4 w-4" />
-              Tandai semua dibaca
-            </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={() => setConfirmAll(true)}
-              disabled={!meta?.total}
-            >
-              <Trash2 className="h-4 w-4" />
-              Hapus semua
-            </Button>
-          </>
+          <div className="flex flex-wrap items-center gap-2">
+            {SCOPE_TABS.map((tab) => (
+              <Button
+                key={tab.value}
+                variant={scope === tab.value ? "default" : "outline"}
+                size="sm"
+                onClick={() => changeScope(tab.value)}
+              >
+                {tab.label}
+              </Button>
+            ))}
+          </div>
         }
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        {SCOPE_TABS.map((tab) => (
-          <Button
-            key={tab.value}
-            variant={scope === tab.value ? "default" : "outline"}
-            size="sm"
-            onClick={() => changeScope(tab.value)}
-          >
-            {tab.label}
-          </Button>
-        ))}
-      </div>
-
       <Card>
         <CardContent className="space-y-4">
-          {items.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2">
-              <label className="flex cursor-pointer items-center gap-2 text-sm select-none">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 cursor-pointer accent-primary"
-                  checked={allOnPageSelected}
-                  ref={(el) => {
-                    if (el) el.indeterminate = !allOnPageSelected && selected.length > 0
-                  }}
-                  onChange={toggleAllOnPage}
-                />
-                {selected.length > 0
-                  ? `${selected.length} dipilih`
-                  : "Pilih semua di halaman ini"}
-              </label>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2">
+            <label className="flex cursor-pointer items-center gap-2 text-sm select-none">
+              <input
+                type="checkbox"
+                className="h-4 w-4 cursor-pointer accent-primary"
+                checked={allOnPageSelected}
+                ref={(el) => {
+                  if (el) el.indeterminate = !allOnPageSelected && selected.length > 0
+                }}
+                onChange={toggleAllOnPage}
+              />
+              {selected.length > 0
+                ? `${selected.length} dipilih`
+                : "Pilih semua di halaman ini"}
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => markAllRead.mutate()}
+                disabled={markAllRead.isPending || !meta?.total}
+              >
+                <CheckCheck className="h-4 w-4" />
+                Tandai semua dibaca
+              </Button>
               <Button
                 variant="destructive"
                 size="sm"
@@ -176,8 +162,17 @@ export default function NotificationsPage() {
                 <Trash2 className="h-4 w-4" />
                 Hapus terpilih
               </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => setConfirmAll(true)}
+                disabled={!meta?.total}
+              >
+                <Trash2 className="h-4 w-4" />
+                Hapus semua
+              </Button>
             </div>
-          )}
+          </div>
 
           {listQ.isLoading ? (
             <div className="flex justify-center py-10">

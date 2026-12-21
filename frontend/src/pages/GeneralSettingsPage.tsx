@@ -12,6 +12,7 @@ import {
   persistUserPreferences,
 } from "@/core/preferences/preferencesSync"
 import type { UserPreferences } from "@/core/auth/authStore"
+import { useLocalSoundMuted } from "@/features/notifications/hooks/useLocalSoundMuted"
 
 export default function GeneralSettingsPage() {
   const { language, setLanguage } = useLanguage()
@@ -26,6 +27,9 @@ export default function GeneralSettingsPage() {
     () =>
       usePintasAuthStore.getState().user?.preferences?.notification_sound ?? true,
   )
+
+  const { muted: localSoundMuted, setMuted: setLocalSoundMuted } =
+    useLocalSoundMuted()
 
   useEffect(() => {
     const onSync = (e: Event) => {
@@ -250,6 +254,24 @@ export default function GeneralSettingsPage() {
             onCheckedChange={(checked) =>
               persistUserPreferences({ notification_sound: checked })
             }
+          />
+        </div>
+
+        <div className="flex items-center justify-between">
+          <div>
+            <span className="text-sm font-medium text-zinc-900 dark:text-zinc-200">
+              {isEn ? "Sound on this browser only" : "Suara Dering di Browser Ini"}
+            </span>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              {isEn
+                ? "Turn the sound off only for the browser you are using now."
+                : "Matikan nada dering hanya di peramban yang sedang Anda gunakan."}
+            </p>
+          </div>
+          <Switch
+            checked={!localSoundMuted}
+            disabled={!notificationSound}
+            onCheckedChange={(checked) => setLocalSoundMuted(!checked)}
           />
         </div>
       </section>

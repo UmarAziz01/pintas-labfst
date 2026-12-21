@@ -1,7 +1,7 @@
 /**
  * @features/notifications/api/useNotificationRealtime
  *
- *Otak notifikasi realtime untuk seluruh aplikasi. Dipasang satu kali di
+ * Otak notifikasi realtime untuk seluruh aplikasi. Dipasang satu kali di
  * layout utama — bukan di komponen lonceng — supaya tidak ada dua koneksi SSE
  * dan bunyi dobel saat lonceng muncul di dua tempat (mobile dan desktop).
  *
@@ -10,9 +10,14 @@
  * 1. **SSE** — notifikasi in-app baru langsung sampai ke tab yang terbuka.
  * 2. **Web Push** — notifikasi native browser, tetap sampai walau tab ditutup.
  * 3. **Polling** — jaring pengaman bila SSE sempat terputus.
+ *
+ * Yang berubah seketika hanya **toast + nada dering**. Angka badge dan isi
+ * daftar sengaja tidak dioptimasi lebih dulu — keduanya menyusul lewat
+ * polling, supaya hitungan tidak meloncat-loncat saat notifikasi berdatangan
+ * dari beberapa kanal sekaligus.
  */
 
-import { useEffect, useMemo, useRef } from "react"
+import { useCallback, useEffect, useMemo, useRef } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { API_BASE_URL } from "@/core/api/client"
 import { queryKeys } from "@/core/api/queryKeys"
@@ -24,6 +29,9 @@ import type { InAppNotification } from "@/features/notifications/api/useNotifica
 import { playNotificationSound } from "@/features/notifications/lib/notificationSound"
 /** Nama event SSE yang dipakai backend. */
 const NOTIFICATION_EVENT = "notification"
+
+/** Batas jumlah ID notifikasi yang diingat, agar tidak tumbuh tanpa batas. */
+const ANNOUNCED_MEMORY = 100
 
 /**
  * Aktifkan notifikasi realtime untuk aplikasi yang sedang berjalan.
@@ -40,6 +48,31 @@ export function useNotificationRealtime(options: { enabled?: boolean } = {}) {
   const pushToast = useFeedbackStore((state) => state.pushToast)
   const { isAuthenticated, tenant } = usePintasAuthStore()
   const listQ = useNotifications({ enabled: enabled && isAuthenticated })
+
+  /** ID notifikasi yang sudah diumumkan (toast + nada) — cegah dobel. */
+  const announcedIds = useRef<string[]>([])
+
+  /**
+   * Umumkan notifikasi: toast + nada dering.
+   *
+   * Notifikasi yang sama hanya diumumkan sekali walau masuk lewat SSE dan
+   * polling di waktu yang berdekatan.
+   */
+  const announce = useCallback(
+    (item: InAppNotification) => {
+      if (announcedIds.current.includes(item.id)) return
+      announcedIds.current = [...announcedIds.current, item.id].slice(
+        -ANNOUNCED_MEMORY,
+      )
+      pushToast({
+        title: item.title,
+        message: item.body,
+        severity: "info",
+      })
+      playNotificationSound(item.id)
+    },
+    [pushToast],
+  )
 
   // ---------------------------------------------------------------- SSE
   useEffect(() => {
@@ -72,20 +105,9 @@ export function useNotificationRealtime(options: { enabled?: boolean } = {}) {
         read_at: null,
       }
 
-      // Tampilkan seketika di lonceng, lalu biarkan polling menyelaraskan
-      // data dengan server (supaya tidak ada yang tertinggal).
-      qc.setQueryData(
-        queryKeys.notifications.list(),
-        (old: { items: InAppNotification[]; meta: unknown } | undefined) => {
-          const list = old?.items ?? []
-          if (list.some((item) => item.id === incoming.id)) return old
-          return { items: [incoming, ...list], meta: old?.meta }
-        },
-      )
-      qc.setQueryData(queryKeys.notifications.unreadCount(), (old: number | undefined) =>
-        (old ?? 0) + 1,
-      )
-      void qc.invalidateQueries({ queryKey: queryKeys.notifications.all() })
+      // Toast + nada langsung. Angka badge dan daftar menunggu polling supaya
+      // hitungan tidak berdesakan saat beberapa notifikasi masuk bersamaan.
+      announce(incoming)
     }
 
     source.addEventListener(NOTIFICATION_EVENT, handleNotification as EventListener)
@@ -94,7 +116,7 @@ export function useNotificationRealtime(options: { enabled?: boolean } = {}) {
       source.removeEventListener(NOTIFICATION_EVENT, handleNotification as EventListener)
       source.close()
     }
-  }, [enabled, isAuthenticated, tenant?.slug, qc])
+  }, [enabled, isAuthenticated, tenant?.slug, announce])
 
   // ------------------------------------------- push dari service worker
   useEffect(() => {
@@ -128,11 +150,16 @@ export function useNotificationRealtime(options: { enabled?: boolean } = {}) {
     if (lastSeenId.current === latest.id) return
     lastSeenId.current = latest.id
     if (latest.is_read) return
-    pushToast({
-      title: latest.title,
-      message: latest.body,
-      severity: "info",
-    })
-    playNotificationSound(latest.id)
-  }, [items, pushToast])
+    announce(latest)
+  }, [items, announce])
+
+  // Jaga agar query cache tetap sinkron setelah notifikasi dihapus/dibaca
+  // dari tab lain.
+  useEffect(() => {
+    if (!enabled || !isAuthenticated) return
+    const interval = setInterval(() => {
+      void qc.invalidateQueries({ queryKey: queryKeys.notifications.all() })
+    }, 60_000)
+    return () => clearInterval(interval)
+  }, [enabled, isAuthenticated, qc])
 }

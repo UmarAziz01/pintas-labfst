@@ -7,8 +7,7 @@
  */
 
 import { useMemo } from "react"
-import { useNavigate } from "react-router-dom"
-import { Bell, CheckCheck, List } from "lucide-react"
+import { Bell, CheckCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -28,8 +27,6 @@ import { PushNotificationToggle } from "@/features/notifications/components/Push
 import { relativeTime } from "@/features/notifications/lib/notificationTime"
 
 export function NotificationBell() {
-  const navigate = useNavigate()
-
   const countQ = useUnreadNotificationCount()
   const listQ = useNotifications()
   const markRead = useMarkNotificationRead()
@@ -86,7 +83,6 @@ export function NotificationBell() {
                 key={item.id}
                 onClick={() => {
                   if (!item.is_read) markRead.mutate(item.id)
-                  if (item.link) navigate(item.link)
                 }}
                 className={`flex-col items-start gap-0.5 px-3 py-2 ${
                   item.is_read ? "" : "bg-primary/8"
@@ -119,15 +115,8 @@ export function NotificationBell() {
         <DropdownMenuSeparator className="my-0" />
         <PushNotificationToggle />
         <DropdownMenuSeparator className="my-0" />
-        <NotificationSoundToggle />
-        <DropdownMenuSeparator className="my-0" />
-        <DropdownMenuItem
-          onClick={() => navigate("/notifikasi")}
-          className="justify-center text-xs font-medium"
-        >
-          <List className="h-3.5 w-3.5" />
-          Lihat semua notifikasi
-        </DropdownMenuItem>
+        <NotificationSoundToggle scope="local" />
+        <NotificationSoundToggle scope="global" />
       </DropdownMenuContent>
     </DropdownMenu>
   )

@@ -9,15 +9,26 @@
  * menekan tombol "Aktifkan notifikasi browser", interaksi tersebut sudah
  * membuka izin pemutaran untuk halaman ini.
  *
- * Pengguna bisa mematikan nada lewat preferensi ``notification_sound``;
- * pemutar di sini menghormati preferensi itu sehingga bunyi benar-benar
- * berhenti begitu sakelarnya dimatikan.
+ * Suara punya dua lapis kendali:
+ *
+ * - **Global** — preferensi ``notification_sound`` di backend; berlaku di
+ *   semua perangkat yang memakai akun ini.
+ * - **Lokal** — ``notification-sound-muted`` di localStorage; hanya berlaku
+ *   di browser ini.
+ *
+ * Suara berbunyi hanya bila keduanya mengizinkan.
  */
 
 import { usePintasAuthStore } from "@/core/auth/authStore"
 
 /** Lokasi file nada dering. */
 export const NOTIFICATION_SOUND_URL = "/sounds/notification-chime.wav"
+
+/** Kunci localStorage untuk mute lokal (per browser). */
+export const LOCAL_SOUND_MUTE_KEY = "notification-sound-muted"
+
+/** Event yang disiarkan saat mute lokal berubah (tab yang sama). */
+export const LOCAL_SOUND_MUTE_EVENT = "pintas-local-sound-mute"
 
 /** ID notifikasi terakhir yang sudah berbunyi — mencegah bunyi dobel. */
 let lastPlayedId: string | null = null
@@ -28,6 +39,33 @@ let audio: HTMLAudioElement | null = null
 /** Volume pemutaran (0-1). */
 const VOLUME = 0.65
 
+/** Apakah suara dibisukan khusus di browser ini? */
+export function isLocalSoundMuted(): boolean {
+  if (typeof window === "undefined") return false
+  try {
+    return window.localStorage.getItem(LOCAL_SOUND_MUTE_KEY) === "true"
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Bisukan (atau aktifkan kembali) suara di browser ini saja.
+ *
+ * Tidak menyentuh backend — preferensi global di akun tetap apa adanya.
+ */
+export function setLocalSoundMuted(muted: boolean): void {
+  if (typeof window === "undefined") return
+  try {
+    window.localStorage.setItem(LOCAL_SOUND_MUTE_KEY, String(muted))
+  } catch {
+    /* ignore storage errors */
+  }
+  window.dispatchEvent(
+    new CustomEvent(LOCAL_SOUND_MUTE_EVENT, { detail: muted }),
+  )
+}
+
 /**
  * Apakah pengguna mengizinkan nada dering.
  *
@@ -36,7 +74,8 @@ const VOLUME = 0.65
  */
 export function isNotificationSoundEnabled(): boolean {
   const prefs = usePintasAuthStore.getState().user?.preferences
-  return prefs?.notification_sound ?? true
+  const globalEnabled = prefs?.notification_sound ?? true
+  return globalEnabled && !isLocalSoundMuted()
 }
 
 /**

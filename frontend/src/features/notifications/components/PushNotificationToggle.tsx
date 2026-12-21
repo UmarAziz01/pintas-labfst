@@ -11,14 +11,16 @@
 import { BellRing, BellOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useFeedbackStore } from "@/core/feedback/feedbackStore"
-import { persistUserPreferences } from "@/core/preferences/preferencesSync"
 import {
   usePushPublicKey,
   usePushState,
   useRegisterPushSubscription,
   useUnregisterPushSubscription,
 } from "@/features/notifications/api/usePushNotifications"
-import { unlockNotificationAudio } from "@/features/notifications/lib/notificationSound"
+import {
+  setLocalSoundMuted,
+  unlockNotificationAudio,
+} from "@/features/notifications/lib/notificationSound"
 
 export function PushNotificationToggle() {
   const pushToast = useFeedbackStore((state) => state.pushToast)
@@ -53,7 +55,9 @@ export function PushNotificationToggle() {
       unlockNotificationAudio()
       await register.mutateAsync(publicKeyQ.data.public_key)
       await refresh()
-      persistUserPreferences({ notification_sound: true })
+      // Menyalakan notifikasi browser di peramban ini ikut menyalakan kembali
+      // nada dering di peramban ini saja.
+      setLocalSoundMuted(false)
       pushToast({
         title: "Notifikasi browser aktif",
         message: "Anda akan menerima notifikasi meskipun tab ini tidak terbuka.",
@@ -72,8 +76,9 @@ export function PushNotificationToggle() {
     try {
       await unregister.mutateAsync()
       await refresh()
-      // Mematikan notifikasi browser ikut mematikan nada dering.
-      persistUserPreferences({ notification_sound: false })
+      // Mematikan notifikasi browser di peramban ini ikut mematikan nada dering
+      // di peramban ini saja (preferensi global tidak terpengaruh).
+      setLocalSoundMuted(true)
       pushToast({
         title: "Notifikasi browser dimatikan",
         message: "Notifikasi hanya tampil di dalam aplikasi.",
