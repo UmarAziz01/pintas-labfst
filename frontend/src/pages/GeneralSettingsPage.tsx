@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react"
-import { Sun, Moon, Laptop, RotateCcw, Check, Palette, Globe } from "lucide-react"
+import { Sun, Moon, Laptop, RotateCcw, Check, Palette, Globe, BellRing } from "lucide-react"
 import { useTheme } from "@/components/providers/theme-provider"
 import { Switch } from "@/components/ui/switch"
 import { Button } from "@/components/ui/button"
 import { useLanguage } from "@/components/providers/language-provider"
 import { PageHeader } from "@/components/PageHeader"
 import { useCustomTheme, PRESETS } from "@/hooks/use-custom-theme"
-import { DEFAULT_USER_PREFERENCES } from "@/core/auth/authStore"
+import { DEFAULT_USER_PREFERENCES, usePintasAuthStore } from "@/core/auth/authStore"
 import {
   PREFERENCES_SYNC_EVENT,
   persistUserPreferences,
@@ -22,11 +22,19 @@ export default function GeneralSettingsPage() {
     () => localStorage.getItem("sidebar-collapsed") === "true",
   )
 
+  const [notificationSound, setNotificationSound] = useState(
+    () =>
+      usePintasAuthStore.getState().user?.preferences?.notification_sound ?? true,
+  )
+
   useEffect(() => {
     const onSync = (e: Event) => {
       const detail = (e as CustomEvent<UserPreferences>).detail
       if (typeof detail?.sidebar_collapsed === "boolean") {
         setIsCollapsed(detail.sidebar_collapsed)
+      }
+      if (typeof detail?.notification_sound === "boolean") {
+        setNotificationSound(detail.notification_sound)
       }
     }
     window.addEventListener(PREFERENCES_SYNC_EVENT, onSync)
@@ -212,6 +220,37 @@ export default function GeneralSettingsPage() {
               {customHex.toUpperCase()}
             </span>
           </div>
+        </div>
+      </section>
+
+      {/* Notifikasi */}
+      <section className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 space-y-4">
+        <div>
+          <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+            <BellRing className="h-4 w-4 text-primary" /> {isEn ? "Notifications" : "Notifikasi"}
+          </h2>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+            {isEn
+              ? "Choose whether a sound plays when a new notification arrives."
+              : "Atur apakah nada dering berbunyi saat notifikasi baru masuk."}
+          </p>
+        </div>
+
+        <div className="flex items-center justify-between">
+          <div>
+            <span className="text-sm font-medium text-zinc-900 dark:text-zinc-200">
+              {isEn ? "Notification Sound" : "Suara Dering Notifikasi"}
+            </span>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              {isEn ? "Applies to all of your devices." : "Berlaku di semua perangkat Anda."}
+            </p>
+          </div>
+          <Switch
+            checked={notificationSound}
+            onCheckedChange={(checked) =>
+              persistUserPreferences({ notification_sound: checked })
+            }
+          />
         </div>
       </section>
 

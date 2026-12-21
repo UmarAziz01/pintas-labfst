@@ -22,7 +22,6 @@ import { getActiveTenantSlug } from "@/core/tenant/tenantResolver"
 import { useNotifications } from "@/features/notifications/api/useNotifications"
 import type { InAppNotification } from "@/features/notifications/api/useNotifications"
 import { playNotificationSound } from "@/features/notifications/lib/notificationSound"
-
 /** Nama event SSE yang dipakai backend. */
 const NOTIFICATION_EVENT = "notification"
 
@@ -77,17 +76,16 @@ export function useNotificationRealtime(options: { enabled?: boolean } = {}) {
       // data dengan server (supaya tidak ada yang tertinggal).
       qc.setQueryData(
         queryKeys.notifications.list(),
-        (old: InAppNotification[] | undefined) => {
-          const list = old ?? []
-          if (list.some((item) => item.id === incoming.id)) return list
-          return [incoming, ...list]
+        (old: { items: InAppNotification[]; meta: unknown } | undefined) => {
+          const list = old?.items ?? []
+          if (list.some((item) => item.id === incoming.id)) return old
+          return { items: [incoming, ...list], meta: old?.meta }
         },
       )
       qc.setQueryData(queryKeys.notifications.unreadCount(), (old: number | undefined) =>
         (old ?? 0) + 1,
       )
-      void qc.invalidateQueries({ queryKey: queryKeys.notifications.list() })
-      void qc.invalidateQueries({ queryKey: queryKeys.notifications.unreadCount() })
+      void qc.invalidateQueries({ queryKey: queryKeys.notifications.all() })
     }
 
     source.addEventListener(NOTIFICATION_EVENT, handleNotification as EventListener)
@@ -117,7 +115,7 @@ export function useNotificationRealtime(options: { enabled?: boolean } = {}) {
   }, [enabled, isAuthenticated])
 
   // ------------------------------------------- toast + nada dering
-  const items = useMemo(() => listQ.data ?? [], [listQ.data])
+  const items = useMemo(() => listQ.data?.items ?? [], [listQ.data])
   const lastSeenId = useRef<string | null>(null)
   useEffect(() => {
     const latest = items[0]

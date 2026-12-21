@@ -7,6 +7,7 @@ export interface UserPreferences {
   theme_preset: string
   theme_color: string
   sidebar_collapsed: boolean
+  notification_sound: boolean
 }
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
@@ -15,6 +16,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   theme_preset: "blue",
   theme_color: "#2563eb",
   sidebar_collapsed: false,
+  notification_sound: true,
 }
 
 export interface AuthUser {

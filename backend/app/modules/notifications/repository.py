@@ -4,10 +4,11 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.common.utils import WIB
 from app.modules.notifications.models import (
     CHANNEL_IN_APP,
     DEFAULT_MAX_ATTEMPTS,
@@ -17,6 +18,28 @@ from app.modules.notifications.models import (
     NotificationOutbox,
     PushSubscription,
 )
+
+#: Seluruh notifikasi, termasuk yang sudah dibaca.
+SCOPE_ALL = "all"
+#: Hanya notifikasi yang belum dibaca.
+SCOPE_UNREAD = "unread"
+#: Hanya notifikasi yang diterima hari ini (WIB).
+SCOPE_TODAY = "today"
+#: Notifikasi yang belum dibaca ATAU diterima hari ini — dipakai lonceng.
+SCOPE_BELL = "bell"
+NOTIFICATION_SCOPES = (SCOPE_ALL, SCOPE_UNREAD, SCOPE_TODAY, SCOPE_BELL)
+
+
+def today_start_utc(now: datetime | None = None) -> datetime:
+    """Batas awal hari ini dalam UTC, dihitung dari tengah malam WIB.
+
+    Notifikasi disimpan dengan ``timestamptz`` (UTC), sedangkan "hari ini"
+    dimaksudkan menurut waktu Indonesia Barat.
+    """
+    local = (now or datetime.now(UTC)).astimezone(WIB)
+    start_local = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    return start_local.astimezone(UTC)
+
 
 
 class OutboxRepository:
@@ -190,17 +213,34 @@ class InAppNotificationRepository:
         tenant_id: uuid.UUID,
         user_id: uuid.UUID,
         *,
-        only_unread: bool = False,
+        scope: str = SCOPE_ALL,
         offset: int = 0,
         limit: int = 20,
     ) -> tuple[list[InAppNotification], int]:
-        """Daftar notifikasi milik satu user beserta totalnya."""
+        """Daftar notifikasi milik satu user beserta totalnya.
+
+        ``scope`` menentukan potongan notifikasi yang dikembalikan:
+
+        * ``all`` — seluruh arsip notifikasi.
+        * ``unread`` — yang belum dibaca saja.
+        * ``today`` — yang diterima hari ini (WIB).
+        * ``bell`` — belum dibaca ATAU diterima hari ini (isi dropdown lonceng).
+        """
         filters = [
             InAppNotification.tenant_id == tenant_id,
             InAppNotification.user_id == user_id,
         ]
-        if only_unread:
+        if scope == SCOPE_UNREAD:
             filters.append(InAppNotification.is_read.is_(False))
+        elif scope == SCOPE_TODAY:
+            filters.append(InAppNotification.created_at >= today_start_utc())
+        elif scope == SCOPE_BELL:
+            filters.append(
+                or_(
+                    InAppNotification.is_read.is_(False),
+                    InAppNotification.created_at >= today_start_utc(),
+                )
+            )
 
         count_stmt = select(func.count()).select_from(InAppNotification).where(*filters)
         total = int((await self.db.execute(count_stmt)).scalar_one() or 0)
@@ -246,7 +286,9 @@ class InAppNotificationRepository:
         now: datetime,
     ) -> int:
         """Tandai semua notifikasi milik user sebagai sudah dibaca."""
-        rows, _ = await self.list_for_user(tenant_id, user_id, only_unread=True, limit=1000)
+        rows, _ = await self.list_for_user(
+            tenant_id, user_id, scope=SCOPE_UNREAD, limit=1000
+        )
         for row in rows:
             row.is_read = True
             row.read_at = now
@@ -265,6 +307,28 @@ class InAppNotificationRepository:
             )
         )
         return int((await self.db.execute(stmt)).scalar_one() or 0)
+
+    async def delete_for_user(
+        self,
+        tenant_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        notification_ids: list[uuid.UUID] | None = None,
+    ) -> int:
+        """Hapus notifikasi milik user.
+
+        ``notification_ids`` Kosongkan seluruh arsip notifikasi miliknya;
+        isi dengan daftar id untuk menghapus hanya notifikasi tersebut.
+        """
+        stmt = delete(InAppNotification).where(
+            InAppNotification.tenant_id == tenant_id,
+            InAppNotification.user_id == user_id,
+        )
+        if notification_ids is not None:
+            stmt = stmt.where(InAppNotification.id.in_(notification_ids))
+        result = await self.db.execute(stmt)
+        await self.db.flush()
+        return int(result.rowcount or 0)
 
     async def purge_old(self, *, older_than: datetime) -> int:
         """Hapus notifikasi in-app lama (dipakai worker cleanup)."""

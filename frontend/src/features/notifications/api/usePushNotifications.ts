@@ -197,10 +197,15 @@ export function useUnregisterPushSubscription() {
     mutationFn: async () => {
       const subscription = await getCurrentPushSubscription()
       if (!subscription) return
-      await apiClient.post("/notifications/push/unsubscribe", {
-        endpoint: subscription.endpoint,
-      })
-      await subscription.unsubscribe()
+      // Subscription lokal harus selalu dilepas, walau permintaan ke server
+      // gagal — kalau tidak, push (dan bunyinya) tetap masuk ke peramban.
+      try {
+        await apiClient.post("/notifications/push/unsubscribe", {
+          endpoint: subscription.endpoint,
+        })
+      } finally {
+        await subscription.unsubscribe()
+      }
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.notifications.pushSubscriptions() })

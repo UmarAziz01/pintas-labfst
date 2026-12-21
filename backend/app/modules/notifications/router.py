@@ -29,7 +29,10 @@ from app.modules.notifications.models import (
     serialize_email_log,
     serialize_in_app_notification,
 )
-from app.modules.notifications.repository import InAppNotificationRepository
+from app.modules.notifications.repository import (
+    NOTIFICATION_SCOPES,
+    InAppNotificationRepository,
+)
 from app.modules.notifications.service import NotificationService
 
 router = APIRouter()
@@ -156,15 +159,27 @@ async def list_my_notifications(
     tenant_ctx: Annotated[TenantContext, Depends(resolve_optional_tenant)],
     db: Annotated[AsyncSession, Depends(get_db)],
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
-    only_unread: Annotated[bool, Query()] = False,
+    scope: Annotated[str, Query()] = "all",
 ) -> dict:
-    """Daftar notifikasi in-app milik pengguna yang sedang login."""
+    """Daftar notifikasi in-app milik pengguna yang sedang login.
+
+    ``scope`` memilih potongan notifikasi:
+
+    * ``all`` — seluruh arsip (dipakai halaman notifikasi).
+    * ``unread`` — yang belum dibaca saja.
+    * ``today`` — yang diterima hari ini (WIB).
+    * ``bell`` — belum dibaca ATAU diterima hari ini (isi dropdown lonceng).
+    """
     tenant_id = _own_tenant_id(tenant_ctx, current_user)
     user_id = _own_user_id(current_user)
+    if scope not in NOTIFICATION_SCOPES:
+        raise BadRequestError(
+            "Scope notifikasi tidak dikenal. Pilihan: " + ", ".join(NOTIFICATION_SCOPES)
+        )
     rows, total = await InAppNotificationRepository(db).list_for_user(
         tenant_id,
         user_id,
-        only_unread=only_unread,
+        scope=scope,
         offset=pagination.offset,
         limit=pagination.limit,
     )
@@ -183,7 +198,7 @@ async def unread_count(
     tenant_ctx: Annotated[TenantContext, Depends(resolve_optional_tenant)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> dict:
-    """Jumlah notifikasi in-app yang belum dibaca."""
+    """Jumlah notifikasi in-app yang belum dibaca (angka pada badge lonceng)."""
     tenant_id = _own_tenant_id(tenant_ctx, current_user)
     user_id = _own_user_id(current_user)
     count = await InAppNotificationRepository(db).count_unread(tenant_id, user_id)
@@ -228,6 +243,43 @@ async def mark_notification_read(
     return success_response(
         data=serialize_in_app_notification(row),
         message="Notification marked as read.",
+    )
+
+
+class DeleteNotificationsRequest(BaseModel):
+    """Permintaan hapus notifikasi.
+
+    ``ids`` kosongkan berarti hapus seluruh arsip notifikasi pengguna.
+    """
+
+    ids: list[uuid.UUID] = Field(default_factory=list)
+
+
+@router.delete("")
+async def delete_my_notifications(
+    payload: DeleteNotificationsRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_optional_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Hapus notifikasi milik pengguna: terpilih saja, atau seluruh arsip."""
+    tenant_id = _own_tenant_id(tenant_ctx, current_user)
+    user_id = _own_user_id(current_user)
+    repo = InAppNotificationRepository(db)
+    if payload.ids:
+        removed = await repo.delete_for_user(
+            tenant_id, user_id, notification_ids=payload.ids
+        )
+    else:
+        removed = await repo.delete_for_user(tenant_id, user_id)
+    await db.commit()
+    return success_response(
+        data={"removed": removed},
+        message=(
+            f"{removed} notifikasi dihapus."
+            if removed
+            else "Tidak ada notifikasi yang dihapus."
+        ),
     )
 
 

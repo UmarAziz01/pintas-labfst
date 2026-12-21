@@ -6,11 +6,13 @@ Yang dibersihkan:
 * ``service_request_approval_tokens`` yang kedaluwarsa (dibaca saja).
 * ``sessions`` yang kedaluwarsa atau dicabut.
 * ``storage_shares`` yang kedaluwarsa.
-* Data lama berkala: jejak email, baris outbox yang selesai, notifikasi in-app
-  yang sudah dibaca.
+* Data lama berkala: jejak email dan baris outbox yang selesai.
 
 Modul ``auth``, ``service_requests``, dan ``storage`` **tidak** dimodifikasi —
 tabelnya hanya dibaca.
+
+Notifikasi in-app tidak ikut dibersihkan: arsip notifikasi disimpan selamanya
+dan dihapus manual oleh pengguna dari halaman notifikasi.
 """
 
 import asyncio
@@ -22,7 +24,7 @@ from sqlalchemy import delete
 
 from app.core.database import async_session_maker
 from app.modules.auth.models import PasswordResetToken, Session
-from app.modules.notifications.models import EmailLog, InAppNotification, NotificationOutbox
+from app.modules.notifications.models import EmailLog, NotificationOutbox
 from app.modules.service_requests.models import ServiceRequestApprovalToken
 from app.modules.storage.models import StorageShare
 from app.workers.base import WorkerConfig, run_worker, tick_generator
@@ -84,15 +86,6 @@ async def _delete_old_outbox(db, cutoff: datetime) -> int:
     return int(result.rowcount or 0)
 
 
-async def _delete_old_notifications(db, cutoff: datetime) -> int:
-    stmt = delete(InAppNotification).where(
-        InAppNotification.is_read.is_(True),
-        InAppNotification.created_at < cutoff,
-    )
-    result = await db.execute(stmt)
-    return int(result.rowcount or 0)
-
-
 async def cleanup_once(
     *,
     now: datetime | None = None,
@@ -111,7 +104,6 @@ async def cleanup_once(
             ("storage_shares", lambda: _delete_expired_shares(db, moment)),
             ("email_logs", lambda: _delete_old_email_logs(db, cutoff)),
             ("outbox", lambda: _delete_old_outbox(db, cutoff)),
-            ("notifications", lambda: _delete_old_notifications(db, cutoff)),
         ):
             try:
                 result[key] = await handler()

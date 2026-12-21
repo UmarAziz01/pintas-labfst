@@ -19,6 +19,7 @@ import type { ComponentType } from "react"
 import {
   Activity,
   AppWindow,
+  Bell,
   Boxes,
   Building2,
   CalendarClock,
@@ -94,6 +95,13 @@ export interface NavGroup {
  */
 export const PERSONAL_ITEMS: NavItem[] = [
   { label: "Beranda", path: "/beranda", icon: LayoutDashboard },
+  {
+    label: "Notifikasi",
+    path: "/notifikasi",
+    icon: Bell,
+    badgeKey: "notifications.unread",
+    hint: "Arsip seluruh notifikasi yang pernah Anda terima",
+  },
   {
     label: "Profil",
     path: "/profil",

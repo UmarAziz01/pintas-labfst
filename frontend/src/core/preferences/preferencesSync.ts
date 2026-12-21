@@ -15,12 +15,14 @@ const LANGUAGE_KEY = "onegate-ui-lang"
 const PRESET_KEY = "onegate-theme-preset"
 const CUSTOM_KEY = "onegate-custom-primary"
 const SIDEBAR_KEY = "sidebar-collapsed"
+const NOTIFICATION_SOUND_KEY = "notification-sound"
 const STORAGE_PREF_KEYS = new Set([
   THEME_KEY,
   LANGUAGE_KEY,
   PRESET_KEY,
   CUSTOM_KEY,
   SIDEBAR_KEY,
+  NOTIFICATION_SOUND_KEY,
 ])
 
 interface CrossTabMessage {
@@ -59,6 +61,7 @@ export function applyPreferencesToDom(raw?: Partial<UserPreferences> | null): Us
       window.localStorage.setItem(PRESET_KEY, prefs.theme_preset)
       window.localStorage.setItem(CUSTOM_KEY, prefs.theme_color)
       window.localStorage.setItem(SIDEBAR_KEY, String(prefs.sidebar_collapsed))
+      window.localStorage.setItem(NOTIFICATION_SOUND_KEY, String(prefs.notification_sound))
     } catch {
       /* ignore storage errors */
     }
@@ -86,12 +89,15 @@ function readPreferencesFromStorage(): UserPreferences {
     const theme_preset = window.localStorage.getItem(PRESET_KEY)
     const theme_color = window.localStorage.getItem(CUSTOM_KEY)
     const sidebar_collapsed = window.localStorage.getItem(SIDEBAR_KEY) === "true"
+    const notification_sound =
+      window.localStorage.getItem(NOTIFICATION_SOUND_KEY) !== "false"
     return {
       theme: theme === "light" || theme === "dark" || theme === "system" ? theme : "system",
       language: language === "en" || language === "id" ? language : "id",
       theme_preset: theme_preset || DEFAULT_USER_PREFERENCES.theme_preset,
       theme_color: theme_color || DEFAULT_USER_PREFERENCES.theme_color,
       sidebar_collapsed,
+      notification_sound,
     }
   } catch {
     return DEFAULT_USER_PREFERENCES

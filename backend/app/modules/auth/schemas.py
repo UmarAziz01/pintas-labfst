@@ -84,6 +84,7 @@ class UserPreferences(BaseModel):
     theme_preset: str = Field(default="blue", max_length=50)
     theme_color: str = Field(default="#2563eb", pattern=r"^#[0-9a-fA-F]{6}$")
     sidebar_collapsed: bool = False
+    notification_sound: bool = True
 
 
 class UserPreferencesUpdate(BaseModel):
@@ -94,6 +95,7 @@ class UserPreferencesUpdate(BaseModel):
     theme_preset: str | None = Field(default=None, max_length=50)
     theme_color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     sidebar_collapsed: bool | None = None
+    notification_sound: bool | None = None
 
 
 class AuthUserInfo(BaseModel):

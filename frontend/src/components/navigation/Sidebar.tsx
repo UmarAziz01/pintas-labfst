@@ -52,6 +52,7 @@ import { useEffectivePermissions } from "@/core/auth/useEffectivePermissions"
 import { useWorkspaces, type WorkspaceTenant } from "@/core/auth/useWorkspaces"
 import { useNavBadgeCounters } from "@/features/service-requests/api/useNavBadgeCounters"
 import { NotificationBell } from "@/features/notifications/components/NotificationBell"
+import { useUnreadNotificationCount } from "@/features/notifications/api/useNotifications"
 import { useJoinTenant, useLogout } from "@/features/auth/api/useAuthMutations"
 import { normalizeApiError } from "@/core/api/errorHandler"
 import { Input } from "@/components/ui/input"
@@ -147,6 +148,8 @@ export default function Sidebar({
   const permissionsLoaded = effectivePermissions !== undefined
   /** Angka badge sidebar (jumlah pengajuan layanan per kategori). */
   const badgeCounters = useNavBadgeCounters()
+  /** Badge notifikasi: jumlah notifikasi yang belum dibaca. */
+  const unreadNotifications = useUnreadNotificationCount()
 
   const handleLogout = async () => {
     setShowLogoutDialog(false)
@@ -608,13 +611,20 @@ const updateCollapsed = useCallback(
             </p>
           )}
 
-          {/* Item personal (Beranda, Profil) — selalu tersedia */}
+          {/* Item personal (Beranda, Notifikasi, Profil) — selalu tersedia */}
           {filteredPersonal.map((entry) => (
             <SidebarLink
               key={entry.path}
               entry={entry}
               isActive={isActive}
               isCollapsed={mini}
+              badgeCount={
+                entry.badgeKey === "notifications.unread"
+                  ? unreadNotifications.data
+                  : entry.badgeKey
+                    ? badgeCounters[entry.badgeKey]
+                    : undefined
+              }
             />
           ))}
 

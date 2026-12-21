@@ -11,12 +11,14 @@
 import { BellRing, BellOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useFeedbackStore } from "@/core/feedback/feedbackStore"
+import { persistUserPreferences } from "@/core/preferences/preferencesSync"
 import {
   usePushPublicKey,
   usePushState,
   useRegisterPushSubscription,
   useUnregisterPushSubscription,
 } from "@/features/notifications/api/usePushNotifications"
+import { unlockNotificationAudio } from "@/features/notifications/lib/notificationSound"
 
 export function PushNotificationToggle() {
   const pushToast = useFeedbackStore((state) => state.pushToast)
@@ -47,8 +49,11 @@ export function PushNotificationToggle() {
         await refresh()
         return
       }
+      // Klik pengguna membuka izin pemutaran audio untuk halaman ini.
+      unlockNotificationAudio()
       await register.mutateAsync(publicKeyQ.data.public_key)
       await refresh()
+      persistUserPreferences({ notification_sound: true })
       pushToast({
         title: "Notifikasi browser aktif",
         message: "Anda akan menerima notifikasi meskipun tab ini tidak terbuka.",
@@ -67,6 +72,8 @@ export function PushNotificationToggle() {
     try {
       await unregister.mutateAsync()
       await refresh()
+      // Mematikan notifikasi browser ikut mematikan nada dering.
+      persistUserPreferences({ notification_sound: false })
       pushToast({
         title: "Notifikasi browser dimatikan",
         message: "Notifikasi hanya tampil di dalam aplikasi.",

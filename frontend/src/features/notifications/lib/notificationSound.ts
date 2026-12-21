@@ -8,7 +8,13 @@
  * interaksi pengguna. Karena nada ini hanya berbunyi setelah pengguna
  * menekan tombol "Aktifkan notifikasi browser", interaksi tersebut sudah
  * membuka izin pemutaran untuk halaman ini.
+ *
+ * Pengguna bisa mematikan nada lewat preferensi ``notification_sound``;
+ * pemutar di sini menghormati preferensi itu sehingga bunyi benar-benar
+ * berhenti begitu sakelarnya dimatikan.
  */
+
+import { usePintasAuthStore } from "@/core/auth/authStore"
 
 /** Lokasi file nada dering. */
 export const NOTIFICATION_SOUND_URL = "/sounds/notification-chime.wav"
@@ -23,12 +29,24 @@ let audio: HTMLAudioElement | null = null
 const VOLUME = 0.65
 
 /**
+ * Apakah pengguna mengizinkan nada dering.
+ *
+ * Dibaca langsung dari store supaya perubahan sakelar langsung berlaku tanpa
+ * perlu memuat ulang halaman.
+ */
+export function isNotificationSoundEnabled(): boolean {
+  const prefs = usePintasAuthStore.getState().user?.preferences
+  return prefs?.notification_sound ?? true
+}
+
+/**
  * Bunyi nada dering.
  *
  * `notificationId` dipakai sebagai penanda: notifikasi yang sama tidak akan
  * berbunyi dua kali walau masuk lewat SSE dan Web Push sekaligus.
  */
 export function playNotificationSound(notificationId?: string | null): void {
+  if (!isNotificationSoundEnabled()) return
   if (notificationId && notificationId === lastPlayedId) return
   if (notificationId) lastPlayedId = notificationId
 

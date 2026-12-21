@@ -8,7 +8,7 @@
 
 import { useMemo } from "react"
 import { useNavigate } from "react-router-dom"
-import { Bell, CheckCheck } from "lucide-react"
+import { Bell, CheckCheck, List } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -23,22 +23,9 @@ import {
   useNotifications,
   useUnreadNotificationCount,
 } from "@/features/notifications/api/useNotifications"
+import { NotificationSoundToggle } from "@/features/notifications/components/NotificationSoundToggle"
 import { PushNotificationToggle } from "@/features/notifications/components/PushNotificationToggle"
-
-function relativeTime(iso: string | null): string {
-  if (!iso) return ""
-  const then = new Date(iso).getTime()
-  if (Number.isNaN(then)) return ""
-  const diff = Date.now() - then
-  const minutes = Math.floor(diff / 60_000)
-  if (minutes < 1) return "Baru saja"
-  if (minutes < 60) return `${minutes} menit lalu`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours} jam lalu`
-  const days = Math.floor(hours / 24)
-  if (days < 30) return `${days} hari lalu`
-  return new Date(iso).toLocaleDateString("id-ID", { dateStyle: "medium" })
-}
+import { relativeTime } from "@/features/notifications/lib/notificationTime"
 
 export function NotificationBell() {
   const navigate = useNavigate()
@@ -49,7 +36,7 @@ export function NotificationBell() {
   const markAllRead = useMarkAllNotificationsRead()
 
   const unread = countQ.data ?? 0
-  const items = useMemo(() => listQ.data ?? [], [listQ.data])
+  const items = useMemo(() => listQ.data?.items ?? [], [listQ.data])
 
   return (
     <DropdownMenu>
@@ -101,11 +88,19 @@ export function NotificationBell() {
                   if (!item.is_read) markRead.mutate(item.id)
                   if (item.link) navigate(item.link)
                 }}
-                className="flex-col items-start gap-0.5 px-3 py-2"
+                className={`flex-col items-start gap-0.5 px-3 py-2 ${
+                  item.is_read ? "" : "bg-primary/8"
+                }`}
               >
                 <span
-                  className={`text-xs font-medium ${item.is_read ? "text-muted-foreground" : "text-foreground"}`}
+                  className={`flex items-center gap-1.5 text-xs font-medium ${item.is_read ? "text-muted-foreground" : "font-semibold text-foreground"}`}
                 >
+                  {!item.is_read && (
+                    <span
+                      aria-hidden
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
+                    />
+                  )}
                   {item.title}
                 </span>
                 {item.body && (
@@ -123,6 +118,16 @@ export function NotificationBell() {
 
         <DropdownMenuSeparator className="my-0" />
         <PushNotificationToggle />
+        <DropdownMenuSeparator className="my-0" />
+        <NotificationSoundToggle />
+        <DropdownMenuSeparator className="my-0" />
+        <DropdownMenuItem
+          onClick={() => navigate("/notifikasi")}
+          className="justify-center text-xs font-medium"
+        >
+          <List className="h-3.5 w-3.5" />
+          Lihat semua notifikasi
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )

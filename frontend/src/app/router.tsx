@@ -85,6 +85,9 @@ const PublicTicketTrackerPage = lazy(
   () => import("@/features/service-requests/pages/PublicTicketTrackerPage"),
 )
 
+const NotificationsPage = lazy(
+  () => import("@/features/notifications/pages/NotificationsPage"),
+)
 const ProfilePage = lazy(() => import("@/features/profile/pages/ProfilePage"))
 const OrgUnitsPage = lazy(() => import("@/features/admin/pages/OrgUnitsPage"))
 const UsersAccountsPage = lazy(() => import("@/features/admin/pages/UsersAccountsPage"))
@@ -199,6 +202,7 @@ export function AppRouter() {
               </Route>
               <Route path="/settings/audit-logs" element={<AuditLogsPage />} />
               <Route path="/profil" element={<ProfilePage />} />
+              <Route path="/notifikasi" element={<NotificationsPage />} />
 
               <Route element={<PlatformAdminRoute />}>
                 <Route path="/platform/tenants" element={<PlatformTenantsPage />} />
