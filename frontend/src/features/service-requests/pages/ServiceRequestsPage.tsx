@@ -1,12 +1,6 @@
 import { useMemo, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
-import {
-  ClipboardList,
-  Loader2,
-  Plus,
-  RotateCcw,
-  Search,
-} from "lucide-react"
+import { Plus, RotateCcw, Search } from "lucide-react"
 import { PageHeader } from "@/components/PageHeader"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -17,8 +11,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { OptionSelect } from "@/components/ui/option-select"
+import {
+  ALL_FILTER_VALUE,
+  DataTable,
+  type DataTableColumn,
+} from "@/components/ui/data-table"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PublicTicketTracker } from "@/features/service-requests/components/PublicTicketTracker"
 import { ServiceRequestDrawer } from "@/features/service-requests/components/ServiceRequestDrawer"
 import {
@@ -27,7 +25,9 @@ import {
   useServiceRequestSummary,
   useServiceRequests,
   useServiceTypes,
+  type ApprovalStatus,
   type RequestView,
+  type ServiceRequest,
   type ToolStatusFilter,
 } from "@/features/service-requests/api/useServiceRequests"
 import { formatDate, formatTimeRange } from "@/features/service-requests/lib/format"
@@ -39,6 +39,7 @@ import {
   toolStatusText,
 } from "@/features/service-requests/lib/status"
 import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { useUrlState } from "@/hooks/useUrlState"
 import { useDocumentTitle } from "@/hooks/useDocumentTitle"
 
 /** Kategori aktif pada sidebar: semua pengajuan / internal / eksternal. */
@@ -67,6 +68,19 @@ const SCOPE_META: Record<
   },
 }
 
+const APPROVAL_FILTER_OPTIONS: { label: string; value: ApprovalStatus }[] = [
+  { label: "Pending Approval", value: "pending" },
+  { label: "Approved", value: "approved" },
+  { label: "Rejected", value: "rejected" },
+  { label: "Cancelled", value: "cancelled" },
+]
+
+const LIABILITY_FILTER_OPTIONS: { label: string; value: string }[] = [
+  { label: "Komplit", value: "none" },
+  { label: "Tidak Komplit", value: "pending" },
+  { label: "Komplit (selesai)", value: "complete" },
+]
+
 export default function ServiceRequestsPage() {
   useDocumentTitle("Pengajuan Layanan")
 
@@ -76,7 +90,13 @@ export default function ServiceRequestsPage() {
   const scopeParam = searchParams.get("category")
   const scope: CategoryScope =
     scopeParam === "internal" || scopeParam === "external" ? scopeParam : "all"
-  const [view, setView] = useState<RequestView>("ALL")
+  // Tab status tersimpan di query string (?view=...) supaya tab tetap sama
+  // setelah refresh dan saat link dibagikan.
+  const [view, setView] = useUrlState<RequestView>(
+    "view",
+    VIEW_TABS.map((t) => t.key),
+    "ALL",
+  )
   const [toolStatus, setToolStatus] = useState<ToolStatusFilter | "">("")
   const [serviceCode, setServiceCode] = useState("")
   const [search, setSearch] = useState("")
@@ -101,21 +121,16 @@ export default function ServiceRequestsPage() {
   const byView = summaryQ.data?.by_view ?? ({} as Record<RequestView, number>)
 
   const serviceOptions = useMemo(
-    () => [
-      { value: "", label: "Semua Jenis Layanan" },
-      ...(typesQ.data ?? []).map((t) => ({
+    () =>
+      (typesQ.data ?? []).map((t) => ({
         value: t.code,
         label: `[${t.code}] ${t.label}`,
       })),
-    ],
     [typesQ.data],
   )
 
   const toolOptions = useMemo(
-    () => [
-      { value: "", label: "Semua Status Alat" },
-      ...TOOL_STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
-    ],
+    () => TOOL_STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
     [],
   )
 
@@ -125,6 +140,203 @@ export default function ServiceRequestsPage() {
     setToolStatus("")
     setView("ALL")
   }
+
+  const columns = useMemo<DataTableColumn<ServiceRequest>[]>(
+    () => [
+      {
+        key: "ticket",
+        label: "Nomor Tiket & Nomor Surat",
+        accessor: (r) => r.ticket_code,
+        render: (request) => (
+          <div className="whitespace-nowrap">
+            <div className="font-mono text-xs font-semibold group-hover:text-emerald-700">
+              {request.ticket_code}
+            </div>
+            <div className="mt-1 inline-block rounded border border-teal-200 bg-teal-50/80 px-1.5 py-0.5 font-mono text-[11px] text-teal-800">
+              {request.letter_no}
+            </div>
+            <div className="mt-1 text-[11px] text-muted-foreground">
+              {formatDate(request.submitted_at)}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: "applicant",
+        label: "Pemohon",
+        accessor: (r) => r.applicant_name,
+        render: (request) => (
+          <div className="max-w-xs">
+            <div className="text-sm font-medium">{request.applicant_name}</div>
+            <div className="text-xs text-muted-foreground">
+              {request.applicant_id}
+              {request.applicant_batch ? ` • ${request.applicant_batch}` : ""}
+            </div>
+            <div className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
+              {request.title}
+            </div>
+            {request.assignees.length > 0 ? (
+              <div className="mt-1 text-[11px] text-muted-foreground">
+                Asprak:{" "}
+                <span className="font-medium text-foreground">
+                  {request.assignees.map((a) => a.name).join(", ")}
+                </span>
+              </div>
+            ) : request.members.length > 0 ? (
+              <div className="mt-1 text-[11px] font-medium text-teal-700">
+                Tim Kolektif: {request.members.length + 1} Peserta
+              </div>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        key: "category",
+        label: "Kategori",
+        accessor: (r) => r.category,
+        sortable: true,
+        groupable: true,
+        filterable: true,
+        filterOptions: [
+          { label: "Internal", value: "internal" },
+          { label: "Eksternal", value: "external" },
+        ],
+        render: (request) => (
+          <Badge variant="outline" className="uppercase text-[10px]">
+            {request.category}
+          </Badge>
+        ),
+      },
+      {
+        key: "service",
+        label: "Layanan",
+        accessor: (r) => r.service_label,
+        groupable: true,
+        render: (request) => (
+          <span className="text-xs font-semibold">{request.service_label}</span>
+        ),
+      },
+      {
+        key: "schedule",
+        label: "Jadwal & Ruang",
+        accessor: (r) => r.scheduled_date ?? "",
+        render: (request) => (
+          <div className="whitespace-nowrap">
+            <div className="text-xs font-medium">{request.room_name ?? "-"}</div>
+            <div className="mt-0.5 text-xs text-muted-foreground">
+              {formatDate(request.scheduled_date)}
+            </div>
+            <div className="mt-0.5 text-[11px] text-muted-foreground">
+              {formatTimeRange(request.scheduled_start, request.scheduled_end)}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: "approval",
+        label: "Status Pengajuan",
+        accessor: (r) => r.approval_status,
+        groupable: true,
+        filterable: true,
+        filterOptions: APPROVAL_FILTER_OPTIONS,
+        render: (request) => {
+          const approval = approvalTone(request.approval_status)
+          return (
+            <div className="whitespace-nowrap">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium ${approval.className}`}
+              >
+                {approval.dotClassName && (
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${approval.dotClassName}`}
+                  />
+                )}
+                {approval.label}
+              </span>
+              {request.approval_status === "pending" && (
+                <div className="mt-1 text-[11px] text-muted-foreground">
+                  Menunggu verifikasi
+                </div>
+              )}
+              {request.approval_status === "approved" && request.approved_at && (
+                <div className="mt-1 text-[11px] text-muted-foreground">
+                  {formatDate(request.approved_at)}
+                </div>
+              )}
+              {request.approval_status === "rejected" && (
+                <div
+                  className="mt-1 line-clamp-1 text-[11px] font-medium text-rose-600"
+                  title={request.rejection_reason ?? ""}
+                >
+                  {request.rejection_reason || "Alasan terlampir"}
+                </div>
+              )}
+            </div>
+          )
+        },
+      },
+      {
+        key: "tools",
+        label: "Status Alat & Tanggungan",
+        accessor: (r) => r.liability_status,
+        groupable: true,
+        filterable: true,
+        filterOptions: LIABILITY_FILTER_OPTIONS,
+        render: (request) => {
+          const pickup = pickupTone(request.pickup_status)
+          const liability = liabilityTone(request.liability_status)
+          const hasTools = request.items.length > 0
+          if (!hasTools) {
+            return (
+              <div className="whitespace-nowrap">
+                <div className="text-xs text-muted-foreground">Tanpa Alat</div>
+                {request.service_code === "P" &&
+                request.approval_status === "approved" ? (
+                  <div
+                    className={`mt-0.5 text-[11px] font-medium ${
+                      request.practicum_completed
+                        ? "text-emerald-700"
+                        : "text-amber-700"
+                    }`}
+                  >
+                    {request.practicum_completed
+                      ? "✓ Praktikum Selesai"
+                      : "• Belum Konfirm Selesai"}
+                  </div>
+                ) : (
+                  <span className="mt-1 inline-block rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700">
+                    Komplit
+                  </span>
+                )}
+              </div>
+            )
+          }
+          return (
+            <div className="whitespace-nowrap">
+              <div className="text-xs font-medium">{toolStatusText(request)}</div>
+              <span
+                className={`mt-1 inline-block rounded border px-1.5 py-0.5 text-[11px] font-medium ${liability.className}`}
+              >
+                Tanggungan: {liability.label}
+              </span>
+              {request.pickup_status === "taken" &&
+                request.return_status === "not_returned" && (
+                  <div className="mt-1 text-[11px] text-muted-foreground">
+                    {pickup.label}
+                  </div>
+                )}
+              {request.return_status !== "not_returned" && (
+                <div className="mt-1 text-[11px] text-muted-foreground">
+                  {returnTone(request.return_status).label}
+                </div>
+              )}
+            </div>
+          )
+        },
+      },
+    ],
+    []
+  )
 
   const meta = SCOPE_META[scope]
 
@@ -138,7 +350,6 @@ export default function ServiceRequestsPage() {
           ]}
           title={meta.title}
           subtitle={meta.subtitle}
-          // icon={ClipboardList}
         />
         <div className="flex flex-wrap items-center gap-2.5">
           <Button
@@ -157,279 +368,98 @@ export default function ServiceRequestsPage() {
       </div>
 
       <div className="overflow-x-auto border-b">
-        <div className="flex min-w-max items-center gap-1 pb-px">
-          {VIEW_TABS.map((tab) => {
-            const active = view === tab.key
-            const count = byView[tab.key] ?? 0
-            const isIssue = tab.key === "ISSUE" && count > 0
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setView(tab.key)}
-                className={`flex cursor-pointer items-center gap-2 border-b-2 px-3.5 py-2.5 text-xs font-medium transition-colors ${
-                  active
-                    ? "border-emerald-700 text-emerald-900"
-                    : "border-transparent text-muted-foreground hover:border-zinc-300 hover:text-foreground"
-                }`}
-              >
-                <span>{tab.label}</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${
-                    isIssue
-                      ? "bg-rose-100 text-rose-700"
-                      : active
-                        ? "bg-emerald-700 text-white"
-                        : "bg-muted text-muted-foreground"
-                  }`}
+        <Tabs
+          value={view}
+          onValueChange={(value) => setView(value as RequestView)}
+          className="w-full"
+        >
+          <TabsList variant="underline" className="w-max min-w-full h-auto gap-1">
+            {VIEW_TABS.map((tab) => {
+              const count = byView[tab.key] ?? 0
+              const isIssue = tab.key === "ISSUE" && count > 0
+              return (
+                <TabsTrigger
+                  key={tab.key}
+                  value={tab.key}
+                  className="h-auto flex-none gap-1.5 px-3.5 py-2.5"
                 >
-                  {count}
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      </div>
-
-      <div className="rounded-xl border bg-card p-3.5">
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-          <div className="relative lg:col-span-5">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari No. Tiket, No. Surat (/Lab-FST/...), Nama, NIM/NIP, Judul/MK..."
-              className="pl-9"
-              aria-label="Cari pengajuan"
-            />
-          </div>
-          <div className="lg:col-span-4">
-            <OptionSelect
-              value={serviceCode}
-              onChange={setServiceCode}
-              options={serviceOptions}
-              aria-label="Filter jenis layanan"
-            />
-          </div>
-          <div className="flex items-center gap-2 lg:col-span-3">
-            <OptionSelect
-              value={toolStatus}
-              onChange={(v) => setToolStatus(v as ToolStatusFilter | "")}
-              options={toolOptions}
-              aria-label="Filter status alat"
-            />
-            <Button
-              variant="outline"
-              size="icon-sm"
-              onClick={resetFilters}
-              title="Reset filter"
-              aria-label="Reset filter"
-            >
-              <RotateCcw className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      <div className="overflow-hidden rounded-xl border bg-card">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
-            <thead>
-              <tr className="border-b bg-muted/50 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                <th className="px-4 py-3">Nomor Tiket &amp; Nomor Surat</th>
-                <th className="px-4 py-3">Pemohon &amp; Layanan</th>
-                <th className="px-4 py-3">Jadwal &amp; Ruang</th>
-                <th className="px-4 py-3">Status Pengajuan</th>
-                <th className="px-4 py-3">Status Alat &amp; Tanggungan</th>
-                <th className="px-4 py-3 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {requestsQ.isLoading && (
-                <tr>
-                  <td colSpan={6} className="py-12 text-center text-muted-foreground">
-                    <span className="inline-flex items-center gap-2 text-sm">
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Memuat pengajuan...
-                    </span>
-                  </td>
-                </tr>
-              )}
-              {!requestsQ.isLoading && rows.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center">
-                    <p className="text-sm font-medium">Tidak ada pengajuan ditemukan</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Ubah filter pencarian atau pilih tab status lainnya.
-                    </p>
-                  </td>
-                </tr>
-              )}
-              {rows.map((request) => {
-                const approval = approvalTone(request.approval_status)
-                const pickup = pickupTone(request.pickup_status)
-                const liability = liabilityTone(request.liability_status)
-                const hasTools = request.items.length > 0
-                return (
-                  <tr
-                    key={request.id}
-                    onClick={() => setActiveRequestId(request.id)}
-                    className="group cursor-pointer transition-colors hover:bg-muted/40"
+                  <span>{tab.label}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${
+                      isIssue
+                        ? "bg-rose-100 text-rose-700"
+                        : view === tab.key
+                          ? "bg-emerald-700 text-white"
+                          : "bg-muted text-muted-foreground"
+                    }`}
                   >
-                    <td className="whitespace-nowrap px-4 py-3.5 align-top">
-                      <div className="font-mono text-xs font-semibold group-hover:text-emerald-700">
-                        {request.ticket_code}
-                      </div>
-                      <div className="mt-1 inline-block rounded border border-teal-200 bg-teal-50/80 px-1.5 py-0.5 font-mono text-[11px] text-teal-800">
-                        {request.letter_no}
-                      </div>
-                      <div className="mt-1 text-[11px] text-muted-foreground">
-                        {formatDate(request.submitted_at)}
-                      </div>
-                    </td>
-                    <td className="max-w-xs px-4 py-3.5 align-top">
-                      <div className="text-sm font-medium">{request.applicant_name}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {request.applicant_id}
-                        {request.applicant_batch ? ` • ${request.applicant_batch}` : ""}
-                      </div>
-                      <div className="mt-1.5 flex items-center gap-1.5">
-                        <Badge
-                          variant="outline"
-                          className="uppercase text-[10px]"
-                        >
-                          {request.category}
-                        </Badge>
-                        <span className="text-xs font-semibold">
-                          {request.service_label}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
-                        {request.title}
-                      </div>
-                      {request.assignees.length > 0 ? (
-                        <div className="mt-1 text-[11px] text-muted-foreground">
-                          Asprak:{" "}
-                          <span className="font-medium text-foreground">
-                            {request.assignees.map((a) => a.name).join(", ")}
-                          </span>
-                        </div>
-                      ) : request.members.length > 0 ? (
-                        <div className="mt-1 text-[11px] font-medium text-teal-700">
-                          Tim Kolektif: {request.members.length + 1} Peserta
-                        </div>
-                      ) : null}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 align-top">
-                      <div className="text-xs font-medium">
-                        {request.room_name ?? "-"}
-                      </div>
-                      <div className="mt-0.5 text-xs text-muted-foreground">
-                        {formatDate(request.scheduled_date)}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-muted-foreground">
-                        {formatTimeRange(
-                          request.scheduled_start,
-                          request.scheduled_end,
-                        )}
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 align-top">
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium ${approval.className}`}
-                      >
-                        {approval.dotClassName && (
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${approval.dotClassName}`}
-                          />
-                        )}
-                        {approval.label}
-                      </span>
-                      {request.approval_status === "pending" && (
-                        <div className="mt-1 text-[11px] text-muted-foreground">
-                          Menunggu verifikasi
-                        </div>
-                      )}
-                      {request.approval_status === "approved" && request.approved_at && (
-                        <div className="mt-1 text-[11px] text-muted-foreground">
-                          {formatDate(request.approved_at)}
-                        </div>
-                      )}
-                      {request.approval_status === "rejected" && (
-                        <div
-                          className="mt-1 line-clamp-1 text-[11px] font-medium text-rose-600"
-                          title={request.rejection_reason ?? ""}
-                        >
-                          {request.rejection_reason || "Alasan terlampir"}
-                        </div>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 align-top">
-                      {!hasTools ? (
-                        <>
-                          <div className="text-xs text-muted-foreground">Tanpa Alat</div>
-                          {request.service_code === "P" &&
-                          request.approval_status === "approved" ? (
-                            <div
-                              className={`mt-0.5 text-[11px] font-medium ${
-                                request.practicum_completed
-                                  ? "text-emerald-700"
-                                  : "text-amber-700"
-                              }`}
-                            >
-                              {request.practicum_completed
-                                ? "✓ Praktikum Selesai"
-                                : "• Belum Konfirm Selesai"}
-                            </div>
-                          ) : (
-                            <span className="mt-1 inline-block rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700">
-                              Komplit
-                            </span>
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          <div className="text-xs font-medium">
-                            {toolStatusText(request)}
-                          </div>
-                          <span
-                            className={`mt-1 inline-block rounded border px-1.5 py-0.5 text-[11px] font-medium ${liability.className}`}
-                          >
-                            Tanggungan: {liability.label}
-                          </span>
-                          {request.pickup_status === "taken" &&
-                            request.return_status === "not_returned" && (
-                              <div className="mt-1 text-[11px] text-muted-foreground">
-                                {pickup.label}
-                              </div>
-                            )}
-                          {request.return_status !== "not_returned" && (
-                            <div className="mt-1 text-[11px] text-muted-foreground">
-                              {returnTone(request.return_status).label}
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-right align-top">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setActiveRequestId(request.id)
-                        }}
-                      >
-                        Kelola
-                      </Button>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+                    {count}
+                  </span>
+                </TabsTrigger>
+              )
+            })}
+          </TabsList>
+        </Tabs>
       </div>
+
+      <DataTable
+        data={rows}
+        columns={columns}
+        isLoading={requestsQ.isLoading}
+        loadingText="Memuat pengajuan..."
+        emptyTitle="Tidak ada pengajuan ditemukan"
+        emptyDescription="Ubah filter pencarian atau pilih tab status lainnya."
+        minWidthClass="min-w-[80rem]"
+        storageKey="service-requests"
+        exportFilename="pengajuan-layanan"
+        pageSizeOptions={[10, 25, 50, 100]}
+        defaultPageSize={50}
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Cari No. Tiket, No. Surat (/Lab-FST/...), Nama, NIM/NIP, Judul/MK..."
+        filters={[
+          {
+            key: "serviceCode",
+            label: "Jenis Layanan",
+            value: serviceCode || ALL_FILTER_VALUE,
+            options: serviceOptions,
+            onChange: (v) => setServiceCode(v === ALL_FILTER_VALUE ? "" : v),
+          },
+          {
+            key: "toolStatus",
+            label: "Status Alat",
+            value: toolStatus || ALL_FILTER_VALUE,
+            options: toolOptions,
+            onChange: (v) => setToolStatus(v === ALL_FILTER_VALUE ? "" : (v as ToolStatusFilter)),
+          },
+        ]}
+        toolbarActions={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={resetFilters}
+            title="Reset filter"
+            aria-label="Reset filter"
+          >
+            <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+            Reset
+          </Button>
+        }
+        onRowClick={(request) => setActiveRequestId(request.id)}
+        rowClassName={() => "group"}
+        renderActions={(request) => (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={(e) => {
+              e.stopPropagation()
+              setActiveRequestId(request.id)
+            }}
+          >
+            Kelola
+          </Button>
+        )}
+      />
 
       <ServiceRequestDrawer
         requestId={activeRequestId}
