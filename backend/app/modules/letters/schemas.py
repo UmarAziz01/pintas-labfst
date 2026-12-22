@@ -134,11 +134,21 @@ class LetterTypeCreate(BaseModel):
     is_active: bool = True
     letterhead_id: uuid.UUID | None = None
     number_format_id: uuid.UUID | None = None
+    service_code: str | None = Field(default=None, max_length=50)
+    approval_flow_id: uuid.UUID | None = None
 
     @field_validator("code")
     @classmethod
     def _upper(cls, value: str) -> str:
         return value.strip().upper()
+
+    @field_validator("service_code")
+    @classmethod
+    def _upper_service(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip().upper()
+        return value or None
 
 
 class LetterTypeUpdate(BaseModel):
@@ -150,6 +160,16 @@ class LetterTypeUpdate(BaseModel):
     is_active: bool | None = None
     letterhead_id: uuid.UUID | None = None
     number_format_id: uuid.UUID | None = None
+    service_code: str | None = Field(default=None, max_length=50)
+    approval_flow_id: uuid.UUID | None = None
+
+    @field_validator("service_code")
+    @classmethod
+    def _upper_service(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip().upper()
+        return value or None
 
 
 class LetterTypeVersionCreate(BaseModel):

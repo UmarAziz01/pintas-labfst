@@ -219,7 +219,6 @@ def _letter(
 #: dokumen kosong. Isi di sini hanya dipakai untuk pratinjau — surat yang
 #: benar-benar terbit tetap memakai data pemohon.
 HTML_PREVIEW_SAMPLE_DATA: dict[str, str] = {
-    "letter_no": "000/Lab-FST/P/XII/2026",
     "issued_date": "20 Desember 2026",
     "doc_code": "F-05/LAB/FST",
     "title": "Judul Kegiatan Praktikum",

@@ -19,6 +19,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { apiClient } from "@/core/api/client"
 import { uploadClient } from "@/core/api/uploadClient"
 import { queryKeys } from "@/core/api/queryKeys"
+import type { ApprovalFlow } from "@/features/approvals/api/useApprovals"
 
 // ------------------------------------------------------------------ types
 
@@ -73,8 +74,37 @@ export interface LetterType {
   is_active: boolean
   letterhead_id: string | null
   number_format_id: string | null
+  /** Kode layanan (segmen penomoran surat) yang dipakai jenis surat ini. */
+  service_code: string | null
+  /** Alur persetujuan yang dipakai jenis surat ini. */
+  approval_flow_id: string | null
   created_at: string | null
   updated_at: string | null
+}
+
+/** Ringkasan jenis surat untuk halaman konfigurasi admin. */
+export interface LetterTypeOverviewItem extends LetterType {
+  service_label: string | null
+  approval_flow: ApprovalFlow | null
+  /** Sumber alur: "letter_type" (diset manual) atau "service_type" (warisan). */
+  approval_flow_source: "letter_type" | "service_type" | null
+  /** Nomor surat berikutnya sesuai segmen penomoran yang aktif. */
+  next_letter_no: string | null
+}
+
+/** Pilihan kode layanan yang bisa ditautkan ke jenis surat. */
+export interface LetterTypeServiceRef {
+  code: string
+  label: string
+  category: string
+  sub_type: string | null
+  approval_flow_id: string | null
+}
+
+export interface LetterTypeOverview {
+  letter_types: LetterTypeOverviewItem[]
+  service_types: LetterTypeServiceRef[]
+  approval_flows: ApprovalFlow[]
 }
 
 /** Cara isi surat dirender: template Word (DOCX) atau template HTML. */
@@ -685,6 +715,20 @@ export function useLetterType(id: string | null) {
   })
 }
 
+/**
+ * Ringkasan konfigurasi jenis surat: kode layanan, alur persetujuan, dan
+ * nomor surat berikutnya. Dipakai admin untuk memverifikasi tautan tersebut.
+ */
+export function useLetterTypeOverview() {
+  return useQuery({
+    queryKey: [...LETTER_ROOT, "letterTypeOverview"] as const,
+    queryFn: async () =>
+      unwrap<LetterTypeOverview>(
+        await apiClient.get("/letters/letter-types/overview"),
+      ),
+  })
+}
+
 export function useCreateLetterType() {
   const invalidate = useInvalidateLetters()
   return useMutation({
@@ -696,6 +740,8 @@ export function useCreateLetterType() {
       is_active?: boolean
       letterhead_id?: string | null
       number_format_id?: string | null
+      service_code?: string | null
+      approval_flow_id?: string | null
     }) => unwrap<LetterType>(await apiClient.post("/letters/letter-types", payload)),
     onSuccess: invalidate,
   })
@@ -716,6 +762,8 @@ export function useUpdateLetterType() {
         is_active?: boolean
         letterhead_id?: string | null
         number_format_id?: string | null
+        service_code?: string | null
+        approval_flow_id?: string | null
       }
     }) =>
       unwrap<LetterType>(await apiClient.patch(`/letters/letter-types/${id}`, payload)),

@@ -86,6 +86,7 @@ import {
   useLetterPreviewPdfUrl,
   useLetterTypeVersions,
   useLetterTypes,
+  useLetterTypeOverview,
   useLetterTypeVersion,
   useLetterheads,
   useLetters,
@@ -2347,6 +2348,7 @@ export function LetterAdminConfigPage() {
   const letterheadsQ = useLetterheads()
   const formatsQ = useNumberFormats()
   const typesQ = useLetterTypes()
+  const overviewQ = useLetterTypeOverview()
 
   const createLetterhead = useCreateLetterhead()
   const updateLetterhead = useUpdateLetterhead()
@@ -2364,6 +2366,12 @@ export function LetterAdminConfigPage() {
   const letterheads = letterheadsQ.data ?? []
   const formats = formatsQ.data ?? []
   const letterTypes = typesQ.data ?? []
+  const overview = overviewQ.data
+  const serviceTypes = overview?.service_types ?? []
+  const approvalFlows = overview?.approval_flows ?? []
+  const overviewById = new Map(
+    (overview?.letter_types ?? []).map((item) => [item.id, item]),
+  )
 
   // ---- state kop surat
   const [lhOpen, setLhOpen] = useState(false)
@@ -2454,6 +2462,8 @@ export function LetterAdminConfigPage() {
   const [ltActive, setLtActive] = useState(true)
   const [ltLetterhead, setLtLetterhead] = useState("")
   const [ltFormat, setLtFormat] = useState("")
+  const [ltService, setLtService] = useState("")
+  const [ltFlow, setLtFlow] = useState("")
 
   const openLetterTypeForm = (id?: string) => {
     const existing = letterTypes.find((t) => t.id === id)
@@ -2465,6 +2475,8 @@ export function LetterAdminConfigPage() {
     setLtActive(existing?.is_active ?? true)
     setLtLetterhead(existing?.letterhead_id ?? "")
     setLtFormat(existing?.number_format_id ?? "")
+    setLtService(existing?.service_code ?? "")
+    setLtFlow(existing?.approval_flow_id ?? "")
     setLtOpen(true)
   }
 
@@ -2477,6 +2489,8 @@ export function LetterAdminConfigPage() {
       is_active: ltActive,
       letterhead_id: ltLetterhead || null,
       number_format_id: ltFormat || null,
+      service_code: ltService || null,
+      approval_flow_id: ltFlow || null,
     }
     if (ltId) await updateType.mutateAsync({ id: ltId, payload })
     else await createType.mutateAsync(payload)
@@ -2792,7 +2806,8 @@ export function LetterAdminConfigPage() {
         <CardHeader>
           <CardTitle className="text-base">Jenis Surat</CardTitle>
           <CardDescription>
-            Katalog jenis surat beserta kop, format nomor, dan versi template.
+            Katalog jenis surat beserta kop, format nomor, versi template, kode
+            layanan (segmen penomoran), dan alur persetujuan yang dipakai.
           </CardDescription>
           <Button className="mt-2" size="sm" onClick={() => openLetterTypeForm()}>
             <Plus className="h-4 w-4" />
@@ -2811,13 +2826,16 @@ export function LetterAdminConfigPage() {
             </p>
           ) : (
             <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full min-w-[52rem] text-sm">
+              <table className="w-full min-w-[76rem] text-sm">
                 <thead className="bg-muted/50">
                   <tr className="text-left">
                     <th className="w-9 px-3 py-2" />
                     <th className="px-3 py-2 font-medium">Kode</th>
                     <th className="px-3 py-2 font-medium">Nama</th>
                     <th className="px-3 py-2 font-medium">Kategori</th>
+                    <th className="px-3 py-2 font-medium">Kode Layanan</th>
+                    <th className="px-3 py-2 font-medium">Alur Persetujuan</th>
+                    <th className="px-3 py-2 font-medium">Nomor Berikutnya</th>
                     <th className="px-3 py-2 font-medium">Persetujuan</th>
                     <th className="px-3 py-2 font-medium">Aktif</th>
                     <th className="px-3 py-2 text-right font-medium">Aksi</th>
@@ -2826,6 +2844,7 @@ export function LetterAdminConfigPage() {
                 <tbody>
                   {letterTypes.map((type) => {
                     const expanded = expandedTypeId === type.id
+                    const ov = overviewById.get(type.id)
                     return (
                       <Fragment key={type.id}>
                         <tr className="border-t">
@@ -2854,6 +2873,38 @@ export function LetterAdminConfigPage() {
                           <td className="px-3 py-2 font-mono text-xs">{type.code}</td>
                           <td className="px-3 py-2 font-medium">{type.name}</td>
                           <td className="px-3 py-2 text-xs">{type.category}</td>
+                          <td className="px-3 py-2 text-xs">
+                            {ov?.service_code ? (
+                              <div className="flex flex-col">
+                                <span className="font-mono">{ov.service_code}</span>
+                                <span className="text-muted-foreground">
+                                  {ov.service_label ?? "—"}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-xs">
+                            {ov?.approval_flow ? (
+                              <div className="flex flex-col">
+                                <span>{ov.approval_flow.name}</span>
+                                <span className="text-muted-foreground">
+                                  {ov.approval_flow.steps.length} tahap
+                                  {ov.approval_flow_source === "service_type"
+                                    ? " (dari jenis layanan)"
+                                    : ""}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-muted-foreground">
+                                Belum ditautkan
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 font-mono text-xs">
+                            {ov?.next_letter_no ?? "—"}
+                          </td>
                           <td className="px-3 py-2 text-xs">
                             {type.requires_approval ? "Ya" : "—"}
                           </td>
@@ -2893,7 +2944,7 @@ export function LetterAdminConfigPage() {
                         </tr>
                         {expanded ? (
                           <tr className="border-t bg-muted/20">
-                            <td colSpan={7} className="px-3 py-3">
+                            <td colSpan={10} className="px-3 py-3">
                               <LetterTypeVersionsPanel
                                 letterTypeId={type.id}
                                 letterTypeName={type.name}
@@ -3081,7 +3132,9 @@ export function LetterAdminConfigPage() {
               {ltId ? "Ubah Jenis Surat" : "Tambah Jenis Surat"}
             </DialogTitle>
             <DialogDescription>
-              Kode dibuat otomatis menjadi huruf besar oleh backend.
+              Kode dibuat otomatis menjadi huruf besar oleh backend. Kode layanan
+              menentukan segmen penomoran surat, dan alur persetujuan kosong
+              mengikuti alur milik jenis layanan terkait.
             </DialogDescription>
           </DialogHeader>
           <div className="grid grid-cols-1 gap-3">
@@ -3139,6 +3192,46 @@ export function LetterAdminConfigPage() {
                 />
               </div>
             </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="lt-service">Kode Layanan</Label>
+                <OptionSelect
+                  id="lt-service"
+                  value={ltService}
+                  onChange={setLtService}
+                  options={[
+                    { value: "", label: "Tanpa kode layanan" },
+                    ...serviceTypes.map((s) => ({
+                      value: s.code,
+                      label: `${s.code} — ${s.label}`,
+                    })),
+                  ]}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="lt-flow">Alur Persetujuan</Label>
+                <OptionSelect
+                  id="lt-flow"
+                  value={ltFlow}
+                  onChange={setLtFlow}
+                  options={[
+                    { value: "", label: "Ikuti jenis layanan" },
+                    ...approvalFlows.map((f) => ({
+                      value: f.id,
+                      label: `${f.name} (${f.steps.length} tahap)`,
+                    })),
+                  ]}
+                />
+              </div>
+            </div>
+            {ltId && overviewById.get(ltId)?.next_letter_no ? (
+              <p className="text-xs text-muted-foreground">
+                Nomor berikutnya:{" "}
+                <span className="font-mono">
+                  {overviewById.get(ltId)?.next_letter_no}
+                </span>
+              </p>
+            ) : null}
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"

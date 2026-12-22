@@ -2,6 +2,7 @@ import asyncio
 from logging.config import fileConfig
 
 import app.modules.app_config.models  # noqa: F401
+import app.modules.approvals.models  # noqa: F401
 import app.modules.assets.models  # noqa: F401
 import app.modules.auth.models  # noqa: F401
 import app.modules.bookings.models  # noqa: F401

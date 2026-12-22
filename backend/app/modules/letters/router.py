@@ -275,6 +275,31 @@ async def create_letter_type(
     return success_response(data=data, message="Jenis surat dibuat.")
 
 
+@router.get("/letter-types/overview")
+async def letter_type_overview(
+    _: Annotated[
+        CurrentUser,
+        Depends(
+            require_any_permission("lettertype:manage", "letter_type:manage", "letter:list")
+        ),
+    ],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Ringkasan konfigurasi jenis surat.
+
+    Memuat kode layanan, alur persetujuan, dan nomor surat berikutnya untuk
+    setiap jenis surat sehingga admin bisa memastikan penomoran serta alur
+    persetujuan tiap jenis surat sudah benar.
+    """
+    service = _service(db)
+    tenant_id = _tenant_id(tenant_ctx)
+    await service.seed_defaults(tenant_id)
+    await db.commit()
+    data = await service.letter_type_overview(tenant_id)
+    return success_response(data=data, message="Ringkasan jenis surat berhasil diambil.")
+
+
 @router.get("/letter-types/{letter_type_id}")
 async def get_letter_type(
     letter_type_id: uuid.UUID,

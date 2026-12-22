@@ -200,6 +200,12 @@ class LetterType(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixin):
         ForeignKey("document_number_formats.id", ondelete="SET NULL"),
         nullable=True,
     )
+    service_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    approval_flow_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("approval_flows.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
 
 class LetterTypeVersion(Base, UUIDMixin, TenantMixin, TimestampMixin):
@@ -440,6 +446,8 @@ def serialize_letter_type(row: LetterType) -> dict[str, Any]:
         "is_active": row.is_active,
         "letterhead_id": str(row.letterhead_id) if row.letterhead_id else None,
         "number_format_id": str(row.number_format_id) if row.number_format_id else None,
+        "service_code": row.service_code,
+        "approval_flow_id": str(row.approval_flow_id) if row.approval_flow_id else None,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }

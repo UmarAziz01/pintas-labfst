@@ -2,7 +2,8 @@
 
 Semua query memfilter ``tenant_id`` sehingga data antar tenant tidak pernah
 saling terlihat, dan baris yang sudah dihapus (soft delete) disembunyikan.
-Modul ini hanya membaca model ``service_requests`` — tidak mengubahnya.
+Modul ini hanya membaca model ``service_requests`` dan ``approvals`` — tidak
+mengubahnya.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from typing import Any
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.approvals.models import ApprovalFlow, ApprovalFlowStep
 from app.modules.letters.models import (
     DocumentNumberFormat,
     Letter,
@@ -23,7 +25,7 @@ from app.modules.letters.models import (
     SampleSubmission,
     TenantLetterhead,
 )
-from app.modules.service_requests.models import ServiceRequest
+from app.modules.service_requests.models import ServiceRequest, ServiceType
 
 
 class LettersRepository:
@@ -388,6 +390,47 @@ class LettersRepository:
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     # ------------------------------------------------ pengajuan layanan
+
+    async def list_service_types(self, tenant_id: uuid.UUID) -> list[ServiceType]:
+        """Katalog jenis layanan tenant (dibaca saja, tidak dimodifikasi)."""
+        stmt = (
+            select(ServiceType)
+            .where(
+                ServiceType.tenant_id == tenant_id,
+                ServiceType.deleted_at.is_(None),
+            )
+            .order_by(ServiceType.code)
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
+
+    async def list_approval_flows(
+        self, tenant_id: uuid.UUID, *, include_inactive: bool = False
+    ) -> list[ApprovalFlow]:
+        """Daftar alur persetujuan tenant (dibaca saja, tidak dimodifikasi)."""
+        stmt = select(ApprovalFlow).where(
+            ApprovalFlow.tenant_id == tenant_id,
+            ApprovalFlow.deleted_at.is_(None),
+        )
+        if not include_inactive:
+            stmt = stmt.where(ApprovalFlow.is_active.is_(True))
+        stmt = stmt.order_by(ApprovalFlow.name)
+        return list((await self.db.execute(stmt)).scalars().all())
+
+    async def list_approval_steps(
+        self, tenant_id: uuid.UUID, flow_ids: list[uuid.UUID]
+    ) -> list[ApprovalFlowStep]:
+        """Tahap-tahap dari sekumpulan alur persetujuan."""
+        if not flow_ids:
+            return []
+        stmt = (
+            select(ApprovalFlowStep)
+            .where(
+                ApprovalFlowStep.tenant_id == tenant_id,
+                ApprovalFlowStep.flow_id.in_(flow_ids),
+            )
+            .order_by(ApprovalFlowStep.flow_id, ApprovalFlowStep.step_order)
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
 
     async def list_service_requests_for(
         self,

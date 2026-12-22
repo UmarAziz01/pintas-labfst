@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.common.utils import format_date_id, format_datetime_id, generate_qr_token
 from app.core.config import settings
+from app.modules.approvals.models import serialize_flow, serialize_step
 from app.modules.lettering.service import LetteringService
 from app.modules.letters.docx_import import docx_to_layout
 from app.modules.letters.docx_mapping import (
@@ -475,6 +476,75 @@ class LettersService:
         rows = await self.repo.list_letter_types(tenant_id, only_active=only_active)
         return [serialize_letter_type(row) for row in rows]
 
+    async def letter_type_overview(self, tenant_id: uuid.UUID) -> dict[str, Any]:
+        """Ringkasan konfigurasi jenis surat untuk halaman admin.
+
+        Mengembalikan tiap jenis surat beserta kode layanan (segmen penomoran),
+        alur persetujuan yang dipakai, dan nomor surat berikutnya. Admin
+        memakai data ini untuk memastikan penomoran dan alur persetujuan tiap
+        jenis surat sudah benar.
+        """
+        rows = await self.repo.list_letter_types(tenant_id)
+        service_types = await self.repo.list_service_types(tenant_id)
+        flows = await self.repo.list_approval_flows(tenant_id, include_inactive=True)
+        steps = await self.repo.list_approval_steps(
+            tenant_id, [flow.id for flow in flows]
+        )
+        steps_by_flow: dict[uuid.UUID, list[dict[str, Any]]] = {}
+        for step in steps:
+            steps_by_flow.setdefault(step.flow_id, []).append(serialize_step(step))
+        flow_by_id = {flow.id: flow for flow in flows}
+        service_type_by_code = {row.code: row for row in service_types}
+
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            service_code = await self._resolve_letter_type_service_code(
+                tenant_id, row
+            )
+            service_type = service_type_by_code.get(service_code) if service_code else None
+            flow_id = row.approval_flow_id or (
+                service_type.approval_flow_id if service_type else None
+            )
+            flow = flow_by_id.get(flow_id) if flow_id else None
+            items.append(
+                {
+                    **serialize_letter_type(row),
+                    "service_code": service_code,
+                    "service_label": service_type.label if service_type else None,
+                    "approval_flow": (
+                        serialize_flow(flow, steps=steps_by_flow.get(flow.id, []))
+                        if flow
+                        else None
+                    ),
+                    "approval_flow_source": (
+                        "letter_type"
+                        if row.approval_flow_id
+                        else ("service_type" if flow_id else None)
+                    ),
+                    "next_letter_no": await self._preview_letter_no(tenant_id, row),
+                }
+            )
+
+        return {
+            "letter_types": items,
+            "service_types": [
+                {
+                    "code": row.code,
+                    "label": row.label,
+                    "category": row.category,
+                    "sub_type": row.sub_type,
+                    "approval_flow_id": (
+                        str(row.approval_flow_id) if row.approval_flow_id else None
+                    ),
+                }
+                for row in service_types
+            ],
+            "approval_flows": [
+                serialize_flow(flow, steps=steps_by_flow.get(flow.id, []))
+                for flow in flows
+            ],
+        }
+
     async def get_letter_type(
         self, tenant_id: uuid.UUID, letter_type_id: uuid.UUID
     ) -> dict[str, Any]:
@@ -495,6 +565,10 @@ class LettersService:
         existing = await self.repo.get_letter_type_by_code(tenant_id, code)
         if existing is not None:
             raise ConflictError(f"Kode jenis surat '{code}' sudah dipakai.")
+        service_code = self._clean_service_code(payload.get("service_code"))
+        approval_flow_id = await self._resolve_approval_flow_id(
+            tenant_id, payload.get("approval_flow_id"), service_code
+        )
         row = LetterType(
             tenant_id=tenant_id,
             code=code,
@@ -504,6 +578,8 @@ class LettersService:
             is_active=bool(payload.get("is_active", True)),
             letterhead_id=payload.get("letterhead_id"),
             number_format_id=payload.get("number_format_id"),
+            service_code=service_code,
+            approval_flow_id=approval_flow_id,
         )
         self.db.add(row)
         await self.db.flush()
@@ -521,11 +597,50 @@ class LettersService:
         for field in ("requires_approval", "is_active"):
             if payload.get(field) is not None:
                 setattr(row, field, bool(payload[field]))
-        for field in ("letterhead_id", "number_format_id"):
+        for field in ("letterhead_id", "number_format_id", "approval_flow_id"):
             if field in payload:
                 setattr(row, field, payload[field])
+        if "service_code" in payload:
+            row.service_code = self._clean_service_code(payload.get("service_code"))
+            row.approval_flow_id = await self._resolve_approval_flow_id(
+                tenant_id,
+                payload.get("approval_flow_id"),
+                row.service_code,
+                fallback=row.approval_flow_id,
+            )
         await self.db.flush()
         return serialize_letter_type(row)
+
+    @staticmethod
+    def _clean_service_code(value: Any) -> str | None:
+        """Normalisasi kode layanan (segmen penomoran) jenis surat."""
+        code = str(value or "").strip().upper()
+        return code or None
+
+    async def _resolve_approval_flow_id(
+        self,
+        tenant_id: uuid.UUID,
+        approval_flow_id: Any,
+        service_code: str | None,
+        *,
+        fallback: uuid.UUID | None = None,
+    ) -> uuid.UUID | None:
+        """Tentukan alur persetujuan untuk sebuah jenis surat.
+
+        Alur yang dipilih admin pada jenis surat selalu menang. Bila kosong,
+        alur diambil dari jenis layanan yang memakai kode layanan tersebut —
+        sehingga surat dan pengajuannya memakai alur persetujuan yang sama.
+        """
+        if approval_flow_id:
+            return uuid.UUID(str(approval_flow_id))
+        if service_code:
+            for service_type in await self.repo.list_service_types(tenant_id):
+                if (service_type.code or "").strip().upper() != service_code:
+                    continue
+                if service_type.approval_flow_id:
+                    return service_type.approval_flow_id
+                break
+        return fallback
 
     async def delete_letter_type(
         self, tenant_id: uuid.UUID, letter_type_id: uuid.UUID
@@ -871,19 +986,22 @@ class LettersService:
         body_data: dict[str, Any] | None = None,
     ) -> bytes:
         """Render PDF pratinjau dari layout yang belum disimpan."""
-        await self.repo.get_version(tenant_id, version_id)
+        version = await self.repo.get_version(tenant_id, version_id)
+        if version is None:
+            raise NotFoundError("Versi jenis surat tidak ditemukan.")
         normalized = normalize_layout(layout)
         images = await self._collect_layout_images(tenant_id, normalized)
         docx_bytes = build_docx_from_layout(normalized, images=images)
 
         mappings = auto_detect_mappings(layout_placeholder_names(normalized))
+        letter_type = await self.repo.get_letter_type(tenant_id, version.letter_type_id)
         values = values_for_placeholders(
             mappings,
             body_data={
                 **sample_body_data(mappings.get("fields") or []),
                 **(body_data or {}),
             },
-            system_values=self._preview_system_values(mappings),
+            system_values=await self._preview_system_values(tenant_id, letter_type),
         )
         filled, _counts = apply_values(docx_bytes, values)
         pdf = await convert_to_pdf(strip_watermark_outlines(harden_pagination(filled)))
@@ -931,13 +1049,14 @@ class LettersService:
             raise BadRequestError("Versi ini belum memiliki template DOCX.")
 
         mappings = row.docx_mappings or {}
+        letter_type = await self.repo.get_letter_type(tenant_id, row.letter_type_id)
         values = values_for_placeholders(
             mappings,
             body_data={
                 **sample_body_data(mappings.get("fields") or []),
                 **(body_data or {}),
             },
-            system_values=self._preview_system_values(mappings),
+            system_values=await self._preview_system_values(tenant_id, letter_type),
         )
         filled, _counts = apply_values(docx_bytes, values)
         pdf = await convert_to_pdf(strip_watermark_outlines(harden_pagination(filled)))
@@ -947,14 +1066,86 @@ class LettersService:
             )
         return pdf
 
-    def _preview_system_values(self, mappings: dict[str, Any]) -> dict[str, str]:
-        """Nilai sistem untuk pratinjau (nomor surat & tanggal contoh)."""
+    async def _preview_system_values(
+        self, tenant_id: uuid.UUID, letter_type: LetterType | None
+    ) -> dict[str, str]:
+        """Nilai sistem untuk pratinjau (nomor surat & tanggal contoh).
+
+        Nomor surat memakai nomor berikutnya dari segmen kode layanan milik
+        jenis surat tersebut, sehingga pratinjau memakai kode dan urutan yang
+        sama dengan surat yang benar-benar terbit.
+        """
         today = date.today()
         return {
-            "letter_no": "000/Lab-FST/P/XII/2026",
+            "letter_no": await self._preview_letter_no(tenant_id, letter_type),
             "date": format_date_id(today),
             "timestamp": f"tanggal cetak: {format_datetime_id(datetime.now(UTC))}",
         }
+
+    async def _preview_letter_no(
+        self, tenant_id: uuid.UUID, letter_type: LetterType | None
+    ) -> str:
+        """Nomor surat berikutnya untuk pratinjau.
+
+        Jenis surat yang punya kode layanan memakai nomor berikutnya dari
+        segmen penomoran kode layanan tersebut, sehingga pratinjau memakai
+        kode dan urutan yang sama dengan surat yang benar-benar terbit.
+        Jenis surat tanpa kode layanan memakai pola variabel tenant.
+        """
+        if letter_type is None:
+            return ""
+        service_code = await self._resolve_letter_type_service_code(tenant_id, letter_type)
+        today = date.today()
+        if service_code:
+            preview = await self.lettering.preview_next(
+                tenant_id, service_code, today.year, month=today.month
+            )
+            return preview["next_letter_no"]
+
+        number_format = None
+        if letter_type.number_format_id:
+            number_format = await self.repo.get_number_format(
+                tenant_id, letter_type.number_format_id
+            )
+        if number_format is None:
+            number_format = await self.repo.get_default_number_format(tenant_id)
+        if number_format is None:
+            pattern = DEFAULT_NUMBER_PATTERN
+            reset_policy = "yearly"
+            reset_at_month_day = None
+            format_name = "default"
+        else:
+            pattern = number_format.pattern
+            reset_policy = number_format.reset_policy
+            reset_at_month_day = number_format.reset_at_month_day
+            format_name = number_format.name
+
+        scope = scope_key_for(letter_type.code, format_name)
+        period = period_key_for(
+            reset_policy, today=today, reset_at_month_day=reset_at_month_day
+        )
+        seq = await self.lettering.peek_scope_number(tenant_id, scope, period)
+        context = build_context(
+            seq=seq,
+            doc_code=letter_type.code,
+            unit_code=None,
+            tenant_code=await self.repo.get_tenant_code(tenant_id),
+            on_date=today,
+        )
+        return render_pattern(pattern, context)
+
+    async def _resolve_letter_type_service_code(
+        self, tenant_id: uuid.UUID, letter_type: LetterType
+    ) -> str | None:
+        """Kode layanan (segmen penomoran) milik sebuah jenis surat.
+
+        Nilai yang disetel admin pada jenis surat menang; bila kosong, pakai
+        pemetaan bawaan sistem.
+        """
+        if letter_type.service_code:
+            return letter_type.service_code.strip().upper()
+        mapped = LETTER_TYPE_SERVICE_CODES.get(letter_type.code)
+        return mapped.strip().upper() if mapped else None
 
     async def preview_html_pdf(
         self,
@@ -989,12 +1180,17 @@ class LettersService:
             **HTML_PREVIEW_SAMPLE_DATA,
             **(body_data or {}),
         }
+        letter_no = str(
+            (body_data or {}).get("letter_no")
+            or await self._preview_letter_no(tenant_id, letter_type)
+        )
+        values["letter_no"] = letter_no
         try:
             rendered = await self._render_letter(
                 html_template=template,
                 body_data=values,
                 letterhead=letterhead,
-                letter_no=str(values.get("letter_no") or "000/Lab-FST/P/XII/2026"),
+                letter_no=letter_no,
                 doc_code=str(values.get("doc_code") or "SAMPLE"),
                 verify_url=self.build_verify_url("pratinjau"),
                 printed_at=_now(),
@@ -1447,7 +1643,7 @@ class LettersService:
             raise NotFoundError("Jenis atau versi surat tidak ditemukan.")
 
         values = {**(row.body_data or {}), **(body_data or {})}
-        letter_no = row.letter_no or f"000/Lab-FST/{letter_type.code}/XII/2026"
+        letter_no = row.letter_no or await self._preview_letter_no(tenant_id, letter_type)
         verify_url = self.build_verify_url(row.qr_token)
 
         has_docx_source = bool(version.docx_object_id) or bool(
@@ -1535,6 +1731,8 @@ class LettersService:
                 is_active=True,
                 letterhead_id=source_type.letterhead_id,
                 number_format_id=source_type.number_format_id,
+                service_code=source_type.service_code,
+                approval_flow_id=source_type.approval_flow_id,
             )
             self.db.add(letter_type)
             await self.db.flush()
@@ -2171,7 +2369,9 @@ class LettersService:
 
         Pengajuan asal lebih diprioritaskan karena servicelah yang tahu
         layanan mana yang dipakai, termasuk untuk layanan yang belum punya
-        jenis surat bawaan.
+        jenis surat bawaan. Bila surat tidak berasal dari pengajuan, kode
+        diambil dari jenis surat — hasil setting admin bila ada, lalu
+        pemetaan bawaan sistem.
         """
         if row.source_service_request_id:
             request = await self.repo.get_service_request(
@@ -2179,7 +2379,7 @@ class LettersService:
             )
             if request is not None and request.service_code:
                 return request.service_code
-        return LETTER_TYPE_SERVICE_CODES.get(letter_type.code)
+        return await self._resolve_letter_type_service_code(tenant_id, letter_type)
 
     # ============================================ verifikasi publik
 
@@ -2758,6 +2958,7 @@ class LettersService:
                 is_active=True,
                 letterhead_id=letterhead.id,
                 number_format_id=number_format.id,
+                service_code=LETTER_TYPE_SERVICE_CODES.get(spec["code"]),
             )
             self.db.add(letter_type)
             await self.db.flush()
@@ -2776,7 +2977,56 @@ class LettersService:
 
         created.extend(await self._seed_service_letter_types(tenant_id, letterhead, number_format))
         created.extend(await self._seed_docx_letter_types(tenant_id, letterhead, number_format))
+        await self._link_letter_type_services(tenant_id)
         return created
+
+    async def _link_letter_type_services(
+        self, tenant_id: uuid.UUID
+    ) -> None:
+        """Pastikan tiap jenis surat terhubung ke kode layanan & alur persetujuan.
+
+        Jenis surat lama yang belum punya kode layanan mengikuti pemetaan
+        bawaan sistem. Alur persetujuan diambil dari jenis layanan bila
+        jenis surat belum memilih alurnya sendiri.
+        """
+        rows = await self.repo.list_letter_types(tenant_id)
+        service_rows = await self.repo.list_service_types(tenant_id)
+        flow_by_code: dict[str, uuid.UUID] = {}
+        owners: dict[uuid.UUID, set[str]] = {}
+        for service_row in service_rows:
+            code = (service_row.code or "").strip().upper()
+            if not code or not service_row.approval_flow_id:
+                continue
+            flow_by_code[code] = service_row.approval_flow_id
+            owners.setdefault(service_row.approval_flow_id, set()).add(code)
+        changed = False
+        for row in rows:
+            if not row.service_code:
+                mapped = LETTER_TYPE_SERVICE_CODES.get(row.code)
+                if mapped:
+                    row.service_code = mapped
+                    changed = True
+            if not row.approval_flow_id and row.service_code:
+                flow_id = await self._resolve_approval_flow_id(
+                    tenant_id, None, row.service_code
+                )
+                if flow_id:
+                    row.approval_flow_id = flow_id
+                    changed = True
+            elif row.approval_flow_id and row.service_code:
+                expected = flow_by_code.get(row.service_code)
+                if (
+                    expected
+                    and expected != row.approval_flow_id
+                    and row.approval_flow_id in owners
+                    and row.service_code not in owners[row.approval_flow_id]
+                ):
+                    # Alur warisan dari kode layanan lain — mis. nama alur pernah
+                    # diubah sehingga jenis surat tertinggal ke alur lama.
+                    row.approval_flow_id = expected
+                    changed = True
+        if changed:
+            await self.db.flush()
 
     async def _seed_service_letter_types(
         self,
@@ -2807,6 +3057,7 @@ class LettersService:
                 is_active=True,
                 letterhead_id=letterhead.id,
                 number_format_id=number_format.id,
+                service_code=spec.service_code,
             )
             self.db.add(letter_type)
             await self.db.flush()
@@ -2890,6 +3141,7 @@ class LettersService:
                 is_active=True,
                 letterhead_id=letterhead.id,
                 number_format_id=number_format.id,
+                service_code=spec.service_code,
             )
             self.db.add(letter_type)
             await self.db.flush()

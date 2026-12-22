@@ -354,11 +354,14 @@ class ServiceRequestService:
 
         approvals = ApprovalService(self.db)
         flow_ids: dict[str, uuid.UUID] = {}
+        owners: dict[uuid.UUID, set[str]] = {}
         for spec in DEFAULT_APPROVAL_FLOW_SPECS:
             flow = await approvals.ensure_flow(
                 tenant_id, spec.as_payload(), sync_steps=True
             )
-            flow_ids[spec.service_code] = uuid.UUID(str(flow["id"]))
+            flow_id = uuid.UUID(str(flow["id"]))
+            flow_ids[spec.service_code] = flow_id
+            owners.setdefault(flow_id, set()).add(spec.service_code)
 
         await self.ensure_default_service_types(tenant_id)
         rows = (
@@ -373,6 +376,12 @@ class ServiceRequestService:
             if row.approval_flow_id is None:
                 row.approval_flow_id = flow_id
                 row.needs_approval = True
+            elif row.approval_flow_id in owners and (
+                row.code not in owners[row.approval_flow_id]
+            ):
+                # Alur bawaan milik kode layanan lain — mis. nama alur pernah
+                # diubah sehingga layanan ini tertinggal ke alur lama.
+                row.approval_flow_id = flow_id
         await self.db.flush()
 
     async def get_service_type(
