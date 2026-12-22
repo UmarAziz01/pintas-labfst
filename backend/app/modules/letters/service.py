@@ -93,6 +93,10 @@ from app.modules.letters.numbering import (
     validate_pattern,
 )
 from app.modules.letters.html_pdf import convert_html_to_pdf
+from app.modules.letters.letterhead_kop import (
+    DEFAULT_KOP_HTML,
+    build_letterhead_assets,
+)
 from app.modules.letters.pdf_renderer import (
     PdfRenderError,
     qr_png_bytes,
@@ -310,6 +314,7 @@ class LettersService:
             level=payload.get("level") or "platform",
             logo_left_url=payload.get("logo_left_url"),
             logo_right_url=payload.get("logo_right_url"),
+            watermark_url=payload.get("watermark_url"),
             html_template=payload.get("html_template") or "",
             is_default=bool(payload.get("is_default")),
         )
@@ -325,7 +330,14 @@ class LettersService:
         row = await self.repo.get_letterhead(tenant_id, letterhead_id)
         if row is None:
             raise NotFoundError("Kop surat tidak ditemukan.")
-        for field in ("name", "level", "logo_left_url", "logo_right_url", "html_template"):
+        for field in (
+            "name",
+            "level",
+            "logo_left_url",
+            "logo_right_url",
+            "watermark_url",
+            "html_template",
+        ):
             if field in payload and payload[field] is not None:
                 setattr(row, field, payload[field])
         if payload.get("is_default") is not None:
@@ -2023,30 +2035,18 @@ class LettersService:
         tenant_name: str | None = None,
     ):
         letterhead_html = ""
+        background_data_uri = None
         if letterhead is not None:
-            left_logo = (
-                f'<img src="{letterhead.logo_left_url}" width="80" height="80" alt="logo" />'
-                if letterhead.logo_left_url
-                else ""
+            assets = await build_letterhead_assets(
+                logo_left_url=letterhead.logo_left_url,
+                logo_right_url=letterhead.logo_right_url,
+                watermark_url=letterhead.watermark_url,
+                html_template=letterhead.html_template,
+                tenant_name=tenant_name,
+                letterhead_name=letterhead.name,
             )
-            right_logo = (
-                f'<img src="{letterhead.logo_right_url}" width="80" height="80" alt="logo" />'
-                if letterhead.logo_right_url
-                else ""
-            )
-            head_template = (letterhead.html_template or "").replace(
-                "{{tenant_name}}", tenant_name or letterhead.name or ""
-            )
-            # Kop memakai tabel agar logo kiri-kanan, teks tengah, dan garis
-            # bawahnya tetap rapi — baik di peramban maupun di PDF.
-            letterhead_html = (
-                '<table class="kop" width="100%" cellspacing="0" cellpadding="0">'
-                "<tr>"
-                f'<td width="90" align="left">{left_logo}</td>'
-                f'<td align="center">{head_template}</td>'
-                f'<td width="90" align="right">{right_logo}</td>'
-                "</tr></table><hr />"
-            )
+            letterhead_html = assets.kop_html
+            background_data_uri = assets.background_data_uri
         rendered = render_pdf(
             html_template,
             body_data,
@@ -2056,6 +2056,7 @@ class LettersService:
             doc_code=doc_code,
             verify_url=verify_url,
             printed_at=printed_at,
+            background_data_uri=background_data_uri,
         )
         # PDF bawaan menulis isi surat sebagai baris teks, sehingga kop,
         # tabel, dan tanda tangan kehilangan tata letak template. LibreOffice
@@ -2685,10 +2686,7 @@ class LettersService:
                 tenant_id=tenant_id,
                 name=DEFAULT_LETTERHEAD_NAME,
                 level="laboratory",
-                html_template=(
-                    '<div class="letterhead-text"><strong>{{tenant_name}}</strong>'
-                    "<br />Laboratorium</div>"
-                ),
+                html_template=DEFAULT_KOP_HTML,
                 is_default=True,
             )
             self.db.add(letterhead)

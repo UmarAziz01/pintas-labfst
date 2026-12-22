@@ -140,6 +140,7 @@ class TenantLetterhead(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteM
     )
     logo_left_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     logo_right_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    watermark_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     html_template: Mapped[str] = mapped_column(Text, nullable=False, default="")
     is_default: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
@@ -404,6 +405,7 @@ def serialize_letterhead(row: TenantLetterhead) -> dict[str, Any]:
         "level": row.level,
         "logo_left_url": row.logo_left_url,
         "logo_right_url": row.logo_right_url,
+        "watermark_url": row.watermark_url,
         "html_template": row.html_template,
         "is_default": row.is_default,
         "created_at": row.created_at.isoformat() if row.created_at else None,

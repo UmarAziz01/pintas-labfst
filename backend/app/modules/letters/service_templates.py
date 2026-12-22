@@ -141,13 +141,14 @@ def _form_box(title: str) -> str:
     return (
         '<table class="box" border="1" cellspacing="0" cellpadding="4" width="100%">'
         "<tr>"
-        '<td class="box-title" align="center"><strong>FORMULIR</strong></td>'
-        '<td class="box-meta" rowspan="2">'
+        '<td class="box-title" width="38%" align="center"><strong>FORMULIR</strong></td>'
+        '<td class="box-meta" width="34%" rowspan="2">'
         'No. Dok. : {{ doc_code or "-" }}<br />'
         'Berlaku sejak : {{ issued_date or "-" }}<br />'
         'Revisi : {{ revision or "1" }}<br />'
         'Halaman : {{ page_label or "1 dari 1" }}'
         "</td>"
+        '<td class="box-empty" width="28%" rowspan="2"></td>'
         "</tr>"
         "<tr>"
         f'<td class="box-title" align="center"><strong>{title}</strong></td>'

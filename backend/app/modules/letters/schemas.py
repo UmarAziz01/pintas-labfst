@@ -28,6 +28,7 @@ class LetterheadCreate(BaseModel):
     level: str = Field(default="platform", max_length=20)
     logo_left_url: str | None = Field(default=None, max_length=500)
     logo_right_url: str | None = Field(default=None, max_length=500)
+    watermark_url: str | None = Field(default=None, max_length=500)
     html_template: str = ""
     is_default: bool = False
 
@@ -49,6 +50,7 @@ class LetterheadUpdate(BaseModel):
     level: str | None = Field(default=None, max_length=20)
     logo_left_url: str | None = Field(default=None, max_length=500)
     logo_right_url: str | None = Field(default=None, max_length=500)
+    watermark_url: str | None = Field(default=None, max_length=500)
     html_template: str | None = None
     is_default: bool | None = None
 

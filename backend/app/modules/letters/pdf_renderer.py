@@ -31,6 +31,7 @@ from jinja2 import BaseLoader, Environment, TemplateError, TemplateSyntaxError, 
 from PIL import Image
 
 from app.common.utils import format_datetime_id
+from app.core.config import settings
 
 #: Lebar halaman A4 dalam poin.
 PAGE_WIDTH = 595
@@ -61,28 +62,37 @@ IMAGE_BLOCK_LINES = 5
 #: Gaya dasar HTML surat. Dipakai untuk pratinjau di peramban maupun saat
 #: konversi ke PDF — gaya ini yang membuat kop, tabel, dan blok tanda tangan
 #: tetap rapi.
+#:
+#: Font, ukuran, jarak baris, dan margin halaman diambil dari
+#: ``app.core.config`` supaya administrator dapat mengubahnya lewat
+#: environment tanpa menyentuh kode.
 LETTER_STYLE = (
     "<style>"
-    "@page { size: A4; margin: 2cm; }"
-    "body { font-family: 'Liberation Serif', 'Times New Roman', serif;"
-    " font-size: 11pt; }"
+    f"@page {{ size: A4; margin: {settings.LETTER_PAGE_MARGIN}; }}"
+    f"body {{ font-family: '{settings.LETTER_FONT_FAMILY}', serif;"
+    f" font-size: {settings.LETTER_FONT_SIZE};"
+    f" line-height: {settings.LETTER_LINE_HEIGHT}; }}"
     "table { border-collapse: collapse; }"
-    "table.data td { border: 1px solid #000; padding: 3px 6px; }"
-    "table.box { width: 100%; margin-bottom: 8pt; }"
-    "table.box td { padding: 4pt 6pt; }"
+    "table.data td { border: 1px solid #000; padding: 2px 5px; }"
+    "table.box { width: 100%; margin-bottom: 6pt; }"
+    "table.box td { padding: 3px 5px; }"
     "table.box td.box-title { width: 42%; text-align: center;"
     " vertical-align: middle; }"
     "table.box td.box-meta { font-size: 9pt; }"
+    "table.box td.box-empty { border: 1px solid #000; }"
     "table.field { width: 100%; }"
-    "table.field td { border: none; padding: 1pt 4pt; }"
+    "table.field td { border: none; padding: 0 4pt; }"
     "table.field td.field-label { width: 32%; }"
-    "p.letter-no { text-align: center; margin: 4pt 0 8pt 0; }"
-    "p.section { margin: 8pt 0 2pt 0; }"
-    "table.kop td { border: none; }"
-    "table.sig { margin-top: 12pt; }"
-    "table.sig td { border: none; vertical-align: top; }"
+    "p { margin: 3pt 0 3pt 0; }"
+    "p.letter-no { text-align: center; margin: 3pt 0 6pt 0; }"
+    "p.section { margin: 6pt 0 1pt 0; }"
+    "table.kop td { border: none; padding: 0; }"
+    "table.kop td.kop-text { text-align: center; }"
+    "table.kop p { margin: 0; }"
+    "table.sig { margin-top: 8pt; page-break-inside: avoid; }"
+    "table.sig td { border: none; vertical-align: top; padding: 0 4pt; }"
     "table.letter-footer td { border: none; }"
-    "h2 { text-align: center; }"
+    "h2 { text-align: center; margin: 6pt 0 3pt 0; }"
     "</style>"
 )
 
@@ -312,8 +322,14 @@ def render_html(
     qr_data_url: str | None = None,
     verify_url: str | None = None,
     printed_at: datetime | None = None,
+    background_data_uri: str | None = None,
 ) -> str:
-    """Render HTML final surat (kop + isi + footer QR)."""
+    """Render HTML final surat (kop + isi + footer QR).
+
+    ``background_data_uri`` dipakai untuk watermark logo laboratorium sebagai
+    latar halaman. Atribut ``background`` pada ``<body>`` dipakai karena
+    konverter HTML ke PDF mengabaikan ``background-image`` dari CSS.
+    """
     context = _letter_context(
         body_data,
         letter_no=letter_no,
@@ -344,9 +360,10 @@ def render_html(
         f'<td class="letter-footer-qr" align="right">{qr_tag}</td>'
         "</tr></table>"
     )
+    body_attrs = f' background="{background_data_uri}"' if background_data_uri else ""
     return (
         '<!doctype html><html lang="id"><head><meta charset="utf-8" />'
-        f"<title>Surat</title>{LETTER_STYLE}</head><body>"
+        f"<title>Surat</title>{LETTER_STYLE}</head><body{body_attrs}>"
         f"{header}{body}{footer}"
         "</body></html>"
     )
@@ -363,9 +380,20 @@ def _shorten(text: str, limit: int) -> str:
 
 
 def _image_stream(png_bytes: bytes) -> tuple[int, int, bytes]:
-    """Ubah PNG menjadi data gambar PDF (RGB + FlateDecode)."""
+    """Ubah PNG menjadi data gambar PDF (RGB berlatar putih + FlateDecode).
+
+    Gambar berlatar transparan ditempel lebih dulu ke kanvas putih —
+    tanpa itu, area transparan dibiarkan apa adanya dan bagian gambar
+    yang tadinya bening berubah menjadi kotak hitam.
+    """
     with Image.open(io.BytesIO(png_bytes)) as image:
-        rgb = image.convert("RGB")
+        if image.mode in ("RGBA", "LA") or (image.mode == "P" and "transparency" in image.info):
+            rgba = image.convert("RGBA")
+            background = Image.new("RGB", rgba.size, (255, 255, 255))
+            background.paste(rgba, mask=rgba.split()[3])
+            rgb = background
+        else:
+            rgb = image.convert("RGB")
         width, height = rgb.size
         raw = rgb.tobytes()
     return width, height, zlib.compress(raw, 9)
@@ -574,6 +602,7 @@ def render_pdf(
     doc_code: str | None = None,
     verify_url: str,
     printed_at: datetime | None = None,
+    background_data_uri: str | None = None,
 ) -> RenderedLetter:
     """Render surat menjadi HTML final + PDF + QR PNG.
 
@@ -607,6 +636,7 @@ def render_pdf(
         qr_data_url=qr_data_url,
         verify_url=verify_url,
         printed_at=printed_at,
+        background_data_uri=background_data_uri,
     )
 
     header_lines = html_to_text_lines(letterhead_html or "")

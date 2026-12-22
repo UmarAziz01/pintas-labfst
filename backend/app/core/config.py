@@ -180,6 +180,25 @@ class Settings(BaseSettings):
     EMAIL_HEADER_LOGO_RIGHT_URL: str = ""
     EMAIL_HEADER_LOGO_HEIGHT: int = 32
 
+    # ---- Render Surat (HTML → PDF) ----
+    LETTER_FONT_FAMILY: str = "Times New Roman"
+    """Family font isi surat. Font_metric-compatible-nya dipakai sebagai
+    cadangan bila font asli tidak terpasang pada server."""
+    LETTER_FONT_SIZE: str = "11pt"
+    LETTER_LINE_HEIGHT: str = "1.15"
+    """Baris surat dibuat rapat supaya isi tidak melompati halaman."""
+    LETTER_PAGE_MARGIN: str = "2cm"
+    LETTER_WATERMARK_OPACITY: float = 0.12
+    """Ketebalan watermark logo latar halaman (0 = tidak tampil)."""
+    LETTER_WATERMARK_SCALE: float = 0.42
+    """Lebar watermark sebagai bagian dari lebar halaman."""
+    LETTER_LOGO_WIDTH_PX: int = 80
+    LETTER_LOGO_HEIGHT_PX: int = 80
+    LETTER_IMAGE_TIMEOUT_SECONDS: float = 20.0
+    """Batas waktu mengambil gambar logo/watermark dari object storage."""
+    LETTER_IMAGE_MAX_BYTES: int = 8_388_608
+    """Batas ukuran berkas gambar yang boleh diunduh saat render surat."""
+
     # ---- [FASE 2] AI Guard Agent (External LLM API) ----
     AI_GUARD_ENABLED: bool = False
     LLM_API_BASE_URL: str = "https://api.openai.com/v1"
