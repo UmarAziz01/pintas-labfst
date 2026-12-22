@@ -8,15 +8,20 @@ mulai penomoran lain lewat halaman pengaturan.
 
 from __future__ import annotations
 
+import string
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import Index, Integer, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.common.base_model import Base, SoftDeleteMixin, TenantMixin, TimestampMixin, UUIDMixin
+from app.common.utils import to_roman_month
 
-#: Format baku nomor surat: `{seq}/{prefix}/{segment}/{year}`.
-DEFAULT_FORMAT = "{seq}/{prefix}/{segment}/{year}"
+#: Format baku nomor surat:
+#: `{seq}/{prefix}/{segment}/{month}/{year}` — bulan ditulis dengan angka
+#: romawi, mis. ``081/Lab-FST/P/XII/2026``.
+DEFAULT_FORMAT = "{seq}/{prefix}/{segment}/{month}/{year}"
 #: Prefix baku, default "Lab-FST".
 DEFAULT_PREFIX = "Lab-FST"
 #: Lebar nomor urut yang dipadatkan nol (mis. 081).
@@ -77,19 +82,57 @@ class LetterCounter(Base, UUIDMixin, TenantMixin, TimestampMixin):
     )
 
 
+#: Placeholder yang boleh dipakai pada format nomor surat.
+NUMBER_PLACEHOLDERS: frozenset[str] = frozenset(
+    {"seq", "prefix", "segment", "month", "year"}
+)
+
+
+def validate_number_format(template: str) -> str:
+    """Pastikan format nomor surat hanya memakai placeholder yang dikenal."""
+    cleaned = (template or "").strip()
+    if not cleaned:
+        raise ValueError("Format nomor surat wajib diisi.")
+    fields = {
+        field for _, field, _, _ in string.Formatter().parse(cleaned) if field
+    }
+    unknown = sorted(fields - NUMBER_PLACEHOLDERS)
+    if unknown:
+        raise ValueError(
+            "Placeholder format nomor surat tidak dikenal: "
+            + ", ".join(sorted(unknown))
+            + ". Placeholder yang tersedia: "
+            + ", ".join(sorted(NUMBER_PLACEHOLDERS))
+        )
+    return cleaned
+
+
 def format_letter_number(
-    *, seq: int, prefix: str, segment: str, year: int, template: str = DEFAULT_FORMAT
+    *,
+    seq: int,
+    prefix: str,
+    segment: str,
+    year: int,
+    template: str = DEFAULT_FORMAT,
+    month: int | None = None,
 ) -> str:
-    """Rakit nomor surat dari template, mis. ``081/Lab-FST/P/2026``."""
+    """Rakit nomor surat dari template, mis. ``081/Lab-FST/P/XII/2026``.
+
+    ``month`` boleh diisi untuk mengunci bulan pada nomor tertentu; tanpa
+    itu bulan saat pemanggilan dipakai.
+    """
+    if month is None:
+        month = datetime.now(UTC).month
     return template.format(
         seq=f"{seq:0{SEQUENCE_WIDTH}d}",
         prefix=prefix,
         segment=segment,
+        month=to_roman_month(month),
         year=year,
     )
 
 
-def serialize_sequence(sequence: LetterSequence) -> dict[str, Any]:
+def serialize_sequence(sequence: LetterSequence, *, month: int | None = None) -> dict[str, Any]:
     """Serialisasi baris sequence termasuk nomor berikutnya."""
     next_number = sequence.last_number + 1
     return {
@@ -107,6 +150,7 @@ def serialize_sequence(sequence: LetterSequence) -> dict[str, Any]:
             segment=sequence.segment,
             year=sequence.year,
             template=sequence.format,
+            month=month,
         ),
         "created_at": sequence.created_at.isoformat() if sequence.created_at else None,
         "updated_at": sequence.updated_at.isoformat() if sequence.updated_at else None,

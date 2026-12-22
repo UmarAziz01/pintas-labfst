@@ -84,7 +84,7 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "code": "P",
         "sub_type": None,
         "label": "Praktikum",
-        "pool": "praktikum",
+        "pool": 'praktikum',
         "needs_approval": True,
         "requires_tools": True,
         "requires_room": True,
@@ -95,8 +95,8 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "category": "internal",
         "code": "PM",
         "sub_type": None,
-        "label": "Penelitian Mahasiswa",
-        "pool": "penelitian",
+        "label": "Penelitian Mahasiswa (Individu)",
+        "pool": 'penelitian',
         "needs_approval": True,
         "requires_tools": True,
         "requires_room": True,
@@ -105,10 +105,34 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
     },
     {
         "category": "internal",
+        "code": "PMK",
+        "sub_type": None,
+        "label": "Penelitian Mahasiswa Kolektif",
+        "pool": 'penelitian',
+        "needs_approval": True,
+        "requires_tools": True,
+        "requires_room": True,
+        "requires_members": True,
+        "requires_schedule": True,
+    },
+    {
+        "category": "internal",
         "code": "PD",
         "sub_type": None,
         "label": "Penelitian Dosen",
-        "pool": "penelitian",
+        "pool": 'penelitian',
+        "needs_approval": True,
+        "requires_tools": True,
+        "requires_room": True,
+        "requires_members": False,
+        "requires_schedule": True,
+    },
+    {
+        "category": "internal",
+        "code": "PAL",
+        "sub_type": None,
+        "label": "Peminjaman Alat ke Lapangan",
+        "pool": 'penelitian',
         "needs_approval": True,
         "requires_tools": True,
         "requires_room": True,
@@ -120,30 +144,6 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "code": "K",
         "sub_type": None,
         "label": "Peminjaman Ruang & Fasilitas Non-Praktikum",
-        "pool": "penelitian",
-        "needs_approval": False,
-        "requires_tools": False,
-        "requires_room": True,
-        "requires_members": False,
-        "requires_schedule": True,
-    },
-    {
-        "category": "internal",
-        "code": "PAL",
-        "sub_type": None,
-        "label": "Peminjaman Alat ke Lapangan",
-        "pool": "penelitian",
-        "needs_approval": True,
-        "requires_tools": True,
-        "requires_room": True,
-        "requires_members": False,
-        "requires_schedule": True,
-    },
-    {
-        "category": "internal",
-        "code": "L",
-        "sub_type": "Individu",
-        "label": "Izin Lembur - Individu",
         "pool": None,
         "needs_approval": True,
         "requires_tools": False,
@@ -154,8 +154,20 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
     {
         "category": "internal",
         "code": "L",
-        "sub_type": "Kolektif",
-        "label": "Izin Lembur - Kolektif",
+        "sub_type": 'Individu',
+        "label": "Izin Lembur Individu",
+        "pool": None,
+        "needs_approval": True,
+        "requires_tools": False,
+        "requires_room": True,
+        "requires_members": False,
+        "requires_schedule": True,
+    },
+    {
+        "category": "internal",
+        "code": "LK",
+        "sub_type": 'Kolektif',
+        "label": "Izin Lembur Kolektif",
         "pool": None,
         "needs_approval": True,
         "requires_tools": False,
@@ -164,56 +176,8 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_schedule": True,
     },
     {
-        "category": "external",
-        "code": "P-EKS",
-        "sub_type": None,
-        "label": "Praktikum Eksternal",
-        "pool": "praktikum",
-        "needs_approval": True,
-        "requires_tools": True,
-        "requires_room": True,
-        "requires_members": False,
-        "requires_schedule": True,
-    },
-    {
-        "category": "external",
-        "code": "PM-EKS",
-        "sub_type": None,
-        "label": "Penelitian Eksternal",
-        "pool": "penelitian",
-        "needs_approval": True,
-        "requires_tools": True,
-        "requires_room": True,
-        "requires_members": False,
-        "requires_schedule": True,
-    },
-    {
-        "category": "external",
-        "code": "UJI",
-        "sub_type": None,
-        "label": "Pengujian",
-        "pool": "penelitian",
-        "needs_approval": True,
-        "requires_tools": True,
-        "requires_room": True,
-        "requires_members": False,
-        "requires_schedule": True,
-    },
-    {
-        "category": "external",
-        "code": "PAL-EKS",
-        "sub_type": None,
-        "label": "Peminjaman Alat Eksternal",
-        "pool": "penelitian",
-        "needs_approval": True,
-        "requires_tools": True,
-        "requires_room": True,
-        "requires_members": False,
-        "requires_schedule": True,
-    },
-    {
         "category": "internal",
-        "code": "BEBAS",
+        "code": "BL",
         "sub_type": None,
         "label": "Surat Keterangan Bebas Tanggungan Lab",
         "pool": None,
@@ -223,16 +187,63 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_members": False,
         "requires_schedule": False,
     },
+    {
+        "category": "external",
+        "code": "Z-P-EKS",
+        "sub_type": None,
+        "label": "Praktikum Eksternal",
+        "pool": 'praktikum',
+        "needs_approval": True,
+        "requires_tools": True,
+        "requires_room": True,
+        "requires_members": False,
+        "requires_schedule": True,
+    },
+    {
+        "category": "external",
+        "code": "Z-L-EKS",
+        "sub_type": None,
+        "label": "Penelitian Eksternal",
+        "pool": 'penelitian',
+        "needs_approval": True,
+        "requires_tools": True,
+        "requires_room": True,
+        "requires_members": False,
+        "requires_schedule": True,
+    },
+    {
+        "category": "external",
+        "code": "Z-UJI",
+        "sub_type": None,
+        "label": "Pengujian",
+        "pool": 'penelitian',
+        "needs_approval": True,
+        "requires_tools": True,
+        "requires_room": True,
+        "requires_members": False,
+        "requires_schedule": True,
+    },
+    {
+        "category": "external",
+        "code": "Z-PAL-EKS",
+        "sub_type": None,
+        "label": "Peminjaman Alat Eksternal",
+        "pool": 'penelitian',
+        "needs_approval": True,
+        "requires_tools": True,
+        "requires_room": True,
+        "requires_members": False,
+        "requires_schedule": True,
+    },
 ]
 
 #: Segmen penomoran khusus nomor tiket pengajuan (bukan nomor surat).
-#: Nomor tiket kini memakai angka urut yang sama dengan nomor surat
-#: (segmen = kode jenis layanan), sehingga "REQ-2026-081" berpasangan dengan
-#: "081/Lab-FST/P/2026".
+#: Tiap jenis surat punya sequence sendiri sesuai kode layanannya, sehingga
+#: nomor tiket memakai segmen terpisah supaya tetap unik per tenant.
 TICKET_SEGMENT = "REQ"
 
 #: Kode jenis layanan yang merupakan praktikum (internal maupun eksternal).
-PRACTICUM_SERVICE_CODES = frozenset({"P", "P-EKS"})
+PRACTICUM_SERVICE_CODES = frozenset({"P", "Z-P-EKS"})
 
 #: Masa berlaku token persetujuan satu-klik (jam).
 APPROVAL_TOKEN_TTL_HOURS = 72
@@ -344,7 +355,9 @@ class ServiceRequestService:
         approvals = ApprovalService(self.db)
         flow_ids: dict[str, uuid.UUID] = {}
         for spec in DEFAULT_APPROVAL_FLOW_SPECS:
-            flow = await approvals.ensure_flow(tenant_id, spec.as_payload())
+            flow = await approvals.ensure_flow(
+                tenant_id, spec.as_payload(), sync_steps=True
+            )
             flow_ids[spec.service_code] = uuid.UUID(str(flow["id"]))
 
         await self.ensure_default_service_types(tenant_id)
@@ -584,7 +597,9 @@ class ServiceRequestService:
             raise BadRequestError("Jenis layanan ini sedang tidak aktif.")
         await self.ensure_default_approval_flows(tenant_id)
 
-        year = datetime.now(UTC).year
+        now = datetime.now(UTC)
+        year = now.year
+        month = now.month
         items_payload = list(payload.get("items") or [])
         members_payload = list(payload.get("members") or [])
         scheduled_date = payload.get("scheduled_date")
@@ -606,22 +621,27 @@ class ServiceRequestService:
             scheduled_end=payload.get("scheduled_end"),
         )
 
-        # Nomor tiket dan nomor surat berasal dari SATU alokasi penomoran:
-        # segmen penomoran adalah kode jenis layanan, sehingga
-        # "REQ-2026-081" berpasangan dengan "081/Lab-FST/P/2026".
-        seq, letter_no = await self.lettering.allocate_next_number(
-            tenant_id, service_type.code, year
+        # Nomor tiket memakai counter sendiri (segmen "REQ") supaya nomor
+        # tiket tetap unik per tenant meski tiap jenis surat punya sequence
+        # terpisah.
+        ticket_seq = await self.lettering.allocate_sequence_number(
+            tenant_id, TICKET_SEGMENT, year
         )
-        ticket_code = f"REQ-{year}-{seq:03d}"
-        # Nomor tiket unik per tenant; bila segmen lain memakai angka urut
-        # yang sama, alokasi diulang sampai nomor unik ditemukan.
+        ticket_code = f"REQ-{year}-{ticket_seq:03d}"
+        # Nomor surat memakai sequence kode layanan, mis.
+        # "081/Lab-FST/P/XII/2026".
+        _, letter_no = await self.lettering.allocate_next_number(
+            tenant_id, service_type.code, year, month=month
+        )
+        # Nomor tiket unik per tenant; bila ada Nomor tiket lama yang bentrok,
+        # alokasi diulang sampai nomor unik ditemukan.
         for _ in range(100):
             if not await self.repo.ticket_code_exists(tenant_id, ticket_code):
                 break
-            seq, letter_no = await self.lettering.allocate_next_number(
-                tenant_id, service_type.code, year
+            ticket_seq = await self.lettering.allocate_sequence_number(
+                tenant_id, TICKET_SEGMENT, year
             )
-            ticket_code = f"REQ-{year}-{seq:03d}"
+            ticket_code = f"REQ-{year}-{ticket_seq:03d}"
         else:
             raise ConflictError("Nomor tiket tidak dapat diterbitkan, silakan coba lagi.")
 
@@ -1967,6 +1987,9 @@ class ServiceRequestService:
             return []
         from app.modules.approvals.models import TASK_STATUS_APPROVED
         from app.modules.approvals.service import ApprovalService
+        from app.modules.service_requests.approval_flows import (
+            ROLE_TO_SIGNATURE_SLOT,
+        )
         from app.modules.signatures.service import SignaturesService
 
         approvals = ApprovalService(self.db)
@@ -1988,6 +2011,9 @@ class ServiceRequestService:
                     "mode": "image",
                     "name": profile.signer_name,
                     "identifier": profile.signer_identifier,
+                    "slot": ROLE_TO_SIGNATURE_SLOT.get(
+                        task.assignee_role_code or "", "pembimbing"
+                    ),
                 }
             )
         return actors

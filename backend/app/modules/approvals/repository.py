@@ -55,13 +55,14 @@ class ApprovalRepository:
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def get_flow_by_name(
-        self, tenant_id: uuid.UUID, name: str
+        self, tenant_id: uuid.UUID, name: str, *, include_deleted: bool = False
     ) -> ApprovalFlow | None:
         stmt = select(ApprovalFlow).where(
             ApprovalFlow.tenant_id == tenant_id,
             func.lower(ApprovalFlow.name) == name.strip().lower(),
-            ApprovalFlow.deleted_at.is_(None),
         )
+        if not include_deleted:
+            stmt = stmt.where(ApprovalFlow.deleted_at.is_(None))
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def list_steps(

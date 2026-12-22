@@ -159,8 +159,8 @@ class DocumentNumberFormat(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDel
     pattern: Mapped[str] = mapped_column(
         String(255),
         nullable=False,
-        default="{{SEQ}}/{{DOC_CODE}}/{{YEAR}}",
-        server_default=text("'{{SEQ}}/{{DOC_CODE}}/{{YEAR}}'"),
+        default="{{SEQ}}/Lab-FST/{{DOC_CODE}}/{{ROMAN_MONTH}}/{{YEAR}}",
+        server_default=text("'{{SEQ}}/Lab-FST/{{DOC_CODE}}/{{ROMAN_MONTH}}/{{YEAR}}'"),
     )
     reset_policy: Mapped[str] = mapped_column(
         String(20), nullable=False, default=RESET_YEARLY, server_default=text("'yearly'")
@@ -488,7 +488,9 @@ def serialize_letter(
         "source_service_request_id": (
             str(row.source_service_request_id) if row.source_service_request_id else None
         ),
-        "related_letter_type_id": str(row.related_letter_type_id) if row.related_letter_type_id else None,
+        "related_letter_type_id": (
+            str(row.related_letter_type_id) if row.related_letter_type_id else None
+        ),
         "letterhead_id": str(row.letterhead_id) if row.letterhead_id else None,
         "pdf_object_id": str(row.pdf_object_id) if row.pdf_object_id else None,
         "attachments": attachments or [],

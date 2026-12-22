@@ -55,7 +55,7 @@ CATEGORIES = (CATEGORY_INTERNAL, CATEGORY_EXTERNAL)
 #: Kode jenis layanan yang相信自己 sendiri: tiket pengajuan surat bebas
 #: tanggungan tidak boleh dihitung sebagai "tanggungan" yang menggagalkan
 #: penerbitan surat bebas tanggungan itu sendiri.
-CLEARANCE_SERVICE_CODES = frozenset({"BEBAS"})
+CLEARANCE_SERVICE_CODES = frozenset({"BL"})
 
 #: Alokasi stok yang relevan untuk suatu jenis layanan.
 POOL_PRACTICUM = "praktikum"

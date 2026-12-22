@@ -124,7 +124,7 @@ export function PublicServiceRequestForm({
   const [members, setMembers] = useState<MemberDraft[]>([])
   const [items, setItems] = useState<ItemDraft[]>([])
   const [website, setWebsite] = useState("")
-  /** Keperluan surat bebas tanggungan (jenis layanan BEBAS). */
+  /** Keperluan surat bebas tanggungan (jenis layanan BL). */
   const [clearancePurpose, setClearancePurpose] = useState("")
   /** Pratinjau nomor surat, diikat ke kode layanan agar tidak tertinggal. */
   const [letterPreview, setLetterPreview] = useState<{
@@ -340,14 +340,14 @@ export function PublicServiceRequestForm({
   )
 
   const isFieldActivity =
-    selectedType?.code === "PAL" || selectedType?.code === "PAL-EKS"
+    selectedType?.code === "PAL" || selectedType?.code === "Z-PAL-EKS"
 
   /** Jenis layanan tanpa jadwal (mis. surat bebas tanggungan). */
   const requiresSchedule = selectedType?.requires_schedule ?? true
   /** Jenis layanan yang memakai alokasi stok alat. */
   const showsTools = !selectedType || pool !== null
-  const isPracticum = selectedType?.code === "P" || selectedType?.code === "P-EKS"
-  const isClearance = selectedType?.code === "BEBAS"
+  const isPracticum = selectedType?.code === "P" || selectedType?.code === "Z-P-EKS"
+  const isClearance = selectedType?.code === "BL"
 
   const roomOptions = useMemo(
     () => [

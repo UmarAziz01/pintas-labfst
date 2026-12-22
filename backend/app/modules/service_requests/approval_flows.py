@@ -1,8 +1,8 @@
 """Alur persetujuan bawaan untuk layanan di halaman landing.
 
 Setiap layanan punya jalur persetujuan sendiri sehingga surat yang terbit
-sudah ditandatangani orang yang tepat. Komposisi tahap mengikuti sifat
-layanan:
+sudah ditandatangani orang yang tepat. Komposisi tahap mengikuti matriks
+approval pada dokumen kebutuhan layanan:
 
 ``Pembimbing``
     Orang yang dipilih pemohon sebagai pembimbing/verifikator. Tahap ini
@@ -12,8 +12,15 @@ layanan:
     Kepala laboratorium/unit pemilik ruang yang dipakai. Dicari per unit,
     dengan heads-up ke pemegang peran tingkat tenant sebagai cadangan.
 
+``PLP / Laboran``
+    Staf operasional laboratorium yang mencatat serah terima dan verifikasi
+    alat. Dicari di unit yang sama dengan kepala laboratorium.
+
+``Asisten Laboratorium``
+    Pengesah surat pernyataan pengembalian alat.
+
 ``Dekan / Kaprodi``
-    Persetujuan tingkat fakultas. Hanya dipakai layanan dari luar institute.
+    Persetujuan tingkat fakultas — dipakai sebagai Kabag TU / Wadek.
 """
 
 from __future__ import annotations
@@ -29,11 +36,28 @@ from app.modules.approvals.models import (
 
 #: Peran kepala laboratorium.
 ROLE_KALAB = "KALAB"
-#: Peran dekan / kaprodi.
+#: Peran dekan / kaprodi — dipakai juga sebagai Kabag TU / Wadek.
 ROLE_DEKAN = "DEKAN_KAPRODI"
+#: Peran asisten laboratorium.
+ROLE_ASLAB = "ASLAB"
+#: Peran PLP / laboran (staf operasional laboratorium).
+ROLE_STAFF_LAB = "STAFF_LAB"
 
 #: Batas waktu respons tiap tahap (jam).
 SLA_HOURS = 48
+
+#: Peran approver → slot tanda tangan pada template surat.
+#:
+#: Tanda tangan dicocokkan ke slot lewat peran, bukan urutan posisi, supaya
+#: tahap yang dilewati (mis. pembimbing tidak ditetapkan) tidak menggeser
+#: tanda tangan approver berikutnya ke slot yang salah.
+ROLE_TO_SIGNATURE_SLOT: dict[str, str] = {
+    ROLE_KALAB: "kalab",
+    ROLE_DEKAN: "dekan",
+    ROLE_ASLAB: "aslab",
+    ROLE_STAFF_LAB: "laboran",
+}
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,7 +117,21 @@ STEP_KALAB = ApprovalStepSpec(
     approver_role_code=ROLE_KALAB,
 )
 
-#: Tahap dekan/kaprodi — persetujuan tingkat fakultas.
+#: Tahap PLP / laboran — verifikasi pengembalian alat di unit yang sama.
+STEP_STAFF_LAB = ApprovalStepSpec(
+    name="Persetujuan PLP / Laboran",
+    approver_type=APPROVER_TYPE_SUBJECT_UNIT,
+    approver_role_code=ROLE_STAFF_LAB,
+)
+
+#: Tahap asisten laboratorium — surat pernyataan pengembalian alat.
+STEP_ASLAB = ApprovalStepSpec(
+    name="Persetujuan Asisten Laboratorium",
+    approver_type=APPROVER_TYPE_SUBJECT_UNIT,
+    approver_role_code=ROLE_ASLAB,
+)
+
+#: Tahap dekan/kaprodi — persetujuan tingkat fakultas (Kabag TU / Wadek).
 STEP_DEKAN = ApprovalStepSpec(
     name="Persetujuan Dekan / Kaprodi",
     approver_type=APPROVER_TYPE_ROLE_HOLDER,
@@ -115,58 +153,70 @@ DEFAULT_APPROVAL_FLOW_SPECS: tuple[ApprovalFlowSpec, ...] = (
         steps=(STEP_PEMBIMING, STEP_KALAB),
     ),
     ApprovalFlowSpec(
+        service_code="PMK",
+        name="Persetujuan Penelitian Mahasiswa Kolektif",
+        description="Pembimbing lalu kepala laboratorium.",
+        steps=(STEP_PEMBIMING, STEP_KALAB),
+    ),
+    ApprovalFlowSpec(
         service_code="PD",
         name="Persetujuan Penelitian Dosen",
-        description="Pembimbing lalu kepala laboratorium.",
-        steps=(STEP_PEMBIMING, STEP_KALAB),
-    ),
-    ApprovalFlowSpec(
-        service_code="K",
-        name="Persetujuan Peminjaman Ruang",
-        description="Kepala laboratorium pemilik ruang.",
-        steps=(STEP_KALAB,),
-    ),
-    ApprovalFlowSpec(
-        service_code="PAL",
-        name="Persetujuan Peminjaman Alat ke Lapangan",
-        description="Pembimbing lalu kepala laboratorium.",
-        steps=(STEP_PEMBIMING, STEP_KALAB),
-    ),
-    ApprovalFlowSpec(
-        service_code="L",
-        name="Persetujuan Izin Lembur",
-        description="Pembimbing lalu kepala laboratorium.",
-        steps=(STEP_PEMBIMING, STEP_KALAB),
-    ),
-    ApprovalFlowSpec(
-        service_code="BEBAS",
-        name="Persetujuan Surat Bebas Tanggungan",
         description="Kepala laboratorium.",
         steps=(STEP_KALAB,),
     ),
     ApprovalFlowSpec(
-        service_code="P-EKS",
-        name="Persetujuan Praktikum Eksternal",
-        description="Pembimbing, kepala laboratorium, lalu dekan/kaprodi.",
-        steps=(STEP_PEMBIMING, STEP_KALAB, STEP_DEKAN),
-    ),
-    ApprovalFlowSpec(
-        service_code="PM-EKS",
-        name="Persetujuan Penelitian Eksternal",
-        description="Pembimbing, kepala laboratorium, lalu dekan/kaprodi.",
-        steps=(STEP_PEMBIMING, STEP_KALAB, STEP_DEKAN),
-    ),
-    ApprovalFlowSpec(
-        service_code="UJI",
-        name="Persetujuan Pengujian",
-        description="Pembimbing lalu kepala laboratorium.",
+        service_code="K",
+        name="Persetujuan Peminjaman Ruang",
+        description="Pembimbing bila ada, lalu kepala laboratorium.",
         steps=(STEP_PEMBIMING, STEP_KALAB),
     ),
     ApprovalFlowSpec(
-        service_code="PAL-EKS",
-        name="Persetujuan Peminjaman Alat Eksternal",
-        description="Pembimbing, kepala laboratorium, lalu dekan/kaprodi.",
+        service_code="PAL",
+        name="Persetujuan Peminjaman Alat ke Lapangan",
+        description="Pembimbing, PLP/laboran, lalu kepala laboratorium.",
+        steps=(STEP_PEMBIMING, STEP_STAFF_LAB, STEP_KALAB),
+    ),
+    ApprovalFlowSpec(
+        service_code="L",
+        name="Persetujuan Izin Lembur",
+        description="Pembimbing, kepala laboratorium, lalu Kabag TU/Wadek.",
         steps=(STEP_PEMBIMING, STEP_KALAB, STEP_DEKAN),
+    ),
+    ApprovalFlowSpec(
+        service_code="LK",
+        name="Persetujuan Izin Lembur Kolektif",
+        description="Kepala laboratorium, lalu Kabag TU/Wadek.",
+        steps=(STEP_KALAB, STEP_DEKAN),
+    ),
+    ApprovalFlowSpec(
+        service_code="BL",
+        name="Persetujuan Surat Bebas Tanggungan",
+        description="Asisten laboratorium, PLP/laboran, lalu kepala laboratorium.",
+        steps=(STEP_ASLAB, STEP_STAFF_LAB, STEP_KALAB),
+    ),
+    ApprovalFlowSpec(
+        service_code="Z-P-EKS",
+        name="Persetujuan Praktikum Eksternal",
+        description="Kepala laboratorium, lalu Wadek.",
+        steps=(STEP_KALAB, STEP_DEKAN),
+    ),
+    ApprovalFlowSpec(
+        service_code="Z-L-EKS",
+        name="Persetujuan Penelitian Eksternal",
+        description="Kepala laboratorium, lalu Wadek.",
+        steps=(STEP_KALAB, STEP_DEKAN),
+    ),
+    ApprovalFlowSpec(
+        service_code="Z-UJI",
+        name="Persetujuan Pengujian",
+        description="Kepala laboratorium, lalu Wadek.",
+        steps=(STEP_KALAB, STEP_DEKAN),
+    ),
+    ApprovalFlowSpec(
+        service_code="Z-PAL-EKS",
+        name="Persetujuan Peminjaman Alat Eksternal",
+        description="Kepala laboratorium, lalu Wadek.",
+        steps=(STEP_KALAB, STEP_DEKAN),
     ),
 )
 
@@ -179,8 +229,11 @@ SERVICE_CODE_TO_FLOW_SPEC: dict[str, ApprovalFlowSpec] = {
 
 __all__ = [
     "DEFAULT_APPROVAL_FLOW_SPECS",
+    "ROLE_ASLAB",
+    "ROLE_TO_SIGNATURE_SLOT",
     "ROLE_DEKAN",
     "ROLE_KALAB",
+    "ROLE_STAFF_LAB",
     "SERVICE_CODE_TO_FLOW_SPEC",
     "ApprovalFlowSpec",
     "ApprovalStepSpec",

@@ -20,6 +20,7 @@ from app.modules.lettering.models import (
     LetterSequence,
     format_letter_number,
     serialize_sequence,
+    validate_number_format,
 )
 
 
@@ -78,7 +79,10 @@ class LetteringService:
         if payload.get("prefix"):
             sequence.prefix = payload["prefix"].strip()
         if payload.get("format"):
-            sequence.format = payload["format"].strip()
+            try:
+                sequence.format = validate_number_format(payload["format"])
+            except ValueError as exc:
+                raise BadRequestError(str(exc)) from exc
         if payload.get("start_number") is not None:
             start = int(payload["start_number"])
             if start < 1:
@@ -101,7 +105,12 @@ class LetteringService:
         return serialize_sequence(sequence)
 
     async def preview_next(
-        self, tenant_id: uuid.UUID, segment: str, year: int
+        self,
+        tenant_id: uuid.UUID,
+        segment: str,
+        year: int,
+        *,
+        month: int | None = None,
     ) -> dict[str, Any]:
         """Pratinjau nomor berikutnya tanpa mengubah state."""
         sequence = await self.get_sequence(tenant_id, segment, year)
@@ -127,6 +136,7 @@ class LetteringService:
                 segment=segment.strip().upper(),
                 year=year,
                 template=template,
+                month=month,
             ),
         }
 
@@ -137,8 +147,45 @@ class LetteringService:
         _, letter_no = await self.allocate_next_number(tenant_id, segment, year)
         return letter_no
 
-    async def allocate_next_number(
+    async def allocate_sequence_number(
         self, tenant_id: uuid.UUID, segment: str, year: int
+    ) -> int:
+        """Terbitkan nomor urut berikutnya untuk segmen tanpa menyusun nomor surat.
+
+        Dipakai untuk nomor tiket, yang cukup berupa angka urut per tenant
+        dan tahun tanpa potongan kode layanan.
+        """
+        cleaned_segment = segment.strip().upper()
+        sequence = await self.get_sequence(tenant_id, cleaned_segment, year)
+        if sequence is None:
+            sequence = LetterSequence(
+                tenant_id=tenant_id,
+                segment=cleaned_segment,
+                year=year,
+                last_number=0,
+                prefix=DEFAULT_PREFIX,
+                format=DEFAULT_FORMAT,
+            )
+            self.db.add(sequence)
+            await self.db.flush()
+
+        locked = await self.db.execute(
+            select(LetterSequence)
+            .where(LetterSequence.id == sequence.id)
+            .with_for_update()
+        )
+        row = locked.scalar_one()
+        row.last_number += 1
+        await self.db.flush()
+        return row.last_number
+
+    async def allocate_next_number(
+        self,
+        tenant_id: uuid.UUID,
+        segment: str,
+        year: int,
+        *,
+        month: int | None = None,
     ) -> tuple[int, str]:
         """Terbitkan nomor berikutnya dan kembalikan (nomor urut, nomor surat lengkap).
 
@@ -174,6 +221,7 @@ class LetteringService:
             segment=row.segment,
             year=row.year,
             template=row.format,
+            month=month,
         )
         return row.last_number, letter_no
 

@@ -18,6 +18,7 @@ from app.core.storage import LETTER_SERVICE_FOLDERS
 from app.modules.letters.docx_templates import DOCX_LETTER_TYPE_SPECS
 from app.modules.letters.models import (
     DEFAULT_FORM_F06,
+    DEFAULT_SURAT_BEBAS_LAB,
     DEFAULT_SURAT_IZIN_PENELITIAN,
     DEFAULT_SURAT_PENGANTAR_PRAKTIKUM,
 )
@@ -38,7 +39,8 @@ LETTER_TYPE_SERVICE_CODES: dict[str, str] = {
     **{spec.code: spec.service_code for spec in SERVICE_LETTER_SPECS},
     DEFAULT_SURAT_IZIN_PENELITIAN: "PM",
     DEFAULT_SURAT_PENGANTAR_PRAKTIKUM: "P",
-    DEFAULT_FORM_F06: "UJI",
+    DEFAULT_SURAT_BEBAS_LAB: "BL",
+    DEFAULT_FORM_F06: "Z-UJI",
     **{spec.code: spec.service_code for spec in DOCX_LETTER_TYPE_SPECS},
 }
 

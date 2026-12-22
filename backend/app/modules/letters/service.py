@@ -129,7 +129,7 @@ from app.modules.service_requests.models import (
 from app.modules.signatures.models import SIGNATURE_TARGET_LETTER
 
 #: Pattern penomoran bawaan bila tenant belum punya format sendiri.
-DEFAULT_NUMBER_PATTERN = "{{SEQ}}/{{DOC_CODE}}/{{YEAR}}"
+DEFAULT_NUMBER_PATTERN = "{{SEQ}}/Lab-FST/{{DOC_CODE}}/{{ROMAN_MONTH}}/{{YEAR}}"
 
 #: Label status pengajuan layanan untuk halaman verifikasi QR.
 _SERVICE_REQUEST_STATUS_LABELS = {
@@ -951,7 +951,7 @@ class LettersService:
         """Nilai sistem untuk pratinjau (nomor surat & tanggal contoh)."""
         today = date.today()
         return {
-            "letter_no": "000/SAMPLE/LAB/2026",
+            "letter_no": "000/Lab-FST/P/XII/2026",
             "date": format_date_id(today),
             "timestamp": f"tanggal cetak: {format_datetime_id(datetime.now(UTC))}",
         }
@@ -994,7 +994,7 @@ class LettersService:
                 html_template=template,
                 body_data=values,
                 letterhead=letterhead,
-                letter_no=str(values.get("letter_no") or "000/SAMPLE/LAB-FST/2026"),
+                letter_no=str(values.get("letter_no") or "000/Lab-FST/P/XII/2026"),
                 doc_code=str(values.get("doc_code") or "SAMPLE"),
                 verify_url=self.build_verify_url("pratinjau"),
                 printed_at=_now(),
@@ -1245,6 +1245,7 @@ class LettersService:
             {"body_data": body_data},
             tenant_slug=tenant_slug,
             current_user=current_user,
+            letter_no=request.letter_no or None,
         )
         return issued
 
@@ -1301,13 +1302,29 @@ class LettersService:
     ) -> dict[str, Any]:
         """Pasangkan profil tanda tangan approver ke slot pada template.
 
-        Slot diambil dari ``docx_mappings["signature_slots"]`` — urutan tahap
-        alur persetujuan menentukan approver mana yang mengisi slot pertama.
-        Approver yang tidak punya slot tersisa tidak bisa ditambahkan.
+        Slot diambil dari ``docx_mappings["signature_slots"]``. Approver
+        dicocokkan ke slot lewat peran yang ia pegangi, jadi tahap yang
+        dilewati — misalnya pengajuan tanpa pembimbing — tidak menggeser
+        tanda tangan approver berikutnya ke slot yang salah. Approver yang
+        tidak punya slot tersisa tidak bisa ditambahkan.
         """
         slots = self._signature_slots(version)
+        by_slot: dict[str, dict[str, Any]] = {}
+        leftovers: list[dict[str, Any]] = []
+        for actor in actors:
+            slot = str(actor.get("slot") or "")
+            if slot and slot in slots and slot not in by_slot:
+                by_slot[slot] = actor
+            else:
+                leftovers.append(actor)
+
         signatures: dict[str, Any] = {}
-        for slot, actor in zip(slots, actors, strict=False):
+        for slot in slots:
+            actor = by_slot.get(slot)
+            if actor is None:
+                if not leftovers:
+                    continue
+                actor = leftovers.pop(0)
             profile_id = actor.get("profile_id")
             if not profile_id:
                 continue
@@ -1430,7 +1447,7 @@ class LettersService:
             raise NotFoundError("Jenis atau versi surat tidak ditemukan.")
 
         values = {**(row.body_data or {}), **(body_data or {})}
-        letter_no = row.letter_no or f"000/SAMPLE/{letter_type.code}/2026"
+        letter_no = row.letter_no or f"000/Lab-FST/{letter_type.code}/XII/2026"
         verify_url = self.build_verify_url(row.qr_token)
 
         has_docx_source = bool(version.docx_object_id) or bool(
@@ -1596,13 +1613,29 @@ class LettersService:
         doc_code: str,
         unit_code: str | None,
         on_date: date,
+        service_code: str | None = None,
     ) -> str:
         """Alokasikan nomor surat dari format penomoran tenant.
 
         Counter diambil dari modul ``lettering`` (baris dikunci
         ``SELECT ... FOR UPDATE``) sehingga dua penerbitan paralel tidak pernah
         mendapat nomor yang sama.
+
+        Surat yang berasal dari sebuah layanan memakai penomoran baku
+        ``{seq}/{prefix}/{kode layanan}/{bulan romawi}/{tahun}`` dan memakai
+        counter yang sama dengan pengajuan layanannya, sehingga nomor surat
+        dan nomor tiket berasal dari satu alokasi. Surat tanpa kode layanan
+        memakai pola variabel milik tenant.
         """
+        if service_code:
+            _, letter_no = await self.lettering.allocate_next_number(
+                tenant_id,
+                service_code,
+                on_date.year,
+                month=on_date.month,
+            )
+            return letter_no
+
         number_format = None
         if letter_type.number_format_id:
             number_format = await self.repo.get_number_format(
@@ -1645,8 +1678,14 @@ class LettersService:
         current_user: Any = None,
         tenant_slug: str | None = None,
         issued_by: uuid.UUID | None = None,
+        letter_no: str | None = None,
     ) -> dict[str, Any]:
-        """Terbitkan surat: alokasikan nomor, render PDF + QR, simpan ke storage."""
+        """Terbitkan surat: alokasikan nomor, render PDF + QR, simpan ke storage.
+
+        ``letter_no`` dipakai untuk surat yang menyertai pengajuan layanan:
+        nomornya sudah dialokasikan saat pengajuan dibuat memakai format baku
+        ``{seq}/{prefix}/{kode layanan}/{bulan romawi}/{tahun}``.
+        """
         payload = payload or {}
         row = await self.repo.get_letter(tenant_id, letter_id)
         if row is None:
@@ -1675,12 +1714,14 @@ class LettersService:
         on_date = issued_at.date()
         doc_code = row.doc_code or letter_type.code
         row.doc_code = doc_code
-        row.letter_no = await self._allocate_letter_no(
+        service_code = await self._resolve_service_code(tenant_id, row, letter_type)
+        row.letter_no = letter_no or await self._allocate_letter_no(
             tenant_id,
             letter_type=letter_type,
             doc_code=doc_code,
             unit_code=payload.get("unit_code"),
             on_date=on_date,
+            service_code=service_code,
         )
         # Isi surat memakai nomor surat yang baru dialokasikan; nomor tiket
         # tetap tersedia lewat ``ticket_letter_no``.

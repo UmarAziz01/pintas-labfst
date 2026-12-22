@@ -27,6 +27,8 @@ SIGNATURE_LABELS: dict[str, str] = {
     "pembimbing": "Dosen Pembimbing",
     "kalab": "Kepala Laboratorium",
     "dekan": "Dekan / Kaprodi",
+    "laboran": "PLP / Laboran",
+    "aslab": "Asisten Laboratorium",
 }
 
 
@@ -117,8 +119,11 @@ def _signature_block(slots: tuple[str, ...]) -> str:
     PDF mengabaikan ``width`` dari CSS, sehingga tanpa atribut ini kedua
     kolom tanda tangan saling menempel.
     """
+    # Lebar tiap sel dibagi rata sesuai jumlah penanda tangan — tiga
+    # kolom tanda tangan tanpa pembagian ini saling berdesakan.
+    width = 100 // max(len(slots), 1)
     cells = "".join(
-        '<td align="center" width="50%">'
+        f'<td align="center" width="{width}%">'
         f"<strong>{SIGNATURE_LABELS[slot]}</strong>"
         "<br />{{ttd_" + slot + "}}"
         "<br /><strong>{{" + slot + "_name}}</strong>"
@@ -126,7 +131,14 @@ def _signature_block(slots: tuple[str, ...]) -> str:
         "<br /></td>"
         for slot in slots
     )
-    return f'<table class="sig" width="100%" cellspacing="0" cellpadding="0"><tr>{cells}</tr></table>'
+    # ``page-break-inside`` hanya dibaca LibreOffice bila ditulis sebagai
+    # gaya sebaris, bukan lewat kelas CSS — kalau tidak, baris tanda tangan
+    # bisa terbelah antara halaman.
+    return (
+        '<table class="sig" width="100%" cellspacing="0" cellpadding="0" '
+        'style="page-break-inside: avoid;"><tr>'
+        f"{cells}</tr></table>"
+    )
 
 
 def _form_box(title: str) -> str:
@@ -207,7 +219,7 @@ def _letter(
 #: dokumen kosong. Isi di sini hanya dipakai untuk pratinjau — surat yang
 #: benar-benar terbit tetap memakai data pemohon.
 HTML_PREVIEW_SAMPLE_DATA: dict[str, str] = {
-    "letter_no": "000/SAMPLE/LAB-FST/2026",
+    "letter_no": "000/Lab-FST/P/XII/2026",
     "issued_date": "20 Desember 2026",
     "doc_code": "F-05/LAB/FST",
     "title": "Judul Kegiatan Praktikum",
@@ -233,6 +245,10 @@ HTML_PREVIEW_SAMPLE_DATA: dict[str, str] = {
     "kalab_identifier": "NIP. 198808192019032009",
     "dekan_name": "Prof. Dr. H. Abdul Mujib, M.Ag.",
     "dekan_identifier": "NIP. 196805121994031001",
+    "laboran_name": "Siti Aminah, S.Pd.",
+    "laboran_identifier": "NIP. 199003122015032001",
+    "aslab_name": "Rizky Pratama, S.T.",
+    "aslab_identifier": "NIP. 199508182020011001",
 }
 
 
@@ -365,11 +381,72 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
         ),
     ),
     ServiceLetterSpec(
+        code="SURAT_PENELITIAN_MAHASISWA_KOLEKTIF_FST",
+        name="Surat Izin Penelitian Mahasiswa Kolektif (Siap Pakai)",
+        category="penelitian",
+        service_code="PMK",
+        signature_slots=("pembimbing", "kalab"),
+        form_schema={
+            "type": "object",
+            "required": ["applicant_name", "research_title"],
+            "properties": {
+                "applicant_name": {"type": "string", "title": "Ketua / PJ Kelompok"},
+                "applicant_id": {"type": "string", "title": "NIM"},
+                "applicant_org": {"type": "string", "title": "Program Studi"},
+                "research_title": {"type": "string", "title": "Judul Penelitian"},
+                "laboratory": {"type": "string", "title": "Laboratorium"},
+                "start_date": {"type": "string", "title": "Mulai Penelitian"},
+                "end_date": {"type": "string", "title": "Selesai Penelitian"},
+                "members": {"type": "string", "title": "Daftar Anggota Kelompok"},
+            },
+        },
+        html_template=_letter(
+            box_title="PENELITIAN MAHASISWA KOLEKTIF",
+            heading="SURAT IZIN PENELITIAN MAHASISWA KOLEKTIF",
+            sections=[
+                (
+                    "",
+                    [
+                        ("Judul Penelitian", "{{ title or '-' }}"),
+                        ("Laboratorium", "{{ room_name or '-' }}"),
+                        ("Tanggal", "{{ scheduled_date or '-' }}"),
+                        ("Jam", "{{ scheduled_time or '-' }}"),
+                    ],
+                ),
+                (
+                    "Pengguna Internal",
+                    [
+                        ("Ketua / PJ Kelompok", "{{ applicant_name or '-' }}"),
+                        ("NIM / NID", "{{ applicant_id or '-' }}"),
+                        ("Program Studi / Unit", "{{ applicant_org or '-' }}"),
+                        ("Kontak", "{{ applicant_phone or '-' }}"),
+                        ("Dosen Pembimbing", "{{ verifier_name or '-' }}"),
+                    ],
+                ),
+                (
+                    "",
+                    [
+                        ("Anggota Kelompok", "{{ members or '-' }}"),
+                        ("Alat dan Bahan", "{{ items_summary or '-' }}"),
+                    ],
+                ),
+            ],
+            closing=(
+                "<p>Berdasarkan isian di atas, ketua kelompok mendapat izin melakukan "
+                "kegiatan penelitian di laboratorium beserta anggota "
+                "kelompoknya. Semua anggota bertanggung jawab atas penggunaan "
+                "alat dan bahan serta wajib mengembalikan seluruh sarana yang "
+                "dipinjam dalam keadaan baik.</p>" + _closing()
+            ),
+            slots=("pembimbing", "kalab"),
+        ),
+    ),
+    ServiceLetterSpec(
         code="SURAT_PENELITIAN_DOSEN_FST",
         name="Surat Izin Penelitian Dosen (Siap Pakai)",
         category="penelitian",
         service_code="PD",
-        signature_slots=("pembimbing", "kalab"),
+        signature_slots=("kalab",),
         form_schema={
             "type": "object",
             "required": ["applicant_name", "research_title"],
@@ -417,7 +494,7 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "bahan yang digunakan serta menjaga kebersihan laboratorium."
                 "</p>" + _closing()
             ),
-            slots=("pembimbing", "kalab"),
+            slots=("kalab",),
         ),
     ),
     ServiceLetterSpec(
@@ -425,7 +502,7 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
         name="Surat Peminjaman Ruang Laboratorium (Siap Pakai)",
         category="peminjaman",
         service_code="K",
-        signature_slots=("kalab",),
+        signature_slots=("pembimbing", "kalab"),
         form_schema={
             "type": "object",
             "required": ["applicant_name"],
@@ -471,7 +548,7 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "bertanggung jawab menjaga kebersihan ruang dan mengembalikan "
                 "ruangan dalam keadaan semula.</p>" + _closing()
             ),
-            slots=("kalab",),
+            slots=("pembimbing", "kalab"),
         ),
     ),
     ServiceLetterSpec(
@@ -479,7 +556,7 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
         name="Surat Peminjaman Alat ke Lapangan (Siap Pakai)",
         category="peminjaman",
         service_code="PAL",
-        signature_slots=("pembimbing", "kalab"),
+        signature_slots=("pembimbing", "laboran", "kalab"),
         form_schema={
             "type": "object",
             "required": ["applicant_name"],
@@ -539,7 +616,7 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "pada tanggal yang disepakati dalam keadaan semula.</p>"
                 + _closing()
             ),
-            slots=("pembimbing", "kalab"),
+            slots=("pembimbing", "laboran", "kalab"),
         ),
     ),
     ServiceLetterSpec(
@@ -547,7 +624,7 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
         name="Surat Izin Lembur Laboratory (Siap Pakai)",
         category="lembur",
         service_code="L",
-        signature_slots=("pembimbing", "kalab"),
+        signature_slots=("pembimbing", "kalab", "dekan"),
         form_schema={
             "type": "object",
             "required": ["applicant_name", "purpose"],
@@ -598,15 +675,74 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "kegiatan berlangsung, ketentuan keselamatan kerja dan penggunaan "
                 "ruang laboratorium tetap berlaku.</p>" + _closing()
             ),
-            slots=("pembimbing", "kalab"),
+            slots=("pembimbing", "kalab", "dekan"),
+        ),
+    ),
+    ServiceLetterSpec(
+        code="SURAT_IZIN_LEMBUR_KOLEKTIF_FST",
+        name="Surat Izin Lembur Laboratory Kolektif (Siap Pakai)",
+        category="lembur",
+        service_code="LK",
+        signature_slots=("kalab", "dekan"),
+        form_schema={
+            "type": "object",
+            "required": ["applicant_name", "purpose"],
+            "properties": {
+                "applicant_name": {"type": "string", "title": "Dosen Penanggung Jawab"},
+                "applicant_id": {"type": "string", "title": "NIP"},
+                "applicant_org": {"type": "string", "title": "Unit Pengaju"},
+                "purpose": {"type": "string", "title": "Keperluan Lembur"},
+                "scheduled_date": {"type": "string", "title": "Tanggal Lembur"},
+                "scheduled_time": {"type": "string", "title": "Jam Lembur"},
+                "members": {"type": "string", "title": "Nama & NIM Mahasiswa"},
+            },
+        },
+        html_template=_letter(
+            box_title="IZIN LEMBUR LABORATORIUM KOLEKTIF",
+            heading="SURAT IZIN LEMBUR LABORATORIUM KOLEKTIF",
+            sections=[
+                (
+                    "",
+                    [
+                        ("Jenis Kegiatan", "{{ title or '-' }}"),
+                        ("Tempat Kegiatan", "{{ room_name or '-' }}"),
+                        ("Tanggal", "{{ scheduled_date or '-' }}"),
+                        ("Jam", "{{ scheduled_time or '-' }}"),
+                    ],
+                ),
+                (
+                    "Pengguna Internal",
+                    [
+                        ("Dosen Penanggung Jawab", "{{ applicant_name or '-' }}"),
+                        ("NIP", "{{ applicant_id or '-' }}"),
+                        ("Unit Pengaju", "{{ applicant_org or '-' }}"),
+                        ("Kontak", "{{ applicant_phone or '-' }}"),
+                    ],
+                ),
+                (
+                    "",
+                    [
+                        ("Anggota Tim", "{{ members or '-' }}"),
+                        ("Alat yang Digunakan", "{{ items_summary or '-' }}"),
+                    ],
+                ),
+            ],
+            closing=(
+                "<p>Berdasarkan isian di atas, penanggung jawab tim mendapat izin "
+                "untuk bekerja lembur di laboratorium pada tanggal dan jam "
+                "tersebut. Selama kegiatan berlangsung, ketentuan keselamatan "
+                "kerja dan penggunaan ruang laboratorium tetap berlaku.</p>"
+                + _closing()
+            ),
+            slots=("kalab", "dekan"),
         ),
     ),
     ServiceLetterSpec(
         code="SURAT_BEBAS_TANGGUNGAN_FST",
         name="Surat Keterangan Bebas Tanggungan Lab (Siap Pakai)",
         category="ketanggungjawaban",
-        service_code="BEBAS",
-        signature_slots=("kalab",),
+        service_code="BL",
+        signature_slots=("aslab", "laboran", "kalab"),
         form_schema={
             "type": "object",
             "required": ["applicant_name"],
@@ -642,15 +778,15 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "kerusakan alat, keterlambatan pengembalian, maupun "
                 "administrasi.</p>" + _closing()
             ),
-            slots=("kalab",),
+            slots=("aslab", "laboran", "kalab"),
         ),
     ),
     ServiceLetterSpec(
         code="SURAT_PRAKTIKUM_EKSTERNAL_FST",
         name="Surat Izin Praktikum Eksternal (Siap Pakai)",
         category="praktikum",
-        service_code="P-EKS",
-        signature_slots=("pembimbing", "kalab", "dekan"),
+        service_code="Z-P-EKS",
+        signature_slots=("kalab", "dekan"),
         form_schema={
             "type": "object",
             "required": ["applicant_name", "activity"],
@@ -696,15 +832,15 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "keselamatan peserta, kebersihan ruang, serta pengembalian seluruh "
                 "sarana yang dipinjam dalam keadaan baik.</p>" + _closing()
             ),
-            slots=("pembimbing", "kalab", "dekan"),
+            slots=("kalab", "dekan"),
         ),
     ),
     ServiceLetterSpec(
         code="SURAT_PENELITIAN_EKSTERNAL_FST",
         name="Surat Izin Penelitian Eksternal (Siap Pakai)",
         category="penelitian",
-        service_code="PM-EKS",
-        signature_slots=("pembimbing", "kalab", "dekan"),
+        service_code="Z-L-EKS",
+        signature_slots=("kalab", "dekan"),
         form_schema={
             "type": "object",
             "required": ["applicant_name", "research_title"],
@@ -751,15 +887,15 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "serta menyerahkan kembali seluruh sarana yang dipinjam dalam "
                 "keadaan baik.</p>" + _closing()
             ),
-            slots=("pembimbing", "kalab", "dekan"),
+            slots=("kalab", "dekan"),
         ),
     ),
     ServiceLetterSpec(
         code="SURAT_PENGUJIAN_FST",
         name="Surat Izin Pengujian Laboratorium (Siap Pakai)",
         category="pengujian",
-        service_code="UJI",
-        signature_slots=("pembimbing", "kalab"),
+        service_code="Z-UJI",
+        signature_slots=("kalab", "dekan"),
         form_schema={
             "type": "object",
             "required": ["applicant_name", "activity"],
@@ -806,15 +942,15 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "kebersihan ruang laboratorium setelah kegiatan selesai.</p>"
                 + _closing()
             ),
-            slots=("pembimbing", "kalab"),
+            slots=("kalab", "dekan"),
         ),
     ),
     ServiceLetterSpec(
         code="SURAT_PEMINJAMAN_ALAT_EKSTERNAL_FST",
         name="Surat Peminjaman Alat Eksternal (Siap Pakai)",
         category="peminjaman",
-        service_code="PAL-EKS",
-        signature_slots=("pembimbing", "kalab", "dekan"),
+        service_code="Z-PAL-EKS",
+        signature_slots=("kalab", "dekan"),
         form_schema={
             "type": "object",
             "required": ["applicant_name"],
@@ -865,7 +1001,7 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "pada tanggal yang disepakati dalam keadaan semula.</p>"
                 + _closing()
             ),
-            slots=("pembimbing", "kalab", "dekan"),
+            slots=("kalab", "dekan"),
         ),
     ),
 )

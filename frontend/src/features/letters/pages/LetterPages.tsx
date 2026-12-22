@@ -2372,6 +2372,7 @@ export function LetterAdminConfigPage() {
   const [lhLevel, setLhLevel] = useState<LetterheadLevel>("laboratory")
   const [lhLeft, setLhLeft] = useState("")
   const [lhRight, setLhRight] = useState("")
+  const [lhWatermark, setLhWatermark] = useState("")
   const [lhTemplate, setLhTemplate] = useState("")
   const [lhDefault, setLhDefault] = useState(false)
 
@@ -2382,6 +2383,7 @@ export function LetterAdminConfigPage() {
     setLhLevel(existing?.level ?? "laboratory")
     setLhLeft(existing?.logo_left_url ?? "")
     setLhRight(existing?.logo_right_url ?? "")
+    setLhWatermark(existing?.watermark_url ?? "")
     setLhTemplate(existing?.html_template ?? "")
     setLhDefault(existing?.is_default ?? false)
     setLhOpen(true)
@@ -2393,6 +2395,7 @@ export function LetterAdminConfigPage() {
       level: lhLevel,
       logo_left_url: lhLeft.trim() || null,
       logo_right_url: lhRight.trim() || null,
+      watermark_url: lhWatermark.trim() || null,
       html_template: lhTemplate,
       is_default: lhDefault,
     }
@@ -2405,7 +2408,7 @@ export function LetterAdminConfigPage() {
   const [nfOpen, setNfOpen] = useState(false)
   const [nfId, setNfId] = useState<string | null>(null)
   const [nfName, setNfName] = useState("")
-  const [nfPattern, setNfPattern] = useState("{{SEQ}}/{{DOC_CODE}}/{{YEAR}}")
+  const [nfPattern, setNfPattern] = useState("{{SEQ}}/Lab-FST/{{DOC_CODE}}/{{ROMAN_MONTH}}/{{YEAR}}")
   const [nfPolicy, setNfPolicy] = useState<ResetPolicy>("yearly")
   const [nfResetDay, setNfResetDay] = useState("")
   const [nfActive, setNfActive] = useState(true)
@@ -2414,7 +2417,7 @@ export function LetterAdminConfigPage() {
     const existing = formats.find((f) => f.id === id)
     setNfId(existing?.id ?? null)
     setNfName(existing?.name ?? "")
-    setNfPattern(existing?.pattern ?? "{{SEQ}}/{{DOC_CODE}}/{{YEAR}}")
+    setNfPattern(existing?.pattern ?? "{{SEQ}}/Lab-FST/{{DOC_CODE}}/{{ROMAN_MONTH}}/{{YEAR}}")
     setNfPolicy(existing?.reset_policy ?? "yearly")
     setNfResetDay(existing?.reset_at_month_day ?? "")
     setNfActive(existing?.is_active ?? true)
@@ -2435,7 +2438,7 @@ export function LetterAdminConfigPage() {
   }
 
   // ---- pratinjau nomor
-  const [pvPattern, setPvPattern] = useState("{{SEQ}}/{{DOC_CODE}}/{{YEAR}}")
+  const [pvPattern, setPvPattern] = useState("{{SEQ}}/Lab-FST/{{DOC_CODE}}/{{ROMAN_MONTH}}/{{YEAR}}")
   const [pvDocCode, setPvDocCode] = useState("")
   const [pvUnitCode, setPvUnitCode] = useState("")
   const [pvSeq, setPvSeq] = useState("")
@@ -2959,6 +2962,17 @@ export function LetterAdminConfigPage() {
                   onChange={(e) => setLhRight(e.target.value)}
                 />
               </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="lh-watermark">URL Watermark / Latar</Label>
+              <Input
+                id="lh-watermark"
+                value={lhWatermark}
+                onChange={(e) => setLhWatermark(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                Kosongkan memakai logo kanan sebagai watermark latar halaman.
+              </p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="lh-template">Template HTML</Label>

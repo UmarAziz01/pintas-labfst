@@ -19,16 +19,22 @@ import { useDocumentTitle } from "@/hooks/useDocumentTitle"
 /** Segmen surat bawaan beserta jenis layanannya. */
 const KNOWN_SEGMENTS: { code: string; label: string }[] = [
   { code: "P", label: "Praktikum" },
-  { code: "PM", label: "Penelitian Mahasiswa" },
+  { code: "PM", label: "Penelitian Mahasiswa (Individu)" },
+  { code: "PMK", label: "Penelitian Mahasiswa Kolektif" },
   { code: "PD", label: "Penelitian Dosen" },
   { code: "K", label: "Peminjaman Ruang & Fasilitas" },
   { code: "PAL", label: "Peminjaman Alat ke Lapangan" },
-  { code: "L", label: "Izin Lembur" },
-  { code: "P-EKS", label: "Praktikum Eksternal" },
-  { code: "PM-EKS", label: "Penelitian Eksternal" },
-  { code: "UJI", label: "Pengujian" },
-  { code: "PAL-EKS", label: "Peminjaman Alat Eksternal" },
+  { code: "L", label: "Izin Lembur Individu" },
+  { code: "LK", label: "Izin Lembur Kolektif" },
+  { code: "BL", label: "Surat Keterangan Bebas Tanggungan" },
+  { code: "Z-P-EKS", label: "Praktikum Eksternal" },
+  { code: "Z-L-EKS", label: "Penelitian Eksternal" },
+  { code: "Z-UJI", label: "Pengujian" },
+  { code: "Z-PAL-EKS", label: "Peminjaman Alat Eksternal" },
 ]
+
+/** Segmen penomoran nomor tiket pengajuan (bukan nomor surat). */
+const TICKET_SEGMENT = "REQ"
 
 interface SegmentRow {
   segment: string
@@ -61,9 +67,11 @@ export default function LetterNumberingPage() {
   const rows = useMemo<SegmentRow[]>(() => {
     const existing: LetterSequence[] = sequencesQ.data ?? []
     const bySegment = new Map(existing.map((seq) => [seq.segment, seq]))
+    // Segmen "REQ" menyimpan counter nomor tiket, bukan nomor surat, jadi
+    // tidak ditampilkan di halaman penomoran surat.
     const codes = new Set<string>([
       ...KNOWN_SEGMENTS.map((s) => s.code),
-      ...existing.map((s) => s.segment),
+      ...existing.map((s) => s.segment).filter((s) => s !== TICKET_SEGMENT),
     ])
     return [...codes].map((segment) => {
       const seq = bySegment.get(segment)
@@ -73,9 +81,9 @@ export default function LetterNumberingPage() {
         label: known?.label ?? "Segmen kustom",
         lastNumber: seq?.last_number ?? 0,
         nextNumber: seq?.next_number ?? 1,
-        nextLetterNo: seq?.next_letter_no ?? `001/Lab-FST/${segment}/${year}`,
+        nextLetterNo: seq?.next_letter_no ?? `001/Lab-FST/${segment}/XII/${year}`,
         prefix: seq?.prefix ?? "Lab-FST",
-        format: seq?.format ?? "{seq}/{prefix}/{segment}/{year}",
+        format: seq?.format ?? "{seq}/{prefix}/{segment}/{month}/{year}",
         startNumber: String(seq?.next_number ?? 1),
       }
       const draft = drafts[segment]
@@ -144,7 +152,8 @@ export default function LetterNumberingPage() {
           <CardDescription>
             Nomor berikutnya yang terbit = <strong>Mulai Nomor</strong>. Bila penomoran
             sudah berjalan sampai 80, isi 81. Format baku:{" "}
-            <code>{"{seq}/{prefix}/{segment}/{year}"}</code>.
+            <code>{"{seq}/{prefix}/{segment}/{month}/{year}"}</code> —{" "}
+            <code>{"{month}"}</code> diisi bulan issuance dalam angka romawi.
           </CardDescription>
           <div className="flex flex-wrap items-end gap-3 pt-2">
             <div className="space-y-1.5">
@@ -159,7 +168,7 @@ export default function LetterNumberingPage() {
                 className="h-8 w-28"
               />
             </div>
-            <Badge variant="outline">Format: 081/Lab-FST/P/2026</Badge>
+            <Badge variant="outline">Format: 081/Lab-FST/P/XII/2026</Badge>
           </div>
         </CardHeader>
         <CardContent>

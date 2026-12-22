@@ -42,6 +42,7 @@ export interface Letterhead {
   level: LetterheadLevel
   logo_left_url: string | null
   logo_right_url: string | null
+  watermark_url: string | null
   html_template: string
   is_default: boolean
   created_at: string | null
@@ -544,6 +545,7 @@ export function useCreateLetterhead() {
       level?: LetterheadLevel
       logo_left_url?: string | null
       logo_right_url?: string | null
+      watermark_url?: string | null
       html_template?: string
       is_default?: boolean
     }) => unwrap<Letterhead>(await apiClient.post("/letters/letterheads", payload)),
@@ -564,6 +566,7 @@ export function useUpdateLetterhead() {
         level?: LetterheadLevel
         logo_left_url?: string | null
         logo_right_url?: string | null
+        watermark_url?: string | null
         html_template?: string
         is_default?: boolean
       }

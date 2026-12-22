@@ -72,7 +72,9 @@ class NumberFormatCreate(BaseModel):
     """Permintaan membuat aturan penomoran variabel."""
 
     name: str = Field(min_length=1, max_length=150)
-    pattern: str = Field(default="{{SEQ}}/{{DOC_CODE}}/{{YEAR}}", max_length=255)
+    pattern: str = Field(
+        default="{{SEQ}}/Lab-FST/{{DOC_CODE}}/{{ROMAN_MONTH}}/{{YEAR}}", max_length=255
+    )
     reset_policy: str = Field(default="yearly", max_length=20)
     reset_at_month_day: str | None = Field(default=None, max_length=5)
     is_active: bool = True
@@ -109,7 +111,9 @@ class NumberFormatUpdate(BaseModel):
 class NumberPreviewRequest(BaseModel):
     """Permintaan pratinjau nomor tanpa mengalokasikan counter."""
 
-    pattern: str = Field(default="{{SEQ}}/{{DOC_CODE}}/{{YEAR}}", max_length=255)
+    pattern: str = Field(
+        default="{{SEQ}}/Lab-FST/{{DOC_CODE}}/{{ROMAN_MONTH}}/{{YEAR}}", max_length=255
+    )
     doc_code: str | None = Field(default=None, max_length=50)
     unit_code: str | None = Field(default=None, max_length=50)
     tenant_code: str | None = Field(default=None, max_length=30)

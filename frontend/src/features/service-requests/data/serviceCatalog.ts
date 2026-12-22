@@ -53,13 +53,26 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
     code: "PM",
     subType: null,
     category: "internal",
-    title: "Penelitian Mahasiswa",
+    title: "Penelitian Mahasiswa (Individu)",
     description:
-      "Penggunaan laboratorium untuk penelitian mahasiswa, termasuk peminjaman alat/bahan dari alokasi stok penelitian.",
+      "Penggunaan laboratorium untuk penelitian mahasiswa secara individual, termasuk peminjaman alat/bahan dari alokasi stok penelitian.",
     pool: "penelitian",
     requiresTools: true,
     requiresRoom: true,
     requiresMembers: false,
+  },
+  {
+    slug: "penelitian-mahasiswa-kolektif",
+    code: "PMK",
+    subType: null,
+    category: "internal",
+    title: "Penelitian Mahasiswa Kolektif",
+    description:
+      "Penggunaan laboratorium untuk penelitian yang dilakukan sekelompok mahasiswa. Pemohon diisi sebagai ketua kelompok, kemudian tambahkan anggota kelompok lainnya.",
+    pool: "penelitian",
+    requiresTools: true,
+    requiresRoom: true,
+    requiresMembers: true,
   },
   {
     slug: "penelitian-dosen",
@@ -115,7 +128,7 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
   },
   {
     slug: "izin-lembur-kolektif",
-    code: "L",
+    code: "LK",
     subType: "Kolektif",
     category: "internal",
     title: "Izin Lembur Kolektif",
@@ -128,7 +141,7 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
   },
   {
     slug: "surat-bebas-tanggungan",
-    code: "BEBAS",
+    code: "BL",
     subType: null,
     category: "internal",
     title: "Surat Keterangan Bebas Tanggungan Lab",
@@ -141,7 +154,7 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
   },
   {
     slug: "praktikum-eksternal",
-    code: "P-EKS",
+    code: "Z-P-EKS",
     subType: null,
     category: "external",
     title: "Praktikum Eksternal",
@@ -154,7 +167,7 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
   },
   {
     slug: "penelitian-eksternal",
-    code: "PM-EKS",
+    code: "Z-L-EKS",
     subType: null,
     category: "external",
     title: "Penelitian Eksternal",
@@ -167,7 +180,7 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
   },
   {
     slug: "pengujian",
-    code: "UJI",
+    code: "Z-UJI",
     subType: null,
     category: "external",
     title: "Pengujian",
@@ -180,7 +193,7 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
   },
   {
     slug: "peminjaman-alat-eksternal",
-    code: "PAL-EKS",
+    code: "Z-PAL-EKS",
     subType: null,
     category: "external",
     title: "Peminjaman Alat Eksternal",

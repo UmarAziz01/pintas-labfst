@@ -42,14 +42,17 @@ FOLDER_MARKER = ".keep"
 LETTER_SERVICE_FOLDERS: tuple[tuple[str, str, str], ...] = (
     ("P", "praktikum", "Praktikum"),
     ("PM", "penelitian-mahasiswa", "Penelitian Mahasiswa"),
+    ("PMK", "penelitian-mahasiswa-kolektif", "Penelitian Mahasiswa Kolektif"),
     ("PD", "penelitian-dosen", "Penelitian Dosen"),
     ("PAL", "peminjaman-alat-lapangan", "Peminjaman Alat ke Lapangan"),
     ("K", "peminjaman-ruang", "Peminjaman Ruang & Fasilitas"),
-    ("L", "izin-lembur", "Izin Lembur"),
-    ("P-EKS", "praktikum-eksternal", "Praktikum Eksternal"),
-    ("PM-EKS", "penelitian-eksternal", "Penelitian Eksternal"),
-    ("UJI", "pengujian", "Pengujian"),
-    ("PAL-EKS", "peminjaman-alat-eksternal", "Peminjaman Alat Eksternal"),
+    ("L", "izin-lembur", "Izin Lembur Individu"),
+    ("LK", "izin-lembur-kolektif", "Izin Lembur Kolektif"),
+    ("BL", "surat-bebas-tanggungan", "Surat Keterangan Bebas Tanggungan"),
+    ("Z-P-EKS", "praktikum-eksternal", "Praktikum Eksternal"),
+    ("Z-L-EKS", "penelitian-eksternal", "Penelitian Eksternal"),
+    ("Z-UJI", "pengujian", "Pengujian"),
+    ("Z-PAL-EKS", "peminjaman-alat-eksternal", "Peminjaman Alat Eksternal"),
 )
 
 

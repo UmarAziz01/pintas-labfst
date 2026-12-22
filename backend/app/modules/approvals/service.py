@@ -16,6 +16,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser
@@ -228,26 +229,70 @@ class ApprovalService:
         return await self.get_flow(tenant_id, flow.id)
 
     async def ensure_flow(
-        self, tenant_id: uuid.UUID, payload: dict[str, Any]
+        self, tenant_id: uuid.UUID, payload: dict[str, Any], *, sync_steps: bool = False
     ) -> dict[str, Any]:
         """Pastikan sebuah alur ada — dibuat bila belum, dilengkapi bila kosong.
 
         Dipakai untuk alur bawaan sistem: namanya menjadi kunci, sehingga
         pemanggilan berulang tidak membuat alur ganda.
+
+        ``sync_steps`` menyelaraskan tahap alur yang sudah ada dengan
+        definisi terbaru. Hanya dipakai untuk alur bawaan, dan dilewati
+        bila masih ada pengajuan yang berjalan di alur itu — permintaan yang
+        berjalan memakai ``flow_snapshot`` bekuannya sendiri sehingga
+        perubahan tahap tidak menggeser pending approval yang sedang
+        berjalan.
         """
         name = str(payload.get("name") or "").strip()
         if not name:
             raise BadRequestError("Nama alur wajib diisi.")
         flow = await self.repo.get_flow_by_name(tenant_id, name)
         if flow is None:
-            return await self.create_flow(tenant_id, payload, None)
+            # Alur yang pernah dihapus admin dihidupkan kembali — nama alur
+            # unik per tenant, jadi membuat baris baru akan bentrok.
+            archived = await self.repo.get_flow_by_name(
+                tenant_id, name, include_deleted=True
+            )
+            if archived is not None:
+                archived.deleted_at = None
+                archived.is_active = True
+                flow = archived
+                await self.db.flush()
+            else:
+                return await self.create_flow(tenant_id, payload, None)
         steps = await self.repo.list_steps(tenant_id, flow.id)
         if not steps:
             for index, step_payload in enumerate(payload.get("steps") or [], start=1):
                 await self._validate_specific_user(tenant_id, step_payload)
                 self.db.add(self._build_step(tenant_id, flow.id, step_payload, index))
             await self.db.flush()
+        elif sync_steps and await self._can_sync_steps(tenant_id, flow.id):
+            await self._replace_steps(tenant_id, flow.id, payload.get("steps") or [])
         return await self.get_flow(tenant_id, flow.id)
+
+    async def _can_sync_steps(self, tenant_id: uuid.UUID, flow_id: uuid.UUID) -> bool:
+        """Bolehkah tahap-tahap alur bawaan diselaraskan dengan definisi terbaru.
+
+        Selama masih ada pengajuan yang berjalan di alur tersebut, tahap
+        lamanya tidak boleh dihapus supaya persetujuan yang sedang berjalan
+        tetap punya tugas yang bisa diselesaikan.
+        """
+        requests, _ = await self.repo.list_requests(
+            tenant_id, flow_id=flow_id, status=REQUEST_STATUS_PENDING, limit=1
+        )
+        return not requests
+
+    async def _replace_steps(
+        self, tenant_id: uuid.UUID, flow_id: uuid.UUID, step_payloads: list[dict[str, Any]]
+    ) -> None:
+        """Ganti seluruh tahap sebuah alur dengan definisi yang baru."""
+        await self.db.execute(
+            delete(ApprovalFlowStep).where(ApprovalFlowStep.flow_id == flow_id)
+        )
+        for index, step_payload in enumerate(step_payloads, start=1):
+            await self._validate_specific_user(tenant_id, step_payload)
+            self.db.add(self._build_step(tenant_id, flow_id, step_payload, index))
+        await self.db.flush()
 
     async def _validate_specific_user(
         self, tenant_id: uuid.UUID, step_payload: dict[str, Any]
