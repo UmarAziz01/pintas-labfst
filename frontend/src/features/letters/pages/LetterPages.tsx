@@ -3522,7 +3522,6 @@ function LetterVersionDialog({
   const [schema, setSchema] = useState(() =>
     JSON.stringify(version?.form_schema ?? {}, null, 2),
   )
-  const [html, setHtml] = useState(version?.html_template ?? "")
   const [note, setNote] = useState(version?.change_note ?? "")
   const [error, setError] = useState<string | null>(null)
 
@@ -3543,7 +3542,6 @@ function LetterVersionDialog({
 
     const payload = {
       form_schema: parsedSchema,
-      html_template: html,
       change_note: note.trim() || null,
     }
     if (version) await updateVersion.mutateAsync({ id: version.id, payload })
@@ -3575,19 +3573,14 @@ function LetterVersionDialog({
             {error ? <p className="text-xs text-destructive">{error}</p> : null}
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="ver-html">Template HTML</Label>
-            <Textarea
-              id="ver-html"
-              rows={6}
-              className="font-mono text-xs"
-              value={html}
-              onChange={(e) => setHtml(e.target.value)}
-            />
-          </div>
-          <div className="space-y-1.5">
             <Label htmlFor="ver-note">Catatan Perubahan</Label>
             <Input id="ver-note" value={note} onChange={(e) => setNote(e.target.value)} />
           </div>
+          <p className="text-xs text-muted-foreground">
+            Isi template surat disunting lewat tombol <strong>Template</strong> pada
+            daftar versi — di situ tersedia kanvas visual, blok tanda tangan, dan
+            pengaturan kendali dokumen.
+          </p>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>

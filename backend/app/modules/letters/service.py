@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from dataclasses import dataclass
+from dataclasses import field as dataclasses_field
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -34,7 +36,6 @@ from app.modules.letters.attachments import (
     build_attachment_body,
     build_attachment_signatures,
 )
-from app.modules.letters.html_pdf import convert_html_to_pdf
 from app.modules.letters.letterhead_kop import (
     DEFAULT_KOP_HTML,
     build_letterhead_assets,
@@ -93,12 +94,22 @@ from app.modules.letters.service_templates import (
     SERVICE_LETTER_SPECS,
     slugify_key,
 )
+from app.modules.letters.template_parts import (
+    normalize_template,
+    parse_tte_slots,
+    render_doc_control,
+)
 from app.modules.letters.tte import (
+    TteLayout,
+    TteSlot,
+    layout_from_mappings,
     sha256_hex,
+    signature_role,
+    slot_label,
     tte_anchor,
     tte_qr_payload,
-    tte_signature_html,
 )
+from app.modules.letters.weasy_pdf import render_html_to_pdf
 from app.modules.service_requests.models import (
     CLEARANCE_SERVICE_CODES,
     LIABILITY_COMPLETE,
@@ -258,6 +269,47 @@ def _parse_datetime(value: str | None) -> datetime | None:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
     return parsed
+
+
+#: Nama dan NIP contoh untuk pratinjau blok tanda tangan.
+_PREVIEW_SIGNATURES: dict[str, tuple[str, str]] = {
+    "pembimbing": ("Dr. Budi Santoso, M.T.", "NIP. 198001122005011001"),
+    "kalab": ("Yuanita Rachmawati, M.Sc.", "NIP. 198808192019032009"),
+    "dekan": ("Prof. Dr. H. Abdul Mujib, M.Ag.", "NIP. 196805121994031001"),
+    "laboran": ("Siti Aminah, S.Pd.", "NIP. 199003122015032001"),
+    "aslab": ("Rizky Pratama, S.T.", "NIP. 199508182020011001"),
+}
+
+
+def _preview_signatures(slots: list[str]) -> dict[str, dict[str, str]]:
+    """Contoh penandatangan untuk pratinjau template.
+
+    Tanpa ini blok tanda tangan tidak muncul di pratinjau — admin jadi
+    tidak bisa memeriksa tata letaknya (satu baris atau dua baris).
+    """
+    return {
+        slot: {
+            "profile_id": "00000000-0000-0000-0000-000000000000",
+            "name": name,
+            "identifier": identifier,
+        }
+        for slot, (name, identifier) in (
+            (slot, _PREVIEW_SIGNATURES.get(slot, (slot.replace("_", " ").title(), "")))
+            for slot in slots
+        )
+    }
+
+
+@dataclass(slots=True)
+class _TemplateView:
+    """Bayangan versi template untuk pratinjau draf.
+
+    Pratinjau boleh memakai template dan pengaturan yang belum disimpan,
+    jadi versi tidak selalu berasal dari basis data.
+    """
+
+    html_template: str = ""
+    template_mappings: dict[str, Any] = dataclasses_field(default_factory=dict)
 
 
 class LettersService:
@@ -657,7 +709,7 @@ class LettersService:
         letter_type = await self.repo.get_letter_type(tenant_id, letter_type_id)
         if letter_type is None:
             raise NotFoundError("Jenis surat tidak ditemukan.")
-        html_template = payload.get("html_template") or ""
+        html_template = normalize_template(payload.get("html_template") or "")
         _validate_html_template(html_template)
         next_version = await self.repo.max_version(tenant_id, letter_type_id) + 1
         row = LetterTypeVersion(
@@ -668,6 +720,7 @@ class LettersService:
             html_template=html_template,
             change_note=payload.get("change_note"),
             is_published=bool(payload.get("is_published", False)),
+            template_mappings=payload.get("template_mappings") or {},
         )
         self.db.add(row)
         await self.db.flush()
@@ -684,8 +737,9 @@ class LettersService:
         if payload.get("form_schema") is not None:
             row.form_schema = payload["form_schema"]
         if payload.get("html_template") is not None:
-            _validate_html_template(payload["html_template"])
-            row.html_template = payload["html_template"]
+            normalized = normalize_template(payload["html_template"])
+            _validate_html_template(normalized)
+            row.html_template = normalized
             # Template HTML adalah jalur render utama. Begitu admin
             # mengedit template HTML, versi ini harus dirender dari HTML.
             row.render_mode = RENDER_MODE_HTML
@@ -693,6 +747,10 @@ class LettersService:
             row.change_note = payload["change_note"]
         if payload.get("is_published") is not None:
             row.is_published = bool(payload["is_published"])
+        if payload.get("template_mappings") is not None:
+            mappings = dict(row.template_mappings or {})
+            mappings.update(payload["template_mappings"])
+            row.template_mappings = mappings
         await self.db.flush()
         if row.is_published:
             await self._unpublish_other_versions(tenant_id, row.letter_type_id, row.id)
@@ -789,12 +847,14 @@ class LettersService:
         version_id: uuid.UUID,
         html_template: str | None = None,
         body_data: dict[str, Any] | None = None,
+        template_mappings: dict[str, Any] | None = None,
     ) -> bytes:
         """Render PDF pratinjau dari template HTML dengan data contoh.
 
         Template yang belum tersimpan boleh ikut dipratinjau — panel editor
         mengirim draf yang sedang diketik agar admin langsung melihat
-        hasilnya tanpa menyimpan dulu.
+        hasilnya tanpa menyimpan dulu. Pengaturan tata letak tanda tangan
+        dan blok kendali dokumen juga boleh dikirim sebagai draf.
         """
         row = await self.repo.get_version(tenant_id, version_id)
         if row is None:
@@ -804,6 +864,11 @@ class LettersService:
         if not template.strip():
             raise BadRequestError("Versi ini belum memiliki template HTML.")
         _validate_html_template(template)
+
+        mappings = dict(row.template_mappings or {})
+        if template_mappings:
+            mappings.update(template_mappings)
+        preview_version = _TemplateView(template, mappings)
 
         letter_type = await self.repo.get_letter_type(tenant_id, row.letter_type_id)
         letterhead = await self.repo.get_default_letterhead(tenant_id)
@@ -821,6 +886,16 @@ class LettersService:
             or await self._preview_letter_no(tenant_id, letter_type)
         )
         values["letter_no"] = letter_no
+        # Contoh penandatangan supaya blok tanda tangan terlihat di pratinjau.
+        values.setdefault("signatures", _preview_signatures(parse_tte_slots(template)))
+        tte_slots = await self._build_tte_slots(
+            tenant_id,
+            preview_version,
+            values,
+            None,
+            verify_url=self.build_verify_url("pratinjau"),
+            issued_date=values.get("issued_date"),
+        )
         try:
             rendered = await self._render_letter(
                 html_template=template,
@@ -831,6 +906,8 @@ class LettersService:
                 verify_url=self.build_verify_url("pratinjau"),
                 printed_at=_now(),
                 tenant_name=await self.repo.get_tenant_name(tenant_id),
+                tte_slots=tte_slots,
+                version=preview_version,
             )
         except PdfRenderError as exc:
             raise BadRequestError(str(exc)) from exc
@@ -1226,6 +1303,14 @@ class LettersService:
 
         pdf: bytes | None = None
         letterhead = await self._resolve_letterhead(tenant_id, letter_type, row)
+        tte_slots = await self._build_tte_slots(
+            tenant_id,
+            version,
+            values,
+            None,
+            verify_url=verify_url,
+            issued_date=values.get("issued_date"),
+        )
         try:
             rendered = await self._render_letter(
                 html_template=version.html_template or "",
@@ -1236,6 +1321,8 @@ class LettersService:
                 verify_url=verify_url,
                 printed_at=_now(),
                 tenant_name=await self.repo.get_tenant_name(tenant_id),
+                tte_slots=tte_slots,
+                version=version,
             )
             pdf = rendered.pdf_bytes
         except PdfRenderError:
@@ -1493,15 +1580,20 @@ class LettersService:
 
         # Template rusak → jangan terbitkan surat yang isinya tidak bisa dirender.
         _validate_html_template(version.html_template or "")
-        html_template = await self._apply_html_signatures(
-            tenant_id, version, body_data, row.id, verify_url=verify_url
+        tte_slots = await self._build_tte_slots(
+            tenant_id,
+            version,
+            body_data,
+            row.id,
+            verify_url=verify_url,
+            issued_date=body_data.get("issued_date"),
         )
         row.body_data = body_data
 
         pdf_bytes: bytes | None = None
         try:
             rendered = await self._render_letter(
-                html_template=html_template,
+                html_template=version.html_template or "",
                 body_data=body_data,
                 letterhead=letterhead,
                 letter_no=row.letter_no,
@@ -1509,19 +1601,22 @@ class LettersService:
                 verify_url=verify_url,
                 printed_at=issued_at,
                 tenant_name=await self.repo.get_tenant_name(tenant_id),
+                tte_slots=tte_slots,
+                version=version,
             )
             row.rendered_html = rendered.html
             pdf_bytes = rendered.pdf_bytes
         except PdfRenderError:
             # QR/PDF gagal dirender — surat tetap terbit dengan HTML saja.
             row.rendered_html = render_html(
-                html_template,
+                version.html_template or "",
                 body_data,
                 letterhead_name=letterhead.name if letterhead else None,
                 letter_no=row.letter_no,
                 doc_code=doc_code,
                 verify_url=verify_url,
                 printed_at=issued_at,
+                tte_slots=tte_slots,
             )
             pdf_bytes = None
 
@@ -1643,11 +1738,12 @@ class LettersService:
             letterhead_html = assets.kop_html
             background_data_uri = assets.background_data_uri
 
+        layout = self._tte_layout(version)
         for spec in specs:
             # Setiap entitas tanda tangan pada lampiran memakai anchor
             # sendiri supaya QR lampiran tidak menunjuk ke tanda tangan
             # surat utama yang berbeda konteksnya.
-            qr_by_slot: dict[str, str] = {}
+            attachment_slots: list[TteSlot] = []
             for slot in slots:
                 config = signatures.get(slot) or {}
                 if not config.get("profile_id"):
@@ -1657,14 +1753,27 @@ class LettersService:
                     qr_png = qr_png_bytes(tte_qr_payload(verify_url, anchor))
                 except PdfRenderError:
                     continue
-                qr_by_slot[slot] = tte_signature_html(
-                    qr_png, slot=slot, verify_url=verify_url
+                attachment_slots.append(
+                    TteSlot(
+                        slot=slot,
+                        role=signature_role(slot),
+                        name=str(config.get("name") or ""),
+                        identifier=str(config.get("identifier") or ""),
+                        label=slot_label(slot, layout.labels),
+                        place=layout.place or "",
+                        date=layout.date or str(body_data.get("issued_date") or ""),
+                        qr_png=qr_png,
+                        anchor=anchor,
+                        verify_url=verify_url,
+                    )
                 )
 
             attachment_body = build_attachment_body(
                 spec, body=body_data, items=items, members=members
             )
-            attachment_body += build_attachment_signatures(slots, qr_by_slot=qr_by_slot)
+            attachment_body += build_attachment_signatures(
+                attachment_slots, layout=layout
+            )
             try:
                 rendered = render_pdf(
                     attachment_body,
@@ -1679,7 +1788,7 @@ class LettersService:
                 )
             except PdfRenderError:
                 continue
-            pdf_bytes = await convert_html_to_pdf(rendered.html) or rendered.pdf_bytes
+            pdf_bytes = await render_html_to_pdf(rendered.html) or rendered.pdf_bytes
             if not pdf_bytes:
                 continue
 
@@ -1803,56 +1912,91 @@ class LettersService:
                 return letterhead
         return await self.repo.get_default_letterhead(tenant_id)
 
-    async def _apply_html_signatures(
+    def _tte_layout(self, version: Any) -> TteLayout:
+        """Tata letak blok tanda tangan sebuah versi template.
+
+        Disimpan pada ``template_mappings["tte"]`` supaya tiap jenis surat
+        bisa memakai tata letak berbeda — ada yang satu baris (grid dua
+        kolom), ada yang dua baris (flex dua per baris).
+        """
+        return layout_from_mappings(version.template_mappings or {})
+
+    def _tte_slots(self, version: Any) -> list[str]:
+        """Slot tanda tangan yang dipakai sebuah versi template.
+
+        Urutan diambil dari blok tanda tangan di dalam template; bila
+        template belum memuatnya, dipakai urutan alur persetujuan.
+        """
+        slots = parse_tte_slots(version.html_template or "")
+        if slots:
+            return slots
+        return self._signature_slots(version)
+
+    async def _build_tte_slots(
         self,
         tenant_id: uuid.UUID,
-        version: LetterTypeVersion,
+        version: Any,
         body_data: dict[str, Any],
         letter_id: uuid.UUID | None = None,
         *,
         verify_url: str | None = None,
-    ) -> str:
-        """Ganti placeholder tanda tangan pada template HTML dengan QR TTE.
+        issued_date: str | None = None,
+    ) -> list[TteSlot]:
+        """Susun daftar penandatangan elektronik untuk sebuah surat.
 
-        Placeholder ditulis ``{{ttd_<slot>}}`` dan dipetakan ke slot lewat
-        ``template_mappings["signatures"]``. Setiap slot diganti QR Code
-        sendiri yang mengarah ke halaman verifikasi surat dengan anchor
-        berbeda, disertai disclaimer wajib di bawahnya — tidak ada tanda
-        tangan basah maupun gambar tanda tangan statis.
+        Setiap slot memakai QR Code sendiri dengan *anchor* berbeda yang
+        mengarah ke halaman verifikasi, disertai disclaimer wajib di
+        bawahnya — tidak ada tanda tangan basah maupun gambar tanda tangan
+        statis.
 
-        Slot yang tidak terisi (approver belum menandatangani) dibiarkan
-        apa adanya supaya Jinja merendernya kosong.
+        Slot yang approvernya belum menandatangani dilewati supaya blok
+        tidak memuat kotak kosong. Tata letak (grid/flexbox, jumlah kolom
+        per baris) diambil dari ``template_mappings["tte"]``.
         """
-        template = version.html_template or ""
-        signature_slots = (version.template_mappings or {}).get("signatures") or {}
-        if not signature_slots:
-            return template
+        layout = self._tte_layout(version)
+        slots = self._tte_slots(version)
+        if layout.slots:
+            ordered = [slot for slot in layout.slots if slot in slots] or slots
+        else:
+            ordered = slots
+        if not ordered:
+            return []
 
         from app.modules.signatures.service import SignaturesService
 
         signatures = SignaturesService(self.db)
         configured = body_data.get("signatures") or {}
         verify_url = verify_url or self.build_verify_url("pratinjau")
+        place = layout.place or ""
+        date = layout.date or issued_date or ""
+
+        tte_slots: list[TteSlot] = []
         tte_history: list[dict[str, Any]] = []
-        for slot in self._signature_slots(version):
+        for slot in ordered:
             config = configured.get(slot) or {}
             body_data[f"{slot}_name"] = config.get("name") or ""
             body_data[f"{slot}_identifier"] = config.get("identifier") or ""
             profile_id = config.get("profile_id")
             if not profile_id:
                 continue
-            placeholder = f"{{{{ttd_{slot}}}}}"
-            if placeholder not in signature_slots:
-                continue
             anchor = tte_anchor(slot)
-            payload = tte_qr_payload(verify_url, anchor)
             try:
-                qr_png = qr_png_bytes(payload)
+                qr_png = qr_png_bytes(tte_qr_payload(verify_url, anchor))
             except PdfRenderError:
                 continue
-            template = template.replace(
-                placeholder,
-                tte_signature_html(qr_png, slot=slot, verify_url=verify_url),
+            tte_slots.append(
+                TteSlot(
+                    slot=slot,
+                    role=signature_role(slot),
+                    name=str(config.get("name") or ""),
+                    identifier=str(config.get("identifier") or ""),
+                    label=slot_label(slot, layout.labels),
+                    place=place,
+                    date=date,
+                    qr_png=qr_png,
+                    anchor=anchor,
+                    verify_url=verify_url,
+                )
             )
             tte_history.append(
                 {
@@ -1874,7 +2018,8 @@ class LettersService:
                 )
         if tte_history:
             body_data["tte_signatures"] = tte_history
-        return template
+
+        return tte_slots
 
     async def _render_letter(
         self,
@@ -1887,6 +2032,8 @@ class LettersService:
         verify_url: str,
         printed_at=None,
         tenant_name: str | None = None,
+        tte_slots: list[TteSlot] | None = None,
+        version: Any = None,
     ):
         letterhead_html = ""
         background_data_uri = None
@@ -1901,6 +2048,17 @@ class LettersService:
             )
             letterhead_html = assets.kop_html
             background_data_uri = assets.background_data_uri
+
+        doc_control_html = ""
+        if version is not None:
+            doc_control_html = render_doc_control(
+                (version.template_mappings or {}).get("doc_control"),
+                doc_code=doc_code,
+                issued_date=(body_data or {}).get("issued_date"),
+                revision=(body_data or {}).get("revision"),
+                page_label=(body_data or {}).get("page_label"),
+            )
+
         rendered = render_pdf(
             html_template,
             body_data,
@@ -1911,11 +2069,14 @@ class LettersService:
             verify_url=verify_url,
             printed_at=printed_at,
             background_data_uri=background_data_uri,
+            doc_control_html=doc_control_html,
+            tte_slots=tte_slots,
+            tte_layout=self._tte_layout(version) if version is not None else None,
         )
-        # PDF bawaan menulis isi surat sebagai baris teks, sehingga kop,
-        # tabel, dan tanda tangan kehilangan tata letak template. LibreOffice
-        # dipakai lebih dulu; PDF bawaan menjadi cadangan bila konversi gagal.
-        pdf_bytes = await convert_html_to_pdf(rendered.html)
+        # WeasyPrint menghormati CSS grid/flexbox, ``@page``, dan gambar
+        # latar — dipakai lebih dulu. PDF bawaan menjadi cadangan terakhir
+        # bila konverter tidak tersedia di lingkungan ini.
+        pdf_bytes = await render_html_to_pdf(rendered.html)
         if pdf_bytes:
             rendered.pdf_bytes = pdf_bytes
         return rendered

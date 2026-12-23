@@ -1,18 +1,21 @@
 """Rendering surat menjadi PDF dengan QR keaslian.
 
-Tidak ada pustaka PDF pihak ketiga di ``requirements.txt`` (``jinja2`` dan
-``qrcode`` saja yang tersedia), jadi modul ini menulis PDF minimal secara
-mandiri: objek PDF standar (Catalog / Pages / Page / Contents / Font / Image)
-dengan xref table. Hasilnya PDF 1.4 yang valid dan bisa dibuka di viewer mana
-pun, berisi:
+Surat dirender sebagai HTML (Jinja2) lalu dikonversi menjadi PDF memakai
+WeasyPrint — renderer CSS penuh yang menghormati ``@page``, ``display:
+grid``, ``display: flexbox``, gambar latar, dan ``position: fixed``.
+Karena itu blok tanda tangan dapat disusun sebagai grid, kop surat tetap
+menempati tempatnya, dan watermark/logo labored tampil di setiap halaman.
 
-* kop surat (logo kiri/kanan + HTML kop) sebagai header,
-* isi surat hasil render ``html_template`` + ``body_data``,
-* QR code yang menunjuk ke URL verifikasi publik.
+Surat disusun dari beberapa bagian: kop surat (terkunci, dari pengaturan),
+blok kendali dokumen (terkunci, dari pengaturan), isi surat, blok tanda
+tangan elektronik, dan footer. Bagian terkunci tidak boleh disunting dari
+editor template.
 
-Modul juga menyediakan :func:`render_html` (HTML final untuk pratinjau di
-web) dan :func:`qr_png_bytes` (QR sebagai PNG) sehingga frontend bisa
+Modul ini menyediakan :func:`render_document` (HTML final untuk pratinjau
+di web) dan :func:`qr_png_bytes` (QR sebagai PNG) sehingga frontend bisa
 menampilkan keduanya tanpa server harus menghasilkan PDF lebih dulu.
+:func:`render_pdf` tetap menyediakan susunan PDF minimal buatan sendiri
+sebagai cadangan terakhir bila konverter HTML tidak tersedia.
 """
 
 from __future__ import annotations
@@ -32,7 +35,8 @@ from PIL import Image
 
 from app.common.utils import format_datetime_id
 from app.core.config import settings
-from app.modules.letters.tte import TTE_DISCLAIMER
+from app.modules.letters.template_parts import split_template
+from app.modules.letters.tte import TTE_DISCLAIMER, render_tte_region
 
 #: Lebar halaman A4 dalam poin.
 PAGE_WIDTH = 595
@@ -49,6 +53,11 @@ MAX_LINE_WIDTH = 88
 #: Tinggi pita footer (QR + teks cetak + disclaimer) yang disisakan di bawah
 #: isi. Harus memuat QR 2,5 cm beserta disclaimer wajib.
 FOOTER_BAND = 120
+#: Cadangan ruang di bawah area isi untuk pita footer. Pita footer memakai
+#: ``position: fixed`` sehingga WeasyPrint mengulangnya di setiap halaman;
+#: ruang bawah halaman dibuat lebih besar supaya isi surat tidak menabrak
+#: pita tersebut.
+FOOTER_RESERVE_PT = 78
 #: Ukuran QR di footer dalam poin (72 pt = 2,54 cm — minimum spesifikasi).
 FOOTER_QR_SIZE = 72
 #: Batas bawah area teks; di bawahnya berada footer.
@@ -62,6 +71,43 @@ IMAGE_MAX_HEIGHT = 100
 #: Berapa banyak baris teks yang dipakai satu blok gambar.
 IMAGE_BLOCK_LINES = 5
 
+#: Faktor ubah satuan CSS ke poin.
+_LENGTH_TO_PT = {
+    "pt": 1.0,
+    "px": 0.75,
+    "in": 72.0,
+    "cm": 28.3465,
+    "mm": 2.83465,
+}
+
+
+def _length_to_pt(value: str, default: float = 56.0) -> float:
+    """Ubah panjang CSS (``2cm``, ``20mm``, ``56pt``) menjadi poin.
+
+    Margin bawah ``@page`` harus disisakan lebih besar supaya pita footer
+    yang memakai ``position: fixed`` tidak menabrak isi surat. Karena itu
+    margin yang dikonfigurasi perlu diterjemahkan ke satuan poin dulu.
+    """
+    text = str(value or "").strip().lower()
+    if not text:
+        return default
+    for unit, factor in _LENGTH_TO_PT.items():
+        if text.endswith(unit):
+            number = text[: -len(unit)].strip()
+            try:
+                return float(number) * factor
+            except ValueError:
+                return default
+    try:
+        return float(text)
+    except ValueError:
+        return default
+
+
+#: Margin bawah halaman dalam poin — margin dikonfigurasi ditambah ruang
+#: untuk pita footer yang diulang di setiap halaman.
+PAGE_MARGIN_BOTTOM_PT = _length_to_pt(settings.LETTER_PAGE_MARGIN) + FOOTER_RESERVE_PT
+
 #: Gaya dasar HTML surat. Dipakai untuk pratinjau di peramban maupun saat
 #: konversi ke PDF — gaya ini yang membuat kop, tabel, dan blok tanda tangan
 #: tetap rapi.
@@ -71,10 +117,12 @@ IMAGE_BLOCK_LINES = 5
 #: environment tanpa menyentuh kode.
 LETTER_STYLE = (
     "<style>"
-    f"@page {{ size: A4; margin: {settings.LETTER_PAGE_MARGIN}; }}"
+    f"@page {{ size: A4; margin: {settings.LETTER_PAGE_MARGIN};"
+    f" margin-bottom: {PAGE_MARGIN_BOTTOM_PT:.1f}pt; }}"
     f"body {{ font-family: '{settings.LETTER_FONT_FAMILY}', serif;"
     f" font-size: {settings.LETTER_FONT_SIZE};"
-    f" line-height: {settings.LETTER_LINE_HEIGHT}; }}"
+    f" line-height: {settings.LETTER_LINE_HEIGHT};"
+    " margin: 0; padding-bottom: 0; }"
     "table { border-collapse: collapse; }"
     "table.data td { border: 1px solid #000; padding: 2px 5px; }"
     "table.box { width: 100%; margin-bottom: 6pt; }"
@@ -94,8 +142,30 @@ LETTER_STYLE = (
     "table.kop p { margin: 0; }"
     "table.sig { margin-top: 8pt; page-break-inside: avoid; }"
     "table.sig td { border: none; vertical-align: top; padding: 0 4pt; }"
-    "table.letter-footer td { border: none; }"
     "h2 { text-align: center; margin: 6pt 0 3pt 0; }"
+    "/* Blok tanda tangan elektronik — disusun sebagai grid atau flexbox "
+    "agar jumlah kolom per baris bisa berbeda antar surat. */"
+    ".tte-block { margin-top: 12pt; page-break-inside: avoid;"
+    " column-gap: 12pt; row-gap: 18pt; }"
+    ".tte-block.tte-grid { display: grid; }"
+    ".tte-block.tte-flex { display: flex; flex-wrap: wrap;"
+    " justify-content: center; }"
+    ".tte-cell { text-align: center; box-sizing: border-box; }"
+    ".tte-label { font-size: 11pt; }"
+    ".tte-where { font-size: 11pt; }"
+    ".tte-role { margin-top: 36pt; font-size: 11pt; }"
+    ".tte-sign { margin-top: 6pt; }"
+    ".tte-sign img { display: block; margin: 0 auto; }"
+    ".tte-name { margin-top: 6pt; font-weight: bold; }"
+    ".tte-nip { font-size: 11pt; }"
+    ".tte-note { font-size: 6pt; line-height: 1.2; margin-top: 4pt; }"
+    "/* Pita footer dokumen — tetap di setiap halaman. */"
+    ".letter-footer { position: fixed; left: 0; right: 0; bottom: 0;"
+    " border-top: 0.5pt solid #666; padding-top: 3pt; }"
+    ".letter-footer td { border: none; vertical-align: top; }"
+    ".letter-footer-meta { font-size: 8pt; line-height: 1.35; }"
+    ".letter-footer-note { font-size: 6pt; line-height: 1.2; }"
+    ".letter-footer-qr img { display: block; }"
     "</style>"
 )
 
@@ -326,12 +396,20 @@ def render_html(
     verify_url: str | None = None,
     printed_at: datetime | None = None,
     background_data_uri: str | None = None,
+    doc_control_html: str | None = None,
+    tte_slots: list[Any] | None = None,
+    tte_layout: Any = None,
 ) -> str:
-    """Render HTML final surat (kop + isi + footer QR).
+    """Render HTML final surat (kop + isi + tanda tangan + footer QR).
 
     ``background_data_uri`` dipakai untuk watermark logo laboratorium sebagai
-    latar halaman. Atribut ``background`` pada ``<body>`` dipakai karena
-    konverter HTML ke PDF mengabaikan ``background-image`` dari CSS.
+    latar halaman. WeasyPrint membaca ``background-image`` pada ``<body>``,
+    sedangkan LibreOffice memakai atribut ``background`` — keduanya dipasang
+    supaya watermark tetap tampil di jalur konversi mana pun.
+
+    ``tte_slots`` berisi penandatangan yang sudah ditandatangani; server
+    mengisi blok tanda tangan pada template — baik blok otomatis grid/
+    flexbox maupun token yang dikelilingi markup admin.
     """
     context = _letter_context(
         body_data,
@@ -343,7 +421,15 @@ def render_html(
     )
 
     stamp = format_datetime_id(printed_at or datetime.now())
-    body = render_body_html(html_template, context)
+    parts = split_template(html_template)
+    body = render_body_html(parts.body or html_template, context)
+    tte = render_tte_region(
+        parts.tte,
+        list(tte_slots or []),
+        layout=tte_layout,
+        render=lambda html: render_body_html(html, context),
+    )
+    footer_region = render_body_html(parts.footer, context)
     header = letterhead_html or ""
 
     # QR verifikasi berada di footer, rata kanan, sebelah kanan timestamp cetak.
@@ -356,22 +442,31 @@ def render_html(
     footer = (
         '<table class="letter-footer" width="100%" cellspacing="0" cellpadding="0">'
         "<tr>"
-        '<td class="letter-footer-meta" style="font-size: 8pt;">'
+        '<td class="letter-footer-meta">'
         f"<div>Nomor Surat: {letter_no or '-'}</div>"
         f"<div>tanggal cetak: {stamp}</div>"
         f"<div>Verifikasi: {verify_url or '-'}</div>"
+        f"{footer_region}"
         "</td>"
         f'<td class="letter-footer-qr" align="right">{qr_tag}</td>'
         "</tr>"
-        '<tr><td colspan="2" style="font-size: 6pt;line-height:1.2;">'
+        '<tr><td colspan="2" class="letter-footer-note">'
         f"{disclaimer}"
         "</td></tr></table>"
     )
     body_attrs = f' background="{background_data_uri}"' if background_data_uri else ""
+    background_style = (
+        f' style="background-image:url({background_data_uri});'
+        "background-repeat:no-repeat;background-position:center center;"
+        'background-size:cover;"'
+        if background_data_uri
+        else ""
+    )
     return (
         '<!doctype html><html lang="id"><head><meta charset="utf-8" />'
-        f"<title>Surat</title>{LETTER_STYLE}</head><body{body_attrs}>"
-        f"{header}{body}{footer}"
+        f"<title>Surat</title>{LETTER_STYLE}</head>"
+        f"<body{body_attrs}{background_style}>"
+        f"{header}{doc_control_html or ''}{body}{tte}{footer}"
         "</body></html>"
     )
 
@@ -610,12 +705,20 @@ def render_pdf(
     verify_url: str,
     printed_at: datetime | None = None,
     background_data_uri: str | None = None,
+    doc_control_html: str | None = None,
+    tte_slots: list[Any] | None = None,
+    tte_layout: Any = None,
 ) -> RenderedLetter:
     """Render surat menjadi HTML final + PDF + QR PNG.
 
     ``verify_url`` adalah URL publik untuk verifikasi keaslian surat; QR pada
     PDF mengarah ke URL tersebut dan dicetak di footer setiap halaman, rata
     kiri, sebelah kiri timestamp cetak.
+
+    PDF yang dikembalikan di sini disusun sendiri sebagai baris teks —
+    dipakai sebagai cadangan terakhir bila WeasyPrint tidak tersedia.
+    Jalur utama adalah WeasyPrint (lihat ``weasy_pdf``) yang menghormati
+    CSS grid/flexbox dan tata letak template apa adanya.
 
     Gambar bertanda ``data-pdf-img`` (mis. tanda tangan digital) disisipkan ke
     PDF pada posisi baris tempat tag tersebut berada.
@@ -644,12 +747,28 @@ def render_pdf(
         verify_url=verify_url,
         printed_at=printed_at,
         background_data_uri=background_data_uri,
+        doc_control_html=doc_control_html,
+        tte_slots=tte_slots,
+        tte_layout=tte_layout,
     )
 
+    parts = split_template(html_template)
     header_lines = html_to_text_lines(letterhead_html or "")
-    body_lines = _wrap_lines(html_to_layout_lines(render_body_html(html_template, context)))
+    body_lines = _wrap_lines(
+        html_to_layout_lines(render_body_html(parts.body or html_template, context))
+    )
+    tte_lines = _wrap_lines(
+        html_to_layout_lines(
+            render_tte_region(
+                parts.tte,
+                list(tte_slots or []),
+                layout=tte_layout,
+                render=lambda html: render_body_html(html, context),
+            )
+        )
+    )
 
-    all_lines = header_lines + ["", *body_lines]
+    all_lines = header_lines + ["", *body_lines, *tte_lines]
     pages = _paginate(all_lines)
 
     disclaimer = TTE_DISCLAIMER.format(verify_url=verify_url or "-")

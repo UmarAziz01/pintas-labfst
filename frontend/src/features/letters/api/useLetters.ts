@@ -109,12 +109,48 @@ export interface LetterTypeOverview {
 /** Cara isi surat dirender: hanya template HTML. */
 export type LetterRenderMode = "html"
 
+/** Tata letak blok tanda tangan elektronik sebuah template. */
+export interface TteTemplateSettings {
+  /** `grid` (CSS grid) atau `flex` (CSS flexbox). */
+  display?: "grid" | "flex"
+  /** Jumlah kolom per baris untuk `grid`. */
+  columns?: number
+  /** Jumlah penandatangan per baris untuk `flex`. */
+  per_row?: number
+  /** Slot approver yang dipakai, berurutan. */
+  slots?: string[]
+  /** Label pembuka per slot, mis. `{ pembimbing: "Diajukan" }`. */
+  labels?: Record<string, string>
+  /** Tempat penandatanganan. */
+  place?: string
+  /** Tanggal penandatanganan. */
+  date?: string
+}
+
+/** Pengaturan blok kendali dokumen sebuah template. */
+export interface DocControlTemplateSettings {
+  /** Judul formulir. */
+  title?: string
+  /** Nomor dokumen. */
+  doc_code?: string
+  /** Tanggal berlaku. */
+  effective_date?: string
+  /** Revisi dokumen. */
+  revision?: string
+  /** Penanda halaman. */
+  pages?: string
+}
+
 /** Pemetaan template surat ke sumber data isian surat. */
 export interface TemplateMappings {
-  /** Placeholder tanda tangan, mis. `{"{{ttd_pembimbing}}": "pembimbing"}`. */
+  /** Placeholder tanda tangan, mis. `{"{{tte_pembimbing}}": "pembimbing"}`. */
   signatures?: Record<string, string>
   /** Urutan slot tanda tangan sesuai tahap alur persetujuan. */
   signature_slots?: string[]
+  /** Tata letak blok tanda tangan elektronik. */
+  tte?: TteTemplateSettings
+  /** Pengaturan blok kendali dokumen. */
+  doc_control?: DocControlTemplateSettings
   /** Sidik jari isi template bawaan. */
   builtin_sha256?: string
   [key: string]: unknown
@@ -734,6 +770,7 @@ export function useCreateLetterTypeVersion() {
       payload: {
         form_schema?: Record<string, unknown>
         html_template?: string
+        template_mappings?: TemplateMappings
         change_note?: string | null
         is_published?: boolean
       }
@@ -756,6 +793,7 @@ export function useUpdateLetterTypeVersion() {
       payload: {
         form_schema?: Record<string, unknown>
         html_template?: string
+        template_mappings?: TemplateMappings
         change_note?: string | null
         is_published?: boolean
       }
@@ -1296,14 +1334,20 @@ export function usePreviewHtmlTemplatePdf() {
       versionId,
       htmlTemplate,
       bodyData,
+      templateMappings,
     }: {
       versionId: string
       htmlTemplate?: string
       bodyData?: Record<string, unknown>
+      templateMappings?: TemplateMappings
     }) => {
       const response = await apiClient.post(
         `/letters/letter-type-versions/${versionId}/template-html/preview-pdf`,
-        { html_template: htmlTemplate, body_data: bodyData ?? {} },
+        {
+          html_template: htmlTemplate,
+          body_data: bodyData ?? {},
+          template_mappings: templateMappings ?? {},
+        },
         { responseType: "blob", headers: { "X-Silent-Feedback": "true" } },
       )
       return response.data as Blob

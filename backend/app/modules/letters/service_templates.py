@@ -24,6 +24,12 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.modules.letters.template_parts import (
+    TemplateParts,
+    assemble_template,
+    tte_slot_token,
+)
+
 #: Karakter yang dibuang saat membuat kunci field dari nama bebas.
 _SLUG_STRIP = re.compile(r"[^a-z0-9]+")
 
@@ -67,26 +73,57 @@ class ServiceLetterSpec:
     html_template: str = ""
     #: Slot tanda tangan sesuai urutan tahap alur persetujuan.
     signature_slots: tuple[str, ...] = ()
+    #: Judul pada blok kendali dokumen (terkunci).
+    doc_title: str = ""
+    #: Nomor dokumen pada blok kendali dokumen (terkunci).
+    doc_code: str = ""
+    #: Tata letak blok tanda tangan: ``grid`` atau ``flex``.
+    tte_display: str = "grid"
+    #: Jumlah kolom per baris pada tata letak ``grid``.
+    tte_columns: int = 2
+    #: Jumlah penandatangan per baris pada tata letak ``flex``.
+    tte_per_row: int = 2
+    #: Tempat penandatanganan.
+    tte_place: str = "Surabaya"
 
     @property
     def signature_mapping(self) -> dict[str, str]:
-        """Peta placeholder HTML → slot tanda tangan."""
-        return {f"{{{{ttd_{slot}}}}}": slot for slot in self.signature_slots}
+        """Peta token tanda tangan HTML → slot tanda tangan."""
+        return {f"{{{{tte_{slot}}}}}": slot for slot in self.signature_slots}
 
     @property
     def signature_mappings(self) -> dict[str, Any]:
-        """Pemetaan tanda tangan yang disimpan pada versi template.
+        """Pemetaan template yang disimpan pada versi template.
 
         Urutan slot disimpan terpisah sebagai daftar — kolom JSONB tidak
         menjaga urutan kunci objek, jadi urutan tahap persetujuan harus
         ditulis eksplisit. ``builtin_sha256`` menandai isi template bawaan
         supaya pembaruan sistem tidak menimpa template yang sudah diubah
         admin.
+
+        Selain peta tanda tangan, mapping ini memuat tata letak blok
+        tanda tangan (grid/flex) dan pengaturan blok kendali dokumen
+        yang keduanya terkunci — hanya bisa diubah lewat pengaturan,
+        bukan lewat penyunting template.
         """
         return {
             "signatures": self.signature_mapping,
             "signature_slots": list(self.signature_slots),
             "builtin_sha256": self.builtin_sha256,
+            "tte": {
+                "display": self.tte_display,
+                "columns": self.tte_columns,
+                "per_row": self.tte_per_row,
+                "slots": list(self.signature_slots),
+                "labels": {},
+                "place": self.tte_place,
+            },
+            "doc_control": {
+                "title": self.doc_title or "FORMULIR",
+                "doc_code": self.doc_code,
+                "revision": "1",
+                "pages": "1 dari 1",
+            },
         }
 
     @property
@@ -124,66 +161,17 @@ def _section_row(title: str) -> str:
 
 
 def _signature_block(slots: tuple[str, ...]) -> str:
-    """Blok tanda tangan: jabatan, gambar tanda tangan, nama, dan identitas.
+    """Blok tanda tangan: satu token per slot tanda tangan.
 
-    Setiap penanda tangan memakai satu sel tabel, dan jabatan, gambar, nama,
-    serta identitas diletakkan di sel yang sama. PDF disusun per baris
-    teks, jadi isi satu sel harus berdiri sendiri — kalau gambar dan
-    jabatan dipisah ke baris tabel yang berbeda, keduanya tertumpuk di
-    margin kiri dan menyatu dengan nama di bawahnya.
-
-    Lebar kolom ditulis lewat atribut HTML ``width`` — konverter HTML ke
-    PDF mengabaikan ``width`` dari CSS, sehingga tanpa atribut ini kedua
-    kolom tanda tangan saling menempel.
+    Isi slot diganti server saat surat terbit: label, tempat dan tanggal,
+    jabatan, QR Code, nama, dan NIP. Tata letaknya memakai CSS grid atau
+    flexbox sesuai ``template_mappings["tte"]`` sehingga tiap jenis surat
+    bisa memakai tata letak berbeda.
     """
-    # Lebar tiap sel dibagi rata sesuai jumlah penanda tangan — tiga
-    # kolom tanda tangan tanpa pembagian ini saling berdesakan.
-    width = 100 // max(len(slots), 1)
-    cells = "".join(
-        f'<td align="center" width="{width}%">'
-        f"<strong>{SIGNATURE_LABELS[slot]}</strong>"
-        "<br />{{ttd_" + slot + "}}"
-        "<br /><strong>{{" + slot + "_name}}</strong>"
-        "<br />{{" + slot + "_identifier}}"
-        "<br /></td>"
-        for slot in slots
-    )
-    # ``page-break-inside`` hanya dibaca LibreOffice bila ditulis sebagai
-    # gaya sebaris, bukan lewat kelas CSS — kalau tidak, baris tanda tangan
-    # bisa terbelah antara halaman.
-    return (
-        '<table class="sig" width="100%" cellspacing="0" cellpadding="0" '
-        'style="page-break-inside: avoid;"><tr>'
-        f"{cells}</tr></table>"
-    )
-
-
-def _form_box(title: str) -> str:
-    """Kotak judul formulir.
-
-    Kiri memuat nama form, kanan memuat data kendali dokumen: nomor
-    dokumen, tanggal berlaku, revisi, dan nomor halaman.
-
-    Batas tabel memakai atribut ``border`` HTML, bukan CSS — konverter
-    HTML ke PDF hanya menghormati atribut itu untuk garis tabel.
-    """
-    return (
-        '<table class="box" border="1" cellspacing="0" cellpadding="4" width="100%">'
-        "<tr>"
-        '<td class="box-title" width="38%" align="center"><strong>FORMULIR</strong></td>'
-        '<td class="box-meta" width="34%" rowspan="2">'
-        'No. Dok. : {{ doc_code or "-" }}<br />'
-        'Berlaku sejak : {{ issued_date or "-" }}<br />'
-        'Revisi : {{ revision or "1" }}<br />'
-        'Halaman : {{ page_label or "1 dari 1" }}'
-        "</td>"
-        '<td class="box-empty" width="28%" rowspan="2"></td>'
-        "</tr>"
-        "<tr>"
-        f'<td class="box-title" align="center"><strong>{title}</strong></td>'
-        "</tr>"
-        "</table>"
-    )
+    if not slots:
+        return ""
+    tokens = "".join(tte_slot_token(slot) for slot in slots)
+    return f'<div class="tte-region" data-layout="auto">{tokens}</div>'
 
 
 def _heading(title: str) -> str:
@@ -203,20 +191,23 @@ def _closing() -> str:
 
 def _letter(
     *,
-    box_title: str,
     heading: str,
     sections: list[tuple[str, list[tuple[str, str]]]],
     closing: str,
     slots: tuple[str, ...],
 ) -> str:
-    """Susun isi surat: kotak formulir, judul, isian, dan tanda tangan.
+    """Susun isi surat: judul, isian, dan blok tanda tangan.
 
     All isian diletakkan dalam satu tabel agar titik dua pada setiap
     baris berdiri sejajar, meskipun baris isiannya berbeda kelompok.
     Kelompok isian tanpa judul dipakai untuk bagian yang tidak memakai
     subjudul, seperti daftar kegiatan pada formulir resmi.
+
+    Template ini memakai penanda bagian: kop surat dan blok kendali
+    dokumen dikunci server (diisi dari pengaturan), sedangkan isi, blok
+    tanda tangan, dan footer bebas disunting admin.
     """
-    body = _form_box(box_title) + _heading(heading) + _numbering()
+    body = _heading(heading) + _numbering()
     rows = ""
     for title, pairs in sections:
         if title:
@@ -226,8 +217,9 @@ def _letter(
         '<table class="field" width="100%" cellspacing="0" cellpadding="0">'
         f"{rows}</table>"
     )
-    body += closing + _signature_block(slots)
-    return body
+    body += closing
+    parts = TemplateParts(body=body, tte=_signature_block(slots))
+    return assemble_template(parts)
 
 
 #: Nilai contoh untuk pratinjau template HTML di panel editor.
@@ -292,8 +284,8 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "scheduled_time": {"type": "string", "title": "Jam Praktikum"},
             },
         },
+        doc_title="PRAKTIKUM LABORATORIUM",
         html_template=_letter(
-            box_title="PRAKTIKUM LABORATORIUM",
             heading="SURAT IZIN PRAKTIKUM",
             sections=[
                 (
@@ -359,8 +351,8 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "end_date": {"type": "string", "title": "Selesai Penelitian"},
             },
         },
+        doc_title="PENELITIAN MAHASISWA",
         html_template=_letter(
-            box_title="PENELITIAN MAHASISWA",
             heading="SURAT IZIN PENELITIAN MAHASISWA",
             sections=[
                 (
@@ -416,8 +408,8 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "members": {"type": "string", "title": "Daftar Anggota Kelompok"},
             },
         },
+        doc_title="PENELITIAN MAHASISWA KOLEKTIF",
         html_template=_letter(
-            box_title="PENELITIAN MAHASISWA KOLEKTIF",
             heading="SURAT IZIN PENELITIAN MAHASISWA KOLEKTIF",
             sections=[
                 (
@@ -476,8 +468,8 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "end_date": {"type": "string", "title": "Selesai Penelitian"},
             },
         },
+        doc_title="PENELITIAN DOSEN",
         html_template=_letter(
-            box_title="PENELITIAN DOSEN",
             heading="SURAT IZIN PENELITIAN DOSEN",
             sections=[
                 (
@@ -531,8 +523,8 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "scheduled_time": {"type": "string", "title": "Jam Peminjaman"},
             },
         },
+        doc_title="PEMINJAMAN RUANG LABORATORIUM",
         html_template=_letter(
-            box_title="PEMINJAMAN RUANG LABORATORIUM",
             heading="SURAT PEMINJAMAN RUANG LABORATORIUM",
             sections=[
                 (
@@ -585,8 +577,8 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "return_date": {"type": "string", "title": "Rencana Pengembalian"},
             },
         },
+        doc_title="PEMINJAMAN ALAT LABORATORIUM KE LAPANGAN",
         html_template=_letter(
-            box_title="PEMINJAMAN ALAT LABORATORIUM KE LAPANGAN",
             heading="SURAT PEMINJAMAN ALAT LABORATORIUM KE LAPANGAN",
             sections=[
                 (
@@ -654,8 +646,8 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "members": {"type": "string", "title": "Anggota Tim"},
             },
         },
+        doc_title="IZIN LEMBUR LABORATORIUM",
         html_template=_letter(
-            box_title="IZIN LEMBUR LABORATORIUM",
             heading="SURAT IZIN LEMBUR LABORATORIUM",
             sections=[
                 (
@@ -713,8 +705,8 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "members": {"type": "string", "title": "Nama & NIM Mahasiswa"},
             },
         },
+        doc_title="IZIN LEMBUR LABORATORIUM KOLEKTIF",
         html_template=_letter(
-            box_title="IZIN LEMBUR LABORATORIUM KOLEKTIF",
             heading="SURAT IZIN LEMBUR LABORATORIUM KOLEKTIF",
             sections=[
                 (
@@ -769,8 +761,8 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "statement": {"type": "string", "title": "Pernyataan"},
             },
         },
+        doc_title="SURAT KETERANGAN BEBAS TANGGUNGAN",
         html_template=_letter(
-            box_title="SURAT KETERANGAN BEBAS TANGGUNGAN",
             heading="SURAT KETERANGAN BEBAS TANGGUNGAN LABORATORIUM",
             sections=[
                 (
@@ -815,8 +807,8 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "scheduled_date": {"type": "string", "title": "Tanggal"},
             },
         },
+        doc_title="PRAKTIKUM LABORATORIUM",
         html_template=_letter(
-            box_title="PRAKTIKUM LABORATORIUM",
             heading="SURAT IZIN PRAKTIKUM EKSTERNAL",
             sections=[
                 (
@@ -869,8 +861,8 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "start_date": {"type": "string", "title": "Mulai Penelitian"},
             },
         },
+        doc_title="PENELITIAN EKSTERNAL",
         html_template=_letter(
-            box_title="PENELITIAN EKSTERNAL",
             heading="SURAT IZIN PENELITIAN EKSTERNAL",
             sections=[
                 (
@@ -924,8 +916,8 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "scheduled_date": {"type": "string", "title": "Tanggal Pengujian"},
             },
         },
+        doc_title="PENGUJIAN LABORATORIUM",
         html_template=_letter(
-            box_title="PENGUJIAN LABORATORIUM",
             heading="SURAT IZIN PENGUJIAN LABORATORIUM",
             sections=[
                 (
@@ -979,8 +971,8 @@ SERVICE_LETTER_SPECS: tuple[ServiceLetterSpec, ...] = (
                 "return_date": {"type": "string", "title": "Rencana Pengembalian"},
             },
         },
+        doc_title="PEMINJAMAN ALAT LABORATORIUM KE LAPANGAN",
         html_template=_letter(
-            box_title="PEMINJAMAN ALAT LABORATORIUM KE LAPANGAN",
             heading="SURAT PEMINJAMAN ALAT LABORATORIUM KE LAPANGAN",
             sections=[
                 (

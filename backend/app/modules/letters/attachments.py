@@ -15,19 +15,10 @@ import html
 from dataclasses import dataclass
 from typing import Any
 
-from app.modules.letters.tte import TTE_DISCLAIMER
+from app.modules.letters.tte import TteLayout, TteSlot, signature_block_html
 
 #: Lebar kolom label pada lampiran.
 _LABEL_WIDTH = "32%"
-
-#: Slot tanda tangan pada lampiran — mengikuti urutan alur persetujuan.
-ATTACHMENT_SIGNATURE_LABELS: dict[str, str] = {
-    "pembimbing": "Dosen Pembimbing",
-    "kalab": "Kepala Laboratorium",
-    "dekan": "Dekan / Kaprodi",
-    "laboran": "PLP / Laboran",
-    "aslab": "Asisten Laboratorium",
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,46 +297,22 @@ def build_attachment_body(
 
 
 def build_attachment_signatures(
-    slots: list[str],
+    slots: list[TteSlot],
     *,
-    qr_by_slot: dict[str, str],
+    layout: TteLayout | None = None,
 ) -> str:
-    """Blok tanda tangan lampiran: jabatan, QR, nama, dan identitas.
+    """Blok tanda tangan lampiran memakai CSS grid atau flexbox.
 
-    ``qr_by_slot`` berisi HTML QR siap pakai untuk tiap slot. Slot tanpa
+    Lampiran memakai selektor tanda tangan yang sama dengan surat utama:
+    label, tempat dan tanggal, jabatan, QR Code, nama, dan NIP. Slot tanpa
     QR dilewati supaya lampiran tidak memuat kotak kosong.
     """
-    usable = [slot for slot in slots if qr_by_slot.get(slot)]
-    if not usable:
-        return ""
-    width = 100 // len(usable)
-    cells = ""
-    for slot in usable:
-        label = ATTACHMENT_SIGNATURE_LABELS.get(slot, slot)
-        cells += (
-            f'<td align="center" width="{width}%">'
-            f"<strong>{label}</strong>"
-            f"<br />{qr_by_slot[slot]}"
-            f"<br /><strong>{{{{{slot}_name}}}}</strong>"
-            f"<br />{{{{{slot}_identifier}}}}"
-            "<br /></td>"
-        )
-    return (
-        '<table class="sig" width="100%" cellspacing="0" cellpadding="0" '
-        'style="page-break-inside: avoid;"><tr>'
-        f"{cells}</tr></table>"
-    )
-
-
-def attachment_disclaimer(verify_url: str) -> str:
-    """Disclaimer wajib pada lampiran."""
-    return TTE_DISCLAIMER.format(verify_url=verify_url or "-")
+    return signature_block_html([slot for slot in slots if slot.qr_png], layout=layout)
 
 
 __all__ = [
     "AttachmentSpec",
     "SERVICE_ATTACHMENTS",
-    "attachment_disclaimer",
     "attachments_for_service",
     "build_attachment_body",
     "build_attachment_signatures",

@@ -179,6 +179,7 @@ class LetterTypeVersionCreate(BaseModel):
     html_template: str = ""
     change_note: str | None = None
     is_published: bool = False
+    template_mappings: dict[str, Any] | None = None
 
 
 class LetterTypeVersionUpdate(BaseModel):
@@ -188,6 +189,7 @@ class LetterTypeVersionUpdate(BaseModel):
     html_template: str | None = None
     change_note: str | None = None
     is_published: bool | None = None
+    template_mappings: dict[str, Any] | None = None
 
 
 class LetterHtmlPreviewRequest(BaseModel):
@@ -199,6 +201,7 @@ class LetterHtmlPreviewRequest(BaseModel):
 
     html_template: str | None = None
     body_data: dict[str, Any] | None = None
+    template_mappings: dict[str, Any] | None = None
 
 
 # ---------------------------------------------------------------- surat

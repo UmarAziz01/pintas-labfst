@@ -461,6 +461,7 @@ async def preview_html_pdf(
         version_id,
         payload.html_template,
         payload.body_data,
+        payload.template_mappings,
     )
     return Response(content=pdf, media_type="application/pdf")
 
