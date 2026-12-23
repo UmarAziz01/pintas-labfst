@@ -47,6 +47,7 @@ import {
   APPROVAL_DECISION_LABEL,
   APPROVAL_REQUEST_STATUS_LABEL,
   APPROVAL_TASK_STATUS_LABEL,
+  approvalContextCode,
   approvalContextTitle,
   useApprovalFlow,
   useApprovalFlows,
@@ -227,7 +228,8 @@ function ApprovalRequestDetail({ requestId }: { requestId: string | null }) {
                 {approvalContextTitle(request.context) ?? request.entity_id}
               </p>
               <p className="text-xs text-muted-foreground">
-                {request.entity_type} · {request.entity_id}
+                {request.entity_type} ·{" "}
+                {approvalContextCode(request.context) ?? request.entity_id}
               </p>
             </div>
             <div>
@@ -461,7 +463,9 @@ export function ApprovalInboxPage() {
                           <td className="max-w-xs px-4 py-3.5 align-top">
                             <div className="truncate text-sm font-medium">{title}</div>
                             <div className="text-xs text-muted-foreground">
-                              {item.request.entity_type} · {item.request.entity_id}
+                              {item.request.entity_type} ·{" "}
+                              {approvalContextCode(item.request.context) ??
+                                item.request.entity_id}
                             </div>
                             {item.request.requester_name ? (
                               <div className="mt-0.5 text-[11px] text-muted-foreground">
@@ -576,7 +580,7 @@ export function ApprovalInboxPage() {
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {request.flow_name ?? "Tanpa alur"} · {request.entity_type} ·{" "}
-                        {request.entity_id}
+                        {approvalContextCode(request.context) ?? request.entity_id}
                       </p>
                     </div>
                     <div className="flex items-center gap-3">

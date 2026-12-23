@@ -418,6 +418,20 @@ class ApprovalRepository:
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def org_unit_names(
+        self, tenant_id: uuid.UUID, unit_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, str]:
+        """Nama beberapa unit organisasi (untuk ditampilkan, bukan id)."""
+        if not unit_ids:
+            return {}
+        stmt = select(OrgUnit.id, OrgUnit.name).where(
+            OrgUnit.id.in_(unit_ids),
+            OrgUnit.tenant_id == tenant_id,
+            OrgUnit.deleted_at.is_(None),
+        )
+        rows = (await self.db.execute(stmt)).all()
+        return {row.id: row.name for row in rows}
+
     async def org_unit_exists(self, tenant_id: uuid.UUID, unit_id: uuid.UUID) -> bool:
         stmt = select(func.count())
         stmt = stmt.select_from(OrgUnit).where(

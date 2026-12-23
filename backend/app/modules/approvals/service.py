@@ -87,6 +87,16 @@ EVENT_REQUEST_REJECTED = "request_rejected"
 EVENT_REQUEST_RETURNED = "request_returned"
 EVENT_SLA_OVERDUE = "sla_overdue"
 
+#: Kunci konteks yang isinya id; di layar diganti menjadi nama.
+_CONTEXT_ID_KEYS = frozenset(
+    {
+        "subject_unit_id",
+        "requester_unit_id",
+        "verifier_user_id",
+        "service_request_id",
+    }
+)
+
 
 class ApprovalService:
     """ Orkestrasi mesin persetujuan."""
@@ -113,6 +123,54 @@ class ApprovalService:
             now = self._last_stamp + timedelta(microseconds=1)
         self._last_stamp = now
         return now
+
+    @staticmethod
+    def _as_uuid(value: Any) -> uuid.UUID | None:
+        """Ubah nilai menjadi UUID; nilai tidak valid diabaikan."""
+        try:
+            return uuid.UUID(str(value))
+        except (TypeError, ValueError):
+            return None
+
+    async def _display_context(
+        self, tenant_id: uuid.UUID, context: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        """Konteks pengajuan yang siap ditampilkan.
+
+        Konteks disimpan sebagai data mentah supaya mesin alur tetap bisa
+        memakainya. Untuk layar, id diganti menjadi nama: unit organisasi,
+        nama pengguna, dan nomor tiket.
+        """
+        raw = context or {}
+        display: dict[str, Any] = {
+            key: value for key, value in raw.items() if key not in _CONTEXT_ID_KEYS
+        }
+
+        unit_ids = [
+            unit_id
+            for key in ("subject_unit_id", "requester_unit_id")
+            if (unit_id := self._as_uuid(raw.get(key))) is not None
+        ]
+        unit_names = await self.repo.org_unit_names(tenant_id, unit_ids)
+        for key, name_key in (
+            ("subject_unit_id", "subject_unit_name"),
+            ("requester_unit_id", "requester_unit_name"),
+        ):
+            unit_id = self._as_uuid(raw.get(key))
+            if unit_id is None:
+                continue
+            name = unit_names.get(unit_id)
+            if name:
+                display[name_key] = name
+
+        verifier_id = self._as_uuid(raw.get("verifier_user_id"))
+        if verifier_id is not None:
+            contacts = await self.repo.user_contacts(tenant_id, [verifier_id])
+            name = contacts.get(verifier_id, ("", ""))[1]
+            if name:
+                display["verifier_name"] = name
+
+        return display
 
     def _timeline(
         self,
@@ -1221,7 +1279,9 @@ class ApprovalService:
                         "token": token,
                         "expires_at": expires_at.isoformat(),
                         "info_url": f"{base}/public/approvals/token-info/{token}",
-                        "action_url": f"{base}/public/approvals/decision?token={token}",
+                        "action_url": (
+                            f"{base}/public/approvals/decision?token={token}&action={action}"
+                        ),
                     }
                 )
         await self.db.flush()
@@ -1400,7 +1460,7 @@ class ApprovalService:
                 "status": request.status,
                 "current_step_order": request.current_step_order,
                 "due_at": request.due_at.isoformat() if request.due_at else None,
-                "context": request.context or {},
+                "context": await self._display_context(tenant_id, request.context),
             },
             "task": serialize_task(task) if task is not None else None,
         }

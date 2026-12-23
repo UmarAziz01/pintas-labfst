@@ -173,3 +173,61 @@ export function useOneClickApproval() {
     },
   })
 }
+
+/** Ringkasan pengajuan pada token persetujuan modul approvals. */
+export interface ApprovalTokenInfo {
+  token: string
+  action: "approve" | "reject" | string
+  expires_at: string | null
+  used_at: string | null
+  is_expired: boolean
+  request: {
+    id: string
+    entity_type: string
+    entity_id: string
+    status: string
+    current_step_order: number | null
+    due_at: string | null
+    context: Record<string, unknown>
+  }
+  task: {
+    id: string
+    step_order: number
+    assignee_user_id: string | null
+    assignee_role_code: string | null
+    status: string
+    due_at: string | null
+  } | null
+}
+
+/** Ambil ringkasan pengajuan dari token persetujuan (tanpa login). */
+export function useApprovalTokenInfo(token: string | null) {
+  return useQuery({
+    queryKey: queryKeys.public.approvalDecisionInfo(token),
+    queryFn: async () => {
+      const resp = await apiClient.get<{ data: ApprovalTokenInfo }>(
+        `/public/approvals/token-info/${encodeURIComponent(token ?? "")}`,
+      )
+      return resp.data.data
+    },
+    enabled: Boolean(token),
+    retry: false,
+  })
+}
+
+/** Terapkan keputusan persetujuan dari tautan email (tanpa login). */
+export function useApprovalDecision() {
+  return useMutation({
+    mutationFn: async (payload: {
+      token: string
+      decision: "approve" | "reject" | "return"
+      note?: string
+    }) => {
+      const resp = await apiClient.post<{ data: Record<string, unknown> }>(
+        "/public/approvals/decision",
+        payload,
+      )
+      return resp.data.data
+    },
+  })
+}

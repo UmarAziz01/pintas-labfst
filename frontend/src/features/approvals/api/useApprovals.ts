@@ -305,6 +305,17 @@ export function approvalContextTitle(context: Record<string, unknown> | null | u
   return typeof title === "string" && title.length > 0 ? title : null
 }
 
+/**
+ * Kode yang dibaca manusia dari `context` request.
+ *
+ * Id request hanya jadi cadangan — nomor tiket lebih berguna bagi approver.
+ */
+export function approvalContextCode(context: Record<string, unknown> | null | undefined) {
+  if (!context) return null
+  const code = context.ticket_code ?? context.letter_no
+  return typeof code === "string" && code.length > 0 ? code : null
+}
+
 // ---------------------------------------------------------------- queries
 
 /** Daftar template alur persetujuan. */
