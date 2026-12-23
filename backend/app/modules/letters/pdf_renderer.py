@@ -32,6 +32,7 @@ from PIL import Image
 
 from app.common.utils import format_datetime_id
 from app.core.config import settings
+from app.modules.letters.tte import TTE_DISCLAIMER
 
 #: Lebar halaman A4 dalam poin.
 PAGE_WIDTH = 595
@@ -45,17 +46,19 @@ FONT_SIZE = 11
 LINE_HEIGHT = 16
 #: Lebar maksimum satu baris teks sebelum dibungkus.
 MAX_LINE_WIDTH = 88
-#: Tinggi pita footer (QR + teks cetak) yang disisakan di bawah isi.
-FOOTER_BAND = 60
-#: Ukuran QR di footer dalam poin.
-FOOTER_QR_SIZE = 46
+#: Tinggi pita footer (QR + teks cetak + disclaimer) yang disisakan di bawah
+#: isi. Harus memuat QR 2,5 cm beserta disclaimer wajib.
+FOOTER_BAND = 120
+#: Ukuran QR di footer dalam poin (72 pt = 2,54 cm — minimum spesifikasi).
+FOOTER_QR_SIZE = 72
 #: Batas bawah area teks; di bawahnya berada footer.
 BODY_BOTTOM = MARGIN + FOOTER_BAND
 #: Jumlah baris teks per halaman.
 LINES_PER_PAGE = (PAGE_HEIGHT - MARGIN - BODY_BOTTOM) // LINE_HEIGHT + 1
-#: Batas ukuran gambar (tanda tangan) yang disisipkan ke isi surat.
-IMAGE_MAX_WIDTH = 150
-IMAGE_MAX_HEIGHT = 70
+#: Batas ukuran gambar (QR tanda tangan) yang disisipkan ke isi surat.
+#: Cukup besar supaya QR 2,5 cm tidak terpotong.
+IMAGE_MAX_WIDTH = 200
+IMAGE_MAX_HEIGHT = 100
 #: Berapa banyak baris teks yang dipakai satu blok gambar.
 IMAGE_BLOCK_LINES = 5
 
@@ -345,10 +348,11 @@ def render_html(
 
     # QR verifikasi berada di footer, rata kanan, sebelah kanan timestamp cetak.
     qr_tag = (
-        f'<img alt="QR verifikasi" width="90" height="90" src="{qr_data_url}" />'
+        f'<img alt="QR verifikasi" width="96" height="96" src="{qr_data_url}" />'
         if qr_data_url
         else ""
     )
+    disclaimer = TTE_DISCLAIMER.format(verify_url=verify_url or "-")
     footer = (
         '<table class="letter-footer" width="100%" cellspacing="0" cellpadding="0">'
         "<tr>"
@@ -358,7 +362,10 @@ def render_html(
         f"<div>Verifikasi: {verify_url or '-'}</div>"
         "</td>"
         f'<td class="letter-footer-qr" align="right">{qr_tag}</td>'
-        "</tr></table>"
+        "</tr>"
+        '<tr><td colspan="2" style="font-size: 6pt;line-height:1.2;">'
+        f"{disclaimer}"
+        "</td></tr></table>"
     )
     body_attrs = f' background="{background_data_uri}"' if background_data_uri else ""
     return (
@@ -645,10 +652,12 @@ def render_pdf(
     all_lines = header_lines + ["", *body_lines]
     pages = _paginate(all_lines)
 
+    disclaimer = TTE_DISCLAIMER.format(verify_url=verify_url or "-")
     footer_lines = [
         f"Nomor Surat: {letter_no or '-'}",
         f"tanggal cetak: {stamp}",
         f"Verifikasi: {_shorten(verify_url, 88)}",
+        *_wrap_lines([disclaimer], width=88),
     ]
     pdf_bytes = _build_pdf(
         pages=pages,

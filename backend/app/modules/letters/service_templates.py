@@ -11,7 +11,7 @@ atas, daftar isian dengan label dan nilai yang sejajar, lalu blok tanda
 tangan di bawah.
 
 Tanda tangan ditulis sebagai placeholder ``{{ttd_<slot>}}``. Pemetaan
-placeholder ke slot approver disimpan pada ``docx_mappings["signatures"]``
+placeholder ke slot approver disimpan pada ``template_mappings["signatures"]``
 dengan urutan sama dengan urutan tahap alur persetujuan, sehingga
 approver tahap pertama mengisi slot pertama.
 """
@@ -19,8 +19,25 @@ approver tahap pertama mengisi slot pertama.
 from __future__ import annotations
 
 import hashlib
+import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
+
+#: Karakter yang dibuang saat membuat kunci field dari nama bebas.
+_SLUG_STRIP = re.compile(r"[^a-z0-9]+")
+
+
+def slugify_key(name: str) -> str:
+    """Ubah nama bebas menjadi kunci field yang stabil.
+
+    ``"Nama Lengkap & NIM"`` menjadi ``"nama_lengkap_nim"``.
+    """
+    normalized = unicodedata.normalize("NFKD", name)
+    ascii_text = normalized.encode("ascii", "ignore").decode("ascii").lower()
+    slug = _SLUG_STRIP.sub("_", ascii_text).strip("_")
+    return slug or "field"
+
 
 #: Label jabatan approver per slot tanda tangan.
 SIGNATURE_LABELS: dict[str, str] = {
@@ -57,7 +74,7 @@ class ServiceLetterSpec:
         return {f"{{{{ttd_{slot}}}}}": slot for slot in self.signature_slots}
 
     @property
-    def signature_docx_mappings(self) -> dict[str, Any]:
+    def signature_mappings(self) -> dict[str, Any]:
         """Pemetaan tanda tangan yang disimpan pada versi template.
 
         Urutan slot disimpan terpisah sebagai daftar — kolom JSONB tidak

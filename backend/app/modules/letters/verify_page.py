@@ -87,6 +87,9 @@ dd.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   text-transform: uppercase;
   color: #64748b;
 }
+.tte-list { margin: 0; padding-left: 1.1rem; font-size: 0.85rem; line-height: 1.6; }
+.tte-list li { margin-bottom: 0.35rem; }
+.tte-list code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; }
 .foot {
   margin-top: 1.5rem;
   padding-top: 1rem;
@@ -159,6 +162,103 @@ def _render_service_request(request: dict[str, Any] | None) -> str:
         </div>"""
 
 
+def _render_tte_section(data: dict[str, Any]) -> str:
+    """Susun blok sidik jari dokumen dan riwayat penandatangan.
+
+    ``file_hash`` adalah SHA-256 berkas PDF yang terbit; riwayat TTE
+    mencantumkan slot tanda tangan, nama, dan anchor QR-nya.
+    """
+    file_hash = data.get("file_hash")
+    signatures = data.get("tte_signatures") or []
+    logs = data.get("approval_logs") or []
+    attachments = data.get("attachments") or []
+    if not file_hash and not signatures and not logs and not attachments:
+        return ""
+
+    parts: list[str] = []
+    if file_hash:
+        parts.append(
+            f"""
+        <div class="section">
+          <h2>Sidik Jari Dokumen (SHA-256)</h2>
+          <dl>
+            <dt>Hash SHA-256</dt>
+            <dd class="mono">{html.escape(str(file_hash))}</dd>
+          </dl>
+        </div>"""
+        )
+
+    if signatures:
+        items = "\n".join(
+            "            <li><strong>{name}</strong> — {identifier}{anchor}</li>".format(
+                name=html.escape(str(item.get("name") or item.get("slot") or "")),
+                identifier=html.escape(str(item.get("identifier") or "")),
+                anchor=(
+                    f" — anchor <code>{html.escape(str(item.get('anchor') or ''))}</code>"
+                    if item.get("anchor")
+                    else ""
+                ),
+            )
+            for item in signatures
+            if isinstance(item, dict)
+        )
+        parts.append(
+            f"""
+        <div class="section">
+          <h2>Riwayat Tanda Tangan Elektronik</h2>
+          <ul class="tte-list">
+{items}
+          </ul>
+        </div>"""
+        )
+
+    if logs:
+        items = "\n".join(
+            "            <li>{action} — <code>{role}</code> ({when}){note}</li>".format(
+                action=html.escape(str(item.get("action") or "")),
+                role=html.escape(str(item.get("role_level") or "-")),
+                when=html.escape(str(item.get("approved_at") or "-")),
+                note=(
+                    f" — <em>{html.escape(str(item.get('catatan')))}</em>"
+                    if item.get("catatan")
+                    else ""
+                ),
+            )
+            for item in logs
+            if isinstance(item, dict)
+        )
+        parts.append(
+            f"""
+        <div class="section">
+          <h2>Riwayat Persetujuan</h2>
+          <ul class="tte-list">
+{items}
+          </ul>
+        </div>"""
+        )
+
+    if attachments:
+        items = "\n".join(
+            "            <li>{name} — <code>{digest}</code></li>".format(
+                name=html.escape(str(item.get("filename") or "")),
+                digest=html.escape(str(item.get("file_hash") or "-")),
+            )
+            for item in attachments
+            if isinstance(item, dict)
+        )
+        parts.append(
+            f"""
+        <div class="section">
+          <h2>Lampiran (Sidik Jari SHA-256)</h2>
+          <ul class="tte-list">
+{items}
+          </ul>
+        </div>"""
+        )
+
+    return "".join(parts)
+
+
 def render_verify_page(data: dict[str, Any]) -> str:
     """Susun halaman HTML verifikasi keaslian surat.
 
@@ -187,6 +287,7 @@ def render_verify_page(data: dict[str, Any]) -> str:
     )
 
     request_html = _render_service_request(data.get("service_request"))
+    tte_html = _render_tte_section(data)
 
     message = _esc(data.get("message") or "Verifikasi selesai.")
     token = _esc(data.get("qr_token"))
@@ -217,6 +318,7 @@ def render_verify_page(data: dict[str, Any]) -> str:
           <dd class="mono">{token}</dd>
         </dl>
 {request_html}
+{tte_html}
         <p class="foot">
           Hasil ini dihasilkan otomatis dari token QR pada surat. Validitas
           dokumen tetap mengikuti keputusan Issuing Organization.

@@ -397,13 +397,13 @@ function buildSignaturePayload(
   return Object.keys(result).length > 0 ? result : undefined
 }
 
-/** Slot tanda tangan pada versi template: `{"TTD Dosen": "dosen"}`. */
+/** Slot tanda tangan pada versi template: `{"{{ttd_pembimbing}}": "pembimbing"}`. */
 function signatureSlotsOf(
   version?: {
-    docx_mappings?: { signatures?: Record<string, string> } | null
+    template_mappings?: { signatures?: Record<string, string> } | null
   } | null,
 ): Record<string, string> {
-  return version?.docx_mappings?.signatures ?? {}
+  return version?.template_mappings?.signatures ?? {}
 }
 
 /**
@@ -440,7 +440,7 @@ function normalizeFieldKey(key: string): string {
  * Isi form surat dari data pengajuan layanan.
  *
  * Pencocokan dibuat per-field dan cukup spesifik: nama field pada template
- * DOCX bisa berbeda-beda, misalnya "Nama Pemohon" atau "Applicant Name".
+ * HTML bisa berbeda-beda, misalnya "Nama Pemohon" atau "Applicant Name".
  * Field yang tidak ada padanan data pengajuan (misalnya dosen pembimbing)
  * sengaja dikosongkan agar tidak terisi nilai yang menyesatkan.
  */
@@ -3658,8 +3658,6 @@ function LetterTypeVersionsPanel({
                 <td className="px-3 py-2 text-xs">
                   {version.html_template ? (
                     <Badge variant="outline">HTML</Badge>
-                  ) : version.docx_object_id ? (
-                    <Badge variant="outline">DOCX</Badge>
                   ) : (
                     <span className="text-muted-foreground">—</span>
                   )}

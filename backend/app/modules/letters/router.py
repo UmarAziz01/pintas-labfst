@@ -31,16 +31,12 @@ from app.common.responses import success_response
 from app.modules.letters.schemas import (
     ClearanceCheckRequest,
     ClearanceIssueRequest,
-    DocxMappingsUpdate,
-    DocxPreviewRequest,
     LetterAttachmentCreate,
     LetterCreate,
     LetterheadCreate,
     LetterheadUpdate,
     LetterHtmlPreviewRequest,
     LetterIssueRequest,
-    LetterLayoutPreviewRequest,
-    LetterLayoutSave,
     LetterPreviewRequest,
     LetterRevokeRequest,
     LetterSaveAsTemplate,
@@ -58,7 +54,7 @@ from app.modules.letters.schemas import (
     SampleSubmissionCreate,
     SampleSubmissionUpdate,
 )
-from app.modules.letters.service import DOCX_MIME_TYPE, LettersService
+from app.modules.letters.service import LettersService
 
 router = APIRouter()
 
@@ -445,117 +441,7 @@ async def publish_version(
     return success_response(data=data, message="Versi surat diterbitkan.")
 
 
-# ============================================== template DOCX
-
-
-@router.post("/letter-type-versions/{version_id}/template-docx")
-async def upload_docx_template(
-    version_id: uuid.UUID,
-    user: Annotated[
-        CurrentUser,
-        Depends(require_any_permission("lettertype:manage", "letter_type:manage")),
-    ],
-    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-    file: Annotated[UploadFile, File()],
-) -> dict:
-    """Unggah template DOCX untuk satu versi jenis surat.
-
-    Placeholder ``<<Nama Field>>`` dipindai dan skema formulir diturunkan
-    otomatis, sehingga admin tidak perlu menandai teks secara manual.
-    """
-    data = await file.read()
-    result = await _service(db).upload_docx_template(
-        _tenant_id(tenant_ctx),
-        version_id,
-        filename=file.filename or "template.docx",
-        data=data,
-        current_user=user,
-        tenant_slug=tenant_ctx.tenant_slug,
-    )
-    await db.commit()
-    return success_response(data=result, message="Template DOCX berhasil diunggah.")
-
-
-@router.get("/letter-type-versions/{version_id}/template-docx")
-async def get_docx_template(
-    version_id: uuid.UUID,
-    _: Annotated[
-        CurrentUser,
-        Depends(require_any_permission("lettertype:manage", "letter_type:manage", "letter:list")),
-    ],
-    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> dict:
-    """Informasi template DOCX: placeholder, pemetaan, dan skema formulir."""
-    data = await _service(db).docx_template_info(_tenant_id(tenant_ctx), version_id)
-    return success_response(data=data, message="Informasi template DOCX berhasil diambil.")
-
-
-@router.get("/letter-type-versions/{version_id}/template-docx/download")
-async def download_docx_template(
-    version_id: uuid.UUID,
-    _: Annotated[
-        CurrentUser,
-        Depends(require_any_permission("lettertype:manage", "letter_type:manage", "letter:list")),
-    ],
-    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> Response:
-    """Unduh template DOCX mentah.
-
-    Alur logbook: pengguna mengunduh format kosong, mengisinya di Word, lalu
-    mengunggah hasilnya sebagai luaran penelitian.
-    """
-    docx_bytes, filename = await _service(db).download_docx_template(
-        _tenant_id(tenant_ctx), version_id
-    )
-    return Response(
-        content=docx_bytes,
-        media_type=DOCX_MIME_TYPE,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
-
-
-@router.put("/letter-type-versions/{version_id}/template-docx/mappings")
-async def update_docx_mappings(
-    version_id: uuid.UUID,
-    payload: DocxMappingsUpdate,
-    _: Annotated[
-        CurrentUser,
-        Depends(require_any_permission("lettertype:manage", "letter_type:manage")),
-    ],
-    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> dict:
-    """Simpan pemetaan placeholder yang disunting admin."""
-    data = await _service(db).update_docx_mappings(
-        _tenant_id(tenant_ctx), version_id, payload.model_dump()
-    )
-    await db.commit()
-    return success_response(data=data, message="Pemetaan placeholder berhasil disimpan.")
-
-
-@router.post("/letter-type-versions/{version_id}/template-docx/preview-pdf")
-async def preview_docx_pdf(
-    version_id: uuid.UUID,
-    payload: DocxPreviewRequest,
-    user: Annotated[
-        CurrentUser,
-        Depends(require_any_permission("lettertype:manage", "letter_type:manage")),
-    ],
-    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> Response:
-    """Pratinjau PDF template DOCX dengan data contoh."""
-    pdf = await _service(db).preview_docx_pdf(
-        _tenant_id(tenant_ctx),
-        version_id,
-        payload.body_data,
-        current_user=user,
-        tenant_slug=tenant_ctx.tenant_slug,
-    )
-    return Response(content=pdf, media_type="application/pdf")
+# ==================================================== pratinjau HTML
 
 
 @router.post("/letter-type-versions/{version_id}/template-html/preview-pdf")
@@ -574,91 +460,6 @@ async def preview_html_pdf(
         _tenant_id(tenant_ctx),
         version_id,
         payload.html_template,
-        payload.body_data,
-    )
-    return Response(content=pdf, media_type="application/pdf")
-
-
-# ==================================================== desainer layout
-
-
-@router.get("/letter-type-versions/{version_id}/layout")
-async def get_letter_layout(
-    version_id: uuid.UUID,
-    _: Annotated[
-        CurrentUser,
-        Depends(require_any_permission("lettertype:manage", "letter_type:manage", "letter:list")),
-    ],
-    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> dict:
-    """Ambil layout drag-and-drop sebuah versi template."""
-    data = await _service(db).get_layout(_tenant_id(tenant_ctx), version_id)
-    return success_response(data=data, message="Layout template berhasil diambil.")
-
-
-@router.put("/letter-type-versions/{version_id}/layout")
-async def save_letter_layout(
-    version_id: uuid.UUID,
-    payload: LetterLayoutSave,
-    user: Annotated[
-        CurrentUser,
-        Depends(require_any_permission("lettertype:manage", "letter_type:manage")),
-    ],
-    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> dict:
-    """Simpan layout desainer lalu bangun ulang template DOCX."""
-    data = await _service(db).save_layout(
-        _tenant_id(tenant_ctx),
-        version_id,
-        payload.layout,
-        current_user=user,
-        tenant_slug=tenant_ctx.tenant_slug,
-    )
-    await db.commit()
-    return success_response(data=data, message="Layout template berhasil disimpan.")
-
-
-@router.post("/letter-type-versions/{version_id}/layout/import")
-async def import_letter_layout(
-    version_id: uuid.UUID,
-    user: Annotated[
-        CurrentUser,
-        Depends(require_any_permission("lettertype:manage", "letter_type:manage")),
-    ],
-    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> dict:
-    """Konversi template DOCX versi ini menjadi layout desainer."""
-    data = await _service(db).import_docx_layout(
-        _tenant_id(tenant_ctx),
-        version_id,
-        current_user=user,
-        tenant_slug=tenant_ctx.tenant_slug,
-    )
-    await db.commit()
-    return success_response(
-        data=data, message="Template DOCX berhasil dikonversi ke desainer."
-    )
-
-
-@router.post("/letter-type-versions/{version_id}/layout/preview")
-async def preview_letter_layout(
-    version_id: uuid.UUID,
-    payload: LetterLayoutPreviewRequest,
-    _: Annotated[
-        CurrentUser,
-        Depends(require_any_permission("lettertype:manage", "letter_type:manage")),
-    ],
-    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> Response:
-    """Pratinjau PDF dari layout desainer yang belum disimpan."""
-    pdf = await _service(db).preview_layout_pdf(
-        _tenant_id(tenant_ctx),
-        version_id,
-        payload.layout,
         payload.body_data,
     )
     return Response(content=pdf, media_type="application/pdf")

@@ -15,7 +15,6 @@ Surat tanpa sumber layanan yang cocok disimpan di folder ``Surat`` (root).
 """
 
 from app.core.storage import LETTER_SERVICE_FOLDERS
-from app.modules.letters.docx_templates import DOCX_LETTER_TYPE_SPECS
 from app.modules.letters.models import (
     DEFAULT_FORM_F06,
     DEFAULT_SURAT_BEBAS_LAB,
@@ -33,15 +32,14 @@ SERVICE_CODE_TO_SLUG: dict[str, str] = {
 #:
 #: Surat siap pakai (HTML) diletakkan lebih dulu supaya layanan memakai
 #: template yang sudah lengkap dengan blok tanda tangan dan QR keaslian.
-#: Jenis surat bawaan lama dan varian DOCX tetap dipetakan sebagai pilihan
-#: lain untuk layanan yang sama.
+#: Jenis surat bawaan lama tetap dipetakan sebagai pilihan lain untuk
+#: layanan yang sama.
 LETTER_TYPE_SERVICE_CODES: dict[str, str] = {
     **{spec.code: spec.service_code for spec in SERVICE_LETTER_SPECS},
     DEFAULT_SURAT_IZIN_PENELITIAN: "PM",
     DEFAULT_SURAT_PENGANTAR_PRAKTIKUM: "P",
     DEFAULT_SURAT_BEBAS_LAB: "BL",
     DEFAULT_FORM_F06: "Z-UJI",
-    **{spec.code: spec.service_code for spec in DOCX_LETTER_TYPE_SPECS},
 }
 
 #: Kode layanan → kode jenis surat. Satu layanan bisa punya beberapa jenis

@@ -17,7 +17,6 @@
 import { useEffect, useMemo } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { apiClient } from "@/core/api/client"
-import { uploadClient } from "@/core/api/uploadClient"
 import { queryKeys } from "@/core/api/queryKeys"
 import type { ApprovalFlow } from "@/features/approvals/api/useApprovals"
 
@@ -107,98 +106,17 @@ export interface LetterTypeOverview {
   approval_flows: ApprovalFlow[]
 }
 
-/** Cara isi surat dirender: template Word (DOCX) atau template HTML. */
-export type LetterRenderMode = "docx" | "html"
+/** Cara isi surat dirender: hanya template HTML. */
+export type LetterRenderMode = "html"
 
-/** Jenis elemen yang bisa ditarik di kanvas desainer template. */
-export type LetterLayoutElementType =
-  | "text"
-  | "placeholder"
-  | "image"
-  | "signature"
-  | "line"
-  | "vline"
-
-/** Satu elemen pada layout template. Semua koordinat dalam titik (point). */
-export interface LetterLayoutElement {
-  id: string
-  type: LetterLayoutElementType
-  x: number
-  y: number
-  width: number
-  height: number
-  text: string
-  placeholder: string
-  slot: string
-  objectId: string
-  fontSize: number
-  bold: boolean
-  italic: boolean
-  underline: boolean
-  align: "left" | "center" | "right" | "justify"
-  fontFamily: string
-  color: string
-}
-
-/** Konfigurasi halaman + kumpulan elemen layout template. */
-export interface LetterLayout {
-  page: {
-    size: "A4" | "LETTER" | "LEGAL" | "F4"
-    orientation: "portrait" | "landscape"
-    marginTop: number
-    marginRight: number
-    marginBottom: number
-    marginLeft: number
-  }
-  elements: LetterLayoutElement[]
-  pageWidth: number
-  pageHeight: number
-}
-
-/** Hasil pembacaan layout sebuah versi template. */
-export interface LetterLayoutResponse {
-  layout: LetterLayout
-  has_layout: boolean
-  render_mode: LetterRenderMode | null
-  docx_object_id: string | null
-  source: { kind?: string; filename?: string }
-  placeholders: string[]
-}
-
-/** Satu placeholder template yang dipetakan ke field formulir. */
-export interface DocxTemplateField {
-  key: string
-  label: string
-  placeholder: string
-  type: string
-  required: boolean
-}
-
-/** Ringkasan template DOCX sebuah versi template. */
-export interface DocxTemplateInfo {
-  render_mode: LetterRenderMode | null
-  docx_object_id: string | null
-  docx_mappings: DocxMappings
-  form_schema: Record<string, unknown>
-  placeholders: DocxTemplateField[]
-  system_placeholders: Record<string, string>
-  signature_placeholders: Record<string, string>
-  source: { kind?: string; filename?: string }
-  source_label: string
-}
-
-/** Pemetaan placeholder template DOCX ke sumber data isian surat. */
-export interface DocxMappings {
-  /** Placeholder yang diisi manual oleh pengguna. */
-  fields?: string[]
-  /** Placeholder sistem, mis. `{"Timestamp": "timestamp"}`. */
-  system?: Record<string, string>
-  /** Placeholder tanda tangan, mis. `{"TTD Dosen": "dosen"}`. */
+/** Pemetaan template surat ke sumber data isian surat. */
+export interface TemplateMappings {
+  /** Placeholder tanda tangan, mis. `{"{{ttd_pembimbing}}": "pembimbing"}`. */
   signatures?: Record<string, string>
-  /** Sumber template (builtin, unggahan, atau desainer). */
-  source?: { kind?: string; filename?: string }
-  /** Layout drag-and-drop bila template disusun lewat desainer. */
-  layout?: LetterLayout
+  /** Urutan slot tanda tangan sesuai tahap alur persetujuan. */
+  signature_slots?: string[]
+  /** Sidik jari isi template bawaan. */
+  builtin_sha256?: string
   [key: string]: unknown
 }
 
@@ -213,8 +131,7 @@ export interface LetterTypeVersion {
   change_note: string | null
   is_published: boolean
   render_mode: LetterRenderMode | null
-  docx_object_id: string | null
-  docx_mappings: DocxMappings
+  template_mappings: TemplateMappings
   created_at: string | null
   updated_at: string | null
 }
@@ -227,6 +144,8 @@ export interface LetterAttachment {
   filename: string
   content_type: string | null
   size_bytes: number | null
+  /** Sidik jari SHA-256 berkas lampiran (TTE). */
+  file_hash: string | null
   created_at: string | null
 }
 
@@ -1363,81 +1282,7 @@ export function useDeleteSampleSubmission() {
   })
 }
 
-// -------------------------------------------------- template & desainer
-
-/** Layout drag-and-drop sebuah versi template. */
-export function useLetterLayout(versionId: string | null) {
-  return useQuery({
-    queryKey: [...LETTER_ROOT, "layout", versionId ?? "none"] as const,
-    queryFn: async () =>
-      unwrap<LetterLayoutResponse>(
-        await apiClient.get(`/letters/letter-type-versions/${versionId}/layout`),
-      ),
-    enabled: Boolean(versionId),
-  })
-}
-
-/** Simpan layout desainer; backend membangun ulang template DOCX dari layout. */
-export function useSaveLetterLayout() {
-  const invalidate = useInvalidateLetters()
-  return useMutation({
-    mutationFn: async ({
-      versionId,
-      layout,
-    }: {
-      versionId: string
-      layout: LetterLayout
-    }) =>
-      unwrap<DocxTemplateInfo>(
-        await apiClient.put(`/letters/letter-type-versions/${versionId}/layout`, {
-          layout,
-        }),
-      ),
-    onSuccess: invalidate,
-  })
-}
-
-/** Pratinjau PDF dari layout yang belum disimpan. */
-export function usePreviewLetterLayout() {
-  return useMutation({
-    mutationFn: async ({
-      versionId,
-      layout,
-      bodyData,
-    }: {
-      versionId: string
-      layout: LetterLayout
-      bodyData?: Record<string, unknown>
-    }) => {
-      const response = await apiClient.post(
-        `/letters/letter-type-versions/${versionId}/layout/preview`,
-        { layout, body_data: bodyData ?? {} },
-        { responseType: "blob", headers: { "X-Silent-Feedback": "true" } },
-      )
-      return response.data as Blob
-    },
-  })
-}
-
-/**
- * Konversi template DOCX versi ini menjadi layout desainer.
- *
- * Backend membaca berkas DOCX, memetakan posisinya ke layout, lalu
- * menyimpannya. Layout hasil konversi belum memengaruhi template DOCX
- * sampai admin menekan "Simpan Layout".
- */
-export function useImportLetterLayout() {
-  const invalidate = useInvalidateLetters()
-  return useMutation({
-    mutationFn: async (versionId: string) =>
-      unwrap<LetterLayoutResponse>(
-        await apiClient.post(
-          `/letters/letter-type-versions/${versionId}/layout/import`,
-        ),
-      ),
-    onSuccess: invalidate,
-  })
-}
+// -------------------------------------------------- template
 
 /**
  * Pratinjau PDF template HTML.
@@ -1459,75 +1304,6 @@ export function usePreviewHtmlTemplatePdf() {
       const response = await apiClient.post(
         `/letters/letter-type-versions/${versionId}/template-html/preview-pdf`,
         { html_template: htmlTemplate, body_data: bodyData ?? {} },
-        { responseType: "blob", headers: { "X-Silent-Feedback": "true" } },
-      )
-      return response.data as Blob
-    },
-  })
-}
-
-/** Ringkasan template DOCX (placeholder, pemetaan, skema formulir). */
-export function useDocxTemplate(versionId: string | null) {
-  return useQuery({
-    queryKey: [...LETTER_ROOT, "template-docx", versionId ?? "none"] as const,
-    queryFn: async () =>
-      unwrap<DocxTemplateInfo>(
-        await apiClient.get(`/letters/letter-type-versions/${versionId}/template-docx`),
-      ),
-    enabled: Boolean(versionId),
-  })
-}
-
-/** Unggah template DOCX untuk sebuah versi jenis surat. */
-export function useUploadDocxTemplate() {
-  const invalidate = useInvalidateLetters()
-  return useMutation({
-    mutationFn: async ({
-      versionId,
-      file,
-    }: {
-      versionId: string
-      file: File
-    }) => {
-      const form = new FormData()
-      form.append("file", file)
-      const response = await uploadClient.post(
-        `/letters/letter-type-versions/${versionId}/template-docx`,
-        form,
-        { headers: { "X-Silent-Feedback": "true" } },
-      )
-      return (response.data as { data: DocxTemplateInfo }).data
-    },
-    onSuccess: invalidate,
-  })
-}
-
-/** Pratinjau PDF template DOCX yang sudah tersimpan. */
-export function usePreviewDocxTemplatePdf() {
-  return useMutation({
-    mutationFn: async ({
-      versionId,
-      bodyData,
-    }: {
-      versionId: string
-      bodyData?: Record<string, unknown>
-    }) => {
-      const response = await apiClient.post(
-        `/letters/letter-type-versions/${versionId}/template-docx/preview-pdf`,
-        { body_data: bodyData ?? {} },
-        { responseType: "blob", headers: { "X-Silent-Feedback": "true" } },
-      )
-      return response.data as Blob
-    },
-  })
-}
-
-/** Unduh template DOCX mentah. */
-export function useDownloadDocxTemplate() {
-  return useMutation({
-    mutationFn: async (versionId: string) => {
-      const response = await apiClient.get(
-        `/letters/letter-type-versions/${versionId}/template-docx/download`,
         { responseType: "blob", headers: { "X-Silent-Feedback": "true" } },
       )
       return response.data as Blob

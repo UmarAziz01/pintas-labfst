@@ -12,7 +12,7 @@ Tanda tangan digital pada sistem ini punya tiga bentuk:
 
 Modul ini juga menyediakan ``build_signature_qr_png`` dan
 ``build_watermarked_signature`` yang dipakai saat dokumen disusun: gambar
-tanda tangan (atau QR-nya) disisipkan ke dalam DOCX.
+tanda tangan (atau QR-nya) disisipkan ke dalam surat.
 """
 
 from __future__ import annotations

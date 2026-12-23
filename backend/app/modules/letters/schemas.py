@@ -367,54 +367,12 @@ class SampleSubmissionUpdate(BaseModel):
     notes: str | None = None
 
 
-class DocxFieldMapping(BaseModel):
-    """Satu field formulir yang berasal dari placeholder DOCX."""
-
-    key: str = Field(min_length=1, max_length=120)
-    label: str = Field(default="", max_length=200)
-    placeholder: str = Field(default="", max_length=200)
-    type: str = Field(default="string", max_length=20)
-    required: bool = True
-
-
-class DocxMappingsUpdate(BaseModel):
-    """Permintaan menyimpan pemetaan placeholder DOCX."""
-
-    fields: list[DocxFieldMapping] = Field(default_factory=list)
-    system: dict[str, str] = Field(default_factory=dict)
-    signatures: dict[str, str] = Field(default_factory=dict)
-
-
-class DocxPreviewRequest(BaseModel):
-    """Permintaan pratinjau PDF dari template DOCX."""
-
-    body_data: dict[str, Any] | None = None
-
-
-class LetterLayoutSave(BaseModel):
-    """Permintaan menyimpan layout desainer untuk satu versi template."""
-
-    layout: dict[str, Any] = Field(default_factory=dict)
-
-
-class LetterLayoutPreviewRequest(BaseModel):
-    """Permintaan pratinjau PDF dari layout yang belum disimpan."""
-
-    layout: dict[str, Any] = Field(default_factory=dict)
-    body_data: dict[str, Any] | None = None
-
-
 __all__ = [
     "ClearanceCheckRequest",
     "ClearanceIssueRequest",
-    "DocxFieldMapping",
-    "DocxMappingsUpdate",
-    "DocxPreviewRequest",
     "LetterAttachmentCreate",
     "LetterCreate",
     "LetterIssueRequest",
-    "LetterLayoutPreviewRequest",
-    "LetterLayoutSave",
     "LetterRevokeRequest",
     "LetterTypeCreate",
     "LetterTypeUpdate",

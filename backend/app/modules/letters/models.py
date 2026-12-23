@@ -69,9 +69,7 @@ RESET_POLICIES = (RESET_YEARLY, RESET_MONTHLY, RESET_ACADEMIC_PERIOD, RESET_NEVE
 
 #: Render template surat berbasis HTML + Jinja (jalur bawaan).
 RENDER_MODE_HTML = "html"
-#: Render template surat berbasis DOCX (Word sebagai master visual).
-RENDER_MODE_DOCX = "docx"
-RENDER_MODES = (RENDER_MODE_HTML, RENDER_MODE_DOCX)
+RENDER_MODES = (RENDER_MODE_HTML,)
 
 #: Placeholder sistem yang diisi otomatis tanpa perlu isian manual.
 SYSTEM_FIELD_LETTER_NO = "letter_no"
@@ -234,12 +232,7 @@ class LetterTypeVersion(Base, UUIDMixin, TenantMixin, TimestampMixin):
     render_mode: Mapped[str] = mapped_column(
         String(10), nullable=False, default=RENDER_MODE_HTML, server_default=text("'html'")
     )
-    docx_object_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("storage_objects.id", ondelete="SET NULL"),
-        nullable=True,
-    )
-    docx_mappings: Mapped[dict[str, Any]] = mapped_column(
+    template_mappings: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
 
@@ -307,6 +300,8 @@ class Letter(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixin):
         ForeignKey("storage_objects.id", ondelete="SET NULL"),
         nullable=True,
     )
+    #: Hash SHA-256 (hex) berkas PDF yang diterbitkan — dasar verifikasi TTE.
+    file_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class LetterAttachment(Base, UUIDMixin, TenantMixin, TimestampMixin):
@@ -333,6 +328,46 @@ class LetterAttachment(Base, UUIDMixin, TenantMixin, TimestampMixin):
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     content_type: Mapped[str | None] = mapped_column(String(150), nullable=True)
     size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: Hash SHA-256 (hex) berkas lampiran — dasar verifikasi TTE lampiran.
+    file_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class LetterApprovalLog(Base, UUIDMixin, TenantMixin, TimestampMixin):
+    """Riwayat keputusan persetujuan sebuah surat (TTE).
+
+    Setiap approver yang menyetujui atau menolak dicatat satu baris:
+    siapa yang menolak/menyetujui, jenjang perannya, keputusannya,
+    catatannya, dan kapan keputusannya diambil. Baris ini menjadi sumber
+    riwayat TTE pada halaman verifikasi publik.
+    """
+
+    __tablename__ = "letter_approval_logs"
+    __table_args__ = (
+        Index("ix_letter_approval_logs_tenant_letter", "tenant_id", "letter_id"),
+        Index("ix_letter_approval_logs_tenant_approver", "tenant_id", "approver_id"),
+    )
+
+    letter_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("letters.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    approver_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    #: Jenjang peran approver, mis. ``KALAB`` atau ``DEKAN_KAPRODI``.
+    role_level: Mapped[str] = mapped_column(String(50), nullable=False, default="")
+    #: ``APPROVED`` atau ``REJECTED``.
+    action: Mapped[str] = mapped_column(String(20), nullable=False, default="APPROVED")
+    #: Catatan approver (alasan penolakan, keterangan persetujuan).
+    catatan: Mapped[str | None] = mapped_column(Text, nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    #: SHA-256 atas tupel keputusan — membuat keputusan tidak bisa dirapikan diam-diam.
+    signature_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class ResearchOutput(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixin):
@@ -465,8 +500,7 @@ def serialize_letter_type_version(row: LetterTypeVersion) -> dict[str, Any]:
         "change_note": row.change_note,
         "is_published": row.is_published,
         "render_mode": row.render_mode,
-        "docx_object_id": str(row.docx_object_id) if row.docx_object_id else None,
-        "docx_mappings": row.docx_mappings or {},
+        "template_mappings": row.template_mappings or {},
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
@@ -501,9 +535,24 @@ def serialize_letter(
         ),
         "letterhead_id": str(row.letterhead_id) if row.letterhead_id else None,
         "pdf_object_id": str(row.pdf_object_id) if row.pdf_object_id else None,
+        "file_hash": row.file_hash,
         "attachments": attachments or [],
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def serialize_approval_log(row: LetterApprovalLog) -> dict[str, Any]:
+    """Serialisasi satu baris riwayat persetujuan surat."""
+    return {
+        "id": str(row.id),
+        "letter_id": str(row.letter_id),
+        "approver_id": str(row.approver_id) if row.approver_id else None,
+        "role_level": row.role_level,
+        "action": row.action,
+        "catatan": row.catatan,
+        "approved_at": row.approved_at.isoformat() if row.approved_at else None,
+        "signature_hash": row.signature_hash,
     }
 
 
@@ -516,6 +565,7 @@ def serialize_attachment(row: LetterAttachment) -> dict[str, Any]:
         "filename": row.filename,
         "content_type": row.content_type,
         "size_bytes": row.size_bytes,
+        "file_hash": row.file_hash,
         "created_at": row.created_at.isoformat() if row.created_at else None,
     }
 

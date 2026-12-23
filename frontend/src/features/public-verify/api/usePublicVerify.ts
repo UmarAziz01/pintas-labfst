@@ -83,7 +83,41 @@ export interface LetterVerification {
   revoked_at: string | null
   revocation_reason: string | null
   verify_url: string | null
+  /** Sidik jari SHA-256 berkas PDF yang terbit. */
+  file_hash: string | null
+  /** Riwayat penandatangan elektronik pada surat. */
+  tte_signatures: LetterTteSignature[]
+  /** Riwayat keputusan persetujuan (approval_logs). */
+  approval_logs: LetterApprovalLog[]
+  /** Lampiran surat beserta sidik jari SHA-256-nya. */
+  attachments: LetterAttachmentSummary[]
   message: string
+}
+
+/** Satu entitas tanda tangan elektronik pada surat. */
+export interface LetterTteSignature {
+  slot: string
+  anchor: string
+  name: string
+  identifier: string
+  verify_url: string
+}
+
+/** Satu keputusan persetujuan yang menghasilkan surat. */
+export interface LetterApprovalLog {
+  approver_id: string | null
+  role_level: string
+  action: "APPROVED" | "REJECTED" | string
+  catatan: string
+  approved_at: string | null
+  signature_hash: string | null
+}
+
+/** Ringkasan satu lampiran surat. */
+export interface LetterAttachmentSummary {
+  filename: string
+  file_hash: string | null
+  size_bytes: number | null
 }
 
 export function useVerifyLetterQr(qrToken: string) {

@@ -52,7 +52,6 @@ export const ACCEPTED_FILE_TYPES = [
   ".zip",
   ".doc",
   ".xls",
-  ".docx",
   ".xlsx",
   ".mp4",
   ".webm",

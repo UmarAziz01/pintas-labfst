@@ -2017,7 +2017,9 @@ class ServiceRequestService:
                 {
                     "profile_id": str(profile.id),
                     "user_id": str(task.assignee_user_id),
-                    "mode": "image",
+                    # Kebijakan TTE: setiap approver memakai QR Code sendiri,
+                    # bukan gambar tanda tangan statis.
+                    "mode": "qr",
                     "name": profile.signer_name,
                     "identifier": profile.signer_identifier,
                     "slot": ROLE_TO_SIGNATURE_SLOT.get(

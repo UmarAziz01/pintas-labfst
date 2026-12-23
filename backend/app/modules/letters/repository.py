@@ -18,6 +18,7 @@ from app.modules.approvals.models import ApprovalFlow, ApprovalFlowStep
 from app.modules.letters.models import (
     DocumentNumberFormat,
     Letter,
+    LetterApprovalLog,
     LetterAttachment,
     LetterType,
     LetterTypeVersion,
@@ -300,6 +301,19 @@ class LettersRepository:
                 LetterAttachment.letter_id == letter_id,
             )
             .order_by(LetterAttachment.created_at)
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
+
+    async def list_approval_logs(
+        self, tenant_id: uuid.UUID, letter_id: uuid.UUID
+    ) -> list[LetterApprovalLog]:
+        stmt = (
+            select(LetterApprovalLog)
+            .where(
+                LetterApprovalLog.tenant_id == tenant_id,
+                LetterApprovalLog.letter_id == letter_id,
+            )
+            .order_by(LetterApprovalLog.approved_at, LetterApprovalLog.created_at)
         )
         return list((await self.db.execute(stmt)).scalars().all())
 

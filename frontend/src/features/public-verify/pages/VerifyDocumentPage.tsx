@@ -124,6 +124,84 @@ export default function VerifyDocumentPage() {
                 ))}
               </dl>
 
+              {data?.file_hash ? (
+                <div className="rounded-lg border p-3">
+                  <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Sidik Jari Dokumen (SHA-256)
+                  </p>
+                  <p className="break-all font-mono text-[11px] leading-relaxed">
+                    {data.file_hash}
+                  </p>
+                </div>
+              ) : null}
+
+              {data?.tte_signatures?.length ? (
+                <div className="rounded-lg border p-3">
+                  <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Riwayat Tanda Tangan Elektronik
+                  </p>
+                  <ul className="space-y-1 text-sm">
+                    {data.tte_signatures.map((signature, index) => (
+                      <li key={`${signature.slot}-${index}`} className="leading-relaxed">
+                        <span className="font-medium">{signature.name || signature.slot}</span>
+                        {signature.identifier ? (
+                          <span className="text-muted-foreground"> — {signature.identifier}</span>
+                        ) : null}
+                        {signature.anchor ? (
+                          <span className="block break-all font-mono text-[11px] text-muted-foreground">
+                            anchor: {signature.anchor}
+                          </span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {data?.approval_logs?.length ? (
+                <div className="rounded-lg border p-3">
+                  <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Riwayat Persetujuan
+                  </p>
+                  <ul className="space-y-1 text-sm">
+                    {data.approval_logs.map((log, index) => (
+                      <li key={`${log.approver_id ?? "unknown"}-${index}`} className="leading-relaxed">
+                        <Badge variant="outline" className="mr-1.5 text-[10px]">
+                          {log.action}
+                        </Badge>
+                        <span className="font-mono text-xs">{log.role_level || "-"}</span>
+                        {log.approved_at ? (
+                          <span className="text-muted-foreground"> — {formatDateTime(log.approved_at)}</span>
+                        ) : null}
+                        {log.catatan ? (
+                          <span className="block text-xs text-muted-foreground">{log.catatan}</span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {data?.attachments?.length ? (
+                <div className="rounded-lg border p-3">
+                  <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Lampiran (Sidik Jari SHA-256)
+                  </p>
+                  <ul className="space-y-1 text-sm">
+                    {data.attachments.map((attachment, index) => (
+                      <li key={`${attachment.filename}-${index}`} className="leading-relaxed">
+                        <span className="font-medium break-words">{attachment.filename}</span>
+                        {attachment.file_hash ? (
+                          <span className="block break-all font-mono text-[11px] text-muted-foreground">
+                            {attachment.file_hash}
+                          </span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
               <p className="text-xs text-muted-foreground leading-relaxed break-words">
                 Hasil ini dihasilkan otomatis dari token QR pada surat. Validitas dokumen
                 tetap mengikuti keputusan Issuing Organization.

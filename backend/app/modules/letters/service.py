@@ -16,47 +16,28 @@ dan penomoran variabel tidak pernah bentrok.
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import uuid
 from datetime import UTC, date, datetime
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exceptions import BadRequestError, ConflictError, NotFoundError
-from app.common.utils import format_date_id, format_datetime_id, generate_qr_token
+from app.common.utils import format_date_id, generate_qr_token
 from app.core.config import settings
 from app.modules.approvals.models import serialize_flow, serialize_step
 from app.modules.lettering.service import LetteringService
-from app.modules.letters.docx_import import docx_to_layout
-from app.modules.letters.docx_mapping import (
-    auto_detect_mappings,
-    build_form_schema,
-    sample_body_data,
-    slugify_key,
-    values_for_placeholders,
+from app.modules.letters.attachments import (
+    attachments_for_service,
+    build_attachment_body,
+    build_attachment_signatures,
 )
-from app.modules.letters.docx_templates import (
-    DOCX_LETTER_TYPE_SPECS,
-    read_template,
-)
-from app.modules.letters.docx_tools import (
-    DocxError,
-    apply_values,
-    convert_to_pdf,
-    harden_pagination,
-    insert_image_at_placeholder,
-    insert_qr_in_footer,
-    scan_placeholders,
-    strip_watermark_outlines,
-    validate_docx,
-)
-from app.modules.letters.layout import (
-    build_docx_from_layout,
-    default_layout,
-    layout_placeholder_names,
-    normalize_layout,
+from app.modules.letters.html_pdf import convert_html_to_pdf
+from app.modules.letters.letterhead_kop import (
+    DEFAULT_KOP_HTML,
+    build_letterhead_assets,
 )
 from app.modules.letters.models import (
     DEFAULT_FORM_F06,
@@ -64,19 +45,20 @@ from app.modules.letters.models import (
     DEFAULT_SURAT_BEBAS_LAB,
     DEFAULT_SURAT_IZIN_PENELITIAN,
     DEFAULT_SURAT_PENGANTAR_PRAKTIKUM,
-    RENDER_MODE_DOCX,
     RENDER_MODE_HTML,
     STATUS_DRAFT,
     STATUS_ISSUED,
     STATUS_REVOKED,
     DocumentNumberFormat,
     Letter,
+    LetterApprovalLog,
     LetterAttachment,
     LetterType,
     LetterTypeVersion,
     ResearchOutput,
     SampleSubmission,
     TenantLetterhead,
+    serialize_approval_log,
     serialize_attachment,
     serialize_letter,
     serialize_letter_type,
@@ -92,11 +74,6 @@ from app.modules.letters.numbering import (
     render_pattern,
     scope_key_for,
     validate_pattern,
-)
-from app.modules.letters.html_pdf import convert_html_to_pdf
-from app.modules.letters.letterhead_kop import (
-    DEFAULT_KOP_HTML,
-    build_letterhead_assets,
 )
 from app.modules.letters.pdf_renderer import (
     PdfRenderError,
@@ -114,6 +91,13 @@ from app.modules.letters.service_folders import (
 from app.modules.letters.service_templates import (
     HTML_PREVIEW_SAMPLE_DATA,
     SERVICE_LETTER_SPECS,
+    slugify_key,
+)
+from app.modules.letters.tte import (
+    sha256_hex,
+    tte_anchor,
+    tte_qr_payload,
+    tte_signature_html,
 )
 from app.modules.service_requests.models import (
     CLEARANCE_SERVICE_CODES,
@@ -143,11 +127,6 @@ _SERVICE_REQUEST_STATUS_LABELS = {
     STATUS_REJECTED: "Ditolak",
     STATUS_CANCELLED: "Dibatalkan",
 }
-
-#: MIME type berkas DOCX template.
-DOCX_MIME_TYPE = (
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-)
 
 #: Nama kop surat bawaan.
 DEFAULT_LETTERHEAD_NAME = "Kop Surat Laboratorium"
@@ -739,349 +718,6 @@ class LettersService:
                 other.is_published = False
         await self.db.flush()
 
-    # ================================================ template DOCX
-
-    async def upload_docx_template(
-        self,
-        tenant_id: uuid.UUID,
-        version_id: uuid.UUID,
-        *,
-        filename: str,
-        data: bytes,
-        current_user: Any = None,
-        tenant_slug: str | None = None,
-    ) -> dict[str, Any]:
-        """Unggah template DOCX untuk satu versi jenis surat.
-
-        Berkas disimpan ke object storage, placeholder dipindai, dan skema
-        formulir diturunkan otomatis dari nama placeholder.
-        """
-        row = await self.repo.get_version(tenant_id, version_id)
-        if row is None:
-            raise NotFoundError("Versi jenis surat tidak ditemukan.")
-
-        try:
-            validate_docx(data, filename=filename)
-        except DocxError as exc:
-            raise BadRequestError(str(exc)) from exc
-
-        object_id = await self._store_docx(
-            tenant_id=tenant_id,
-            tenant_slug=tenant_slug,
-            current_user=current_user,
-            filename=filename,
-            data=data,
-        )
-        if object_id is None:
-            raise BadRequestError("Template DOCX gagal disimpan ke object storage.")
-
-        placeholders = scan_placeholders(data)
-        mappings = auto_detect_mappings(list(placeholders.names.keys()))
-        mappings["source"] = {"kind": "uploaded"}
-        row.docx_object_id = object_id
-        row.render_mode = RENDER_MODE_DOCX
-        row.docx_mappings = mappings
-        row.form_schema = build_form_schema(mappings)
-        await self.db.flush()
-        return await self.docx_template_info(tenant_id, version_id)
-
-    async def download_docx_template(
-        self, tenant_id: uuid.UUID, version_id: uuid.UUID
-    ) -> tuple[bytes, str]:
-        """Ambil byte template DOCX mentah beserta nama berkasnya.
-
-        Dipakai alur logbook: pengguna mengunduh format kosong, mengisinya
-        di Word, lalu mengunggah hasilnya kembali.
-        """
-        row = await self.repo.get_version(tenant_id, version_id)
-        if row is None:
-            raise NotFoundError("Versi jenis surat tidak ditemukan.")
-        docx_bytes = await self._docx_bytes_for_version(tenant_id, row)
-        if not docx_bytes:
-            raise NotFoundError("Versi ini belum memiliki template DOCX.")
-        source = (row.docx_mappings or {}).get("source") or {}
-        filename = source.get("filename") or "template-surat.docx"
-        return docx_bytes, filename
-
-    async def docx_template_info(
-        self, tenant_id: uuid.UUID, version_id: uuid.UUID
-    ) -> dict[str, Any]:
-        """Informasi template DOCX: placeholder, pemetaan, dan skema formulir."""
-        row = await self.repo.get_version(tenant_id, version_id)
-        if row is None:
-            raise NotFoundError("Versi jenis surat tidak ditemukan.")
-        mappings = row.docx_mappings or {}
-        source = mappings.get("source") or {}
-        return {
-            "render_mode": row.render_mode,
-            "docx_object_id": str(row.docx_object_id) if row.docx_object_id else None,
-            "docx_mappings": mappings,
-            "form_schema": row.form_schema or {},
-            "placeholders": mappings.get("fields") or [],
-            "system_placeholders": mappings.get("system") or {},
-            "signature_placeholders": mappings.get("signatures") or {},
-            "source": source,
-            "source_label": (
-                "Berkas bawaan sistem"
-                if source.get("kind") == "builtin"
-                else "Disusun lewat desainer"
-                if source.get("kind") == "designer"
-                else "Unggahan admin"
-            ),
-        }
-
-    async def update_docx_mappings(
-        self,
-        tenant_id: uuid.UUID,
-        version_id: uuid.UUID,
-        mappings: dict[str, Any],
-    ) -> dict[str, Any]:
-        """Simpan pemetaan placeholder yang disunting admin."""
-        row = await self.repo.get_version(tenant_id, version_id)
-        if row is None:
-            raise NotFoundError("Versi jenis surat tidak ditemukan.")
-        if row.docx_object_id is None and not (
-            row.docx_mappings or {}
-        ).get("source", {}).get("kind") == "builtin":
-            raise BadRequestError("Versi ini belum memiliki template DOCX.")
-        # Sumber template bukan bagian dari pemetaan yang boleh disunting admin.
-        previous_source = (row.docx_mappings or {}).get("source")
-        if previous_source:
-            mappings = {**mappings, "source": previous_source}
-        row.docx_mappings = mappings
-        row.form_schema = build_form_schema(mappings)
-        await self.db.flush()
-        return await self.docx_template_info(tenant_id, version_id)
-
-    # ================================================== desainer layout
-
-    async def get_layout(
-        self, tenant_id: uuid.UUID, version_id: uuid.UUID
-    ) -> dict[str, Any]:
-        """Ambil layout drag-and-drop yang tersimpan pada sebuah versi.
-
-        Versi yang belum pernah disusun lewat desainer mengembalikan layout
-        kosong A4 supaya kanvas bisa langsung dibuka.
-        """
-        row = await self.repo.get_version(tenant_id, version_id)
-        if row is None:
-            raise NotFoundError("Versi jenis surat tidak ditemukan.")
-        mappings = row.docx_mappings or {}
-        stored = mappings.get("layout")
-        layout = stored if isinstance(stored, dict) else default_layout()
-        return {
-            "layout": layout,
-            "has_layout": isinstance(stored, dict),
-            "render_mode": row.render_mode,
-            "docx_object_id": str(row.docx_object_id) if row.docx_object_id else None,
-            "source": mappings.get("source") or {},
-            "placeholders": layout_placeholder_names(layout),
-        }
-
-    async def save_layout(
-        self,
-        tenant_id: uuid.UUID,
-        version_id: uuid.UUID,
-        layout: dict[str, Any],
-        *,
-        current_user: Any = None,
-        tenant_slug: str | None = None,
-    ) -> dict[str, Any]:
-        """Simpan layout desainer lalu bangun ulang template DOCX dari layout itu.
-
-        Placeholder pada teks elemen dipindai ulang supaya skema formulir
-        ikut menyesuaikan isian yang baru ditambahkan admin.
-        """
-        row = await self.repo.get_version(tenant_id, version_id)
-        if row is None:
-            raise NotFoundError("Versi jenis surat tidak ditemukan.")
-
-        normalized = normalize_layout(layout)
-        images = await self._collect_layout_images(tenant_id, normalized)
-        docx_bytes = build_docx_from_layout(normalized, images=images)
-
-        letter_type = await self.repo.get_letter_type(tenant_id, row.letter_type_id)
-        filename = f"template-{letter_type.code if letter_type else 'surat'}-v{row.version}.docx"
-
-        object_id = await self._store_docx(
-            tenant_id=tenant_id,
-            tenant_slug=tenant_slug,
-            current_user=current_user,
-            filename=filename,
-            data=docx_bytes,
-        )
-        if object_id is None:
-            raise BadRequestError("Template DOCX gagal disimpan ke object storage.")
-
-        placeholders = scan_placeholders(docx_bytes)
-        mappings = auto_detect_mappings(list(placeholders.names.keys()))
-        mappings["layout"] = normalized
-        mappings["source"] = {"kind": "designer", "filename": filename}
-        row.docx_object_id = object_id
-        row.render_mode = RENDER_MODE_DOCX
-        row.docx_mappings = mappings
-        row.form_schema = build_form_schema(mappings)
-        await self.db.flush()
-        return await self.docx_template_info(tenant_id, version_id)
-
-    async def import_docx_layout(
-        self,
-        tenant_id: uuid.UUID,
-        version_id: uuid.UUID,
-        *,
-        current_user: Any = None,
-        tenant_slug: str | None = None,
-    ) -> dict[str, Any]:
-        """Konversi template DOCX versi ini menjadi layout desainer.
-
-        Template dirender menjadi PDF lalu dipetakan balik menjadi elemen
-        layout (teks, gambar, garis tabel). Hasilnya disimpan pada
-        ``docx_mappings["layout"]`` sehingga desainer langsung menampilkannya.
-
-        Template DOCX asli **tidak** ditimpa: admin baru membangun ulang
-        template dari layout bila menekan "Simpan Layout".
-        """
-        row = await self.repo.get_version(tenant_id, version_id)
-        if row is None:
-            raise NotFoundError("Versi jenis surat tidak ditemukan.")
-
-        docx_bytes = await self._docx_bytes_for_version(tenant_id, row)
-        if not docx_bytes:
-            raise BadRequestError("Versi ini belum memiliki template DOCX.")
-
-        try:
-            layout, images = await docx_to_layout(docx_bytes)
-        except DocxError as exc:
-            raise BadRequestError(str(exc)) from exc
-
-        object_ids: dict[str, str] = {}
-        for key, data in images.items():
-            object_id = await self._store_asset(
-                tenant_id=tenant_id,
-                tenant_slug=tenant_slug,
-                current_user=current_user,
-                filename=f"{key}.png",
-                data=data,
-                content_type="image/png",
-            )
-            if object_id:
-                object_ids[key] = str(object_id)
-
-        for element in layout.get("elements") or []:
-            if element.get("type") == "image" and element.get("id") in object_ids:
-                element["objectId"] = object_ids[element["id"]]
-
-        normalized = normalize_layout(layout)
-        mappings = dict(row.docx_mappings or {})
-        mappings["layout"] = normalized
-        row.docx_mappings = mappings
-        await self.db.flush()
-        return await self.get_layout(tenant_id, version_id)
-
-    async def preview_layout_pdf(
-        self,
-        tenant_id: uuid.UUID,
-        version_id: uuid.UUID,
-        layout: dict[str, Any],
-        body_data: dict[str, Any] | None = None,
-    ) -> bytes:
-        """Render PDF pratinjau dari layout yang belum disimpan."""
-        version = await self.repo.get_version(tenant_id, version_id)
-        if version is None:
-            raise NotFoundError("Versi jenis surat tidak ditemukan.")
-        normalized = normalize_layout(layout)
-        images = await self._collect_layout_images(tenant_id, normalized)
-        docx_bytes = build_docx_from_layout(normalized, images=images)
-
-        mappings = auto_detect_mappings(layout_placeholder_names(normalized))
-        letter_type = await self.repo.get_letter_type(tenant_id, version.letter_type_id)
-        values = values_for_placeholders(
-            mappings,
-            body_data={
-                **sample_body_data(mappings.get("fields") or []),
-                **(body_data or {}),
-            },
-            system_values=await self._preview_system_values(tenant_id, letter_type),
-        )
-        filled, _counts = apply_values(docx_bytes, values)
-        pdf = await convert_to_pdf(strip_watermark_outlines(harden_pagination(filled)))
-        if not pdf:
-            raise BadRequestError(
-                "Konversi DOCX ke PDF gagal. Pastikan LibreOffice terpasang di server."
-            )
-        return pdf
-
-    async def _collect_layout_images(
-        self, tenant_id: uuid.UUID, layout: dict[str, Any]
-    ) -> dict[str, bytes]:
-        """Baca byte gambar elemen bertipe gambar dari object storage."""
-        images: dict[str, bytes] = {}
-        for element in layout.get("elements") or []:
-            if not isinstance(element, dict) or element.get("type") != "image":
-                continue
-            object_id = str(element.get("objectId") or "")
-            if not object_id:
-                continue
-            try:
-                data = await self._read_object(tenant_id, uuid.UUID(object_id))
-            except ValueError:
-                data = None
-            if data:
-                images[object_id] = data
-        return images
-
-    async def preview_docx_pdf(
-        self,
-        tenant_id: uuid.UUID,
-        version_id: uuid.UUID,
-        body_data: dict[str, Any] | None = None,
-        *,
-        current_user: Any = None,
-        tenant_slug: str | None = None,
-    ) -> bytes:
-        """Render PDF pratinjau dari template DOCX dengan data contoh."""
-        row = await self.repo.get_version(tenant_id, version_id)
-        if row is None:
-            raise NotFoundError("Versi jenis surat tidak ditemukan.")
-
-        docx_bytes = await self._docx_bytes_for_version(tenant_id, row)
-        if not docx_bytes:
-            raise BadRequestError("Versi ini belum memiliki template DOCX.")
-
-        mappings = row.docx_mappings or {}
-        letter_type = await self.repo.get_letter_type(tenant_id, row.letter_type_id)
-        values = values_for_placeholders(
-            mappings,
-            body_data={
-                **sample_body_data(mappings.get("fields") or []),
-                **(body_data or {}),
-            },
-            system_values=await self._preview_system_values(tenant_id, letter_type),
-        )
-        filled, _counts = apply_values(docx_bytes, values)
-        pdf = await convert_to_pdf(strip_watermark_outlines(harden_pagination(filled)))
-        if not pdf:
-            raise BadRequestError(
-                "Konversi DOCX ke PDF gagal. Pastikan LibreOffice terpasang di server."
-            )
-        return pdf
-
-    async def _preview_system_values(
-        self, tenant_id: uuid.UUID, letter_type: LetterType | None
-    ) -> dict[str, str]:
-        """Nilai sistem untuk pratinjau (nomor surat & tanggal contoh).
-
-        Nomor surat memakai nomor berikutnya dari segmen kode layanan milik
-        jenis surat tersebut, sehingga pratinjau memakai kode dan urutan yang
-        sama dengan surat yang benar-benar terbit.
-        """
-        today = date.today()
-        return {
-            "letter_no": await self._preview_letter_no(tenant_id, letter_type),
-            "date": format_date_id(today),
-            "timestamp": f"tanggal cetak: {format_datetime_id(datetime.now(UTC))}",
-        }
-
     async def _preview_letter_no(
         self, tenant_id: uuid.UUID, letter_type: LetterType | None
     ) -> str:
@@ -1200,45 +836,6 @@ class LettersService:
             raise BadRequestError(str(exc)) from exc
         return rendered.pdf_bytes
 
-    async def _store_docx(
-        self,
-        *,
-        tenant_id: uuid.UUID,
-        tenant_slug: str | None,
-        current_user: Any,
-        filename: str,
-        data: bytes,
-    ) -> uuid.UUID | None:
-        """Simpan berkas DOCX template ke object storage."""
-        if current_user is None:
-            return None
-        if not tenant_slug:
-            tenant_slug = await self.repo.get_tenant_slug(tenant_id)
-        if not tenant_slug:
-            return None
-        try:
-            from app.modules.storage.service import StorageService
-
-            folder_id = await self.repo.get_storage_folder_by_path(
-                tenant_id, "letters", "templates"
-            )
-            storage = StorageService(self.db)
-            uploaded = await storage.upload(
-                tenant_id,
-                tenant_slug,
-                filename=filename,
-                content_type=DOCX_MIME_TYPE,
-                data=data,
-                folder_id=folder_id,
-                visibility=None,
-                is_web_asset=False,
-                asset_category="letters",
-                current_user=current_user,
-            )
-            return uuid.UUID(str(uploaded["id"]))
-        except Exception:  # noqa: BLE001 - kegagalan simpan dilaporkan ke pemanggil
-            return None
-
     async def _store_asset(
         self,
         *,
@@ -1279,31 +876,10 @@ class LettersService:
         except Exception:  # noqa: BLE001 - kegagalan simpan dilaporkan ke pemanggil
             return None
 
-    async def _docx_bytes_for_version(
-        self, tenant_id: uuid.UUID, version: LetterTypeVersion
-    ) -> bytes | None:
-        """Ambil byte template DOCX versi ini.
-
-        Sumber template bisa dua: berkas bawaan paket (``builtin``) atau
-        berkas yang diunggah admin ke object storage tenant (``uploaded``).
-        Unggahan admin selalu menang bila ada.
-        """
-        if version.docx_object_id:
-            return await self._read_object(tenant_id, version.docx_object_id)
-        source = (version.docx_mappings or {}).get("source") or {}
-        if source.get("kind") == "builtin":
-            filename = source.get("filename")
-            if filename:
-                try:
-                    return read_template(filename)
-                except FileNotFoundError:
-                    return None
-        return None
-
     async def _read_object(
         self, tenant_id: uuid.UUID, object_id: uuid.UUID
     ) -> bytes | None:
-        """Baca isi objek dari object storage (template DOCX atau gambar)."""
+        """Baca isi objek dari object storage (gambar atau lampiran)."""
         try:
             from app.core.storage import storage_client
             from app.modules.storage.repository import StorageRepository
@@ -1498,7 +1074,7 @@ class LettersService:
     ) -> dict[str, Any]:
         """Pasangkan profil tanda tangan approver ke slot pada template.
 
-        Slot diambil dari ``docx_mappings["signature_slots"]``. Approver
+        Slot diambil dari ``template_mappings["signature_slots"]``. Approver
         dicocokkan ke slot lewat peran yang ia pegangi, jadi tahap yang
         dilewati — misalnya pengajuan tanpa pembimbing — tidak menggeser
         tanda tangan approver berikutnya ke slot yang salah. Approver yang
@@ -1526,7 +1102,9 @@ class LettersService:
                 continue
             signatures[slot] = {
                 "profile_id": str(profile_id),
-                "mode": actor.get("mode") or "image",
+                # Kebijakan TTE: tidak ada tanda tangan basah/gambar statis —
+                # setiap penandatangan memakai QR Code ke halaman verifikasi.
+                "mode": actor.get("mode") or "qr",
                 "name": actor.get("name"),
                 "identifier": actor.get("identifier"),
             }
@@ -1539,7 +1117,7 @@ class LettersService:
         Urutan disimpan sebagai daftar karena kolom JSONB tidak menjaga
         urutan kunci objek — tanpa itu slot bisa tertukar antar approver.
         """
-        mappings = version.docx_mappings or {}
+        mappings = version.template_mappings or {}
         slots = mappings.get("signature_slots")
         if isinstance(slots, list) and slots:
             return [str(slot) for slot in slots]
@@ -1646,37 +1224,22 @@ class LettersService:
         letter_no = row.letter_no or await self._preview_letter_no(tenant_id, letter_type)
         verify_url = self.build_verify_url(row.qr_token)
 
-        has_docx_source = bool(version.docx_object_id) or bool(
-            (version.docx_mappings or {}).get("source", {}).get("kind")
-        )
         pdf: bytes | None = None
-        if version.render_mode == RENDER_MODE_DOCX and has_docx_source:
-            pdf = await self._render_docx_letter(
-                tenant_id=tenant_id,
-                version=version,
+        letterhead = await self._resolve_letterhead(tenant_id, letter_type, row)
+        try:
+            rendered = await self._render_letter(
+                html_template=version.html_template or "",
                 body_data=values,
+                letterhead=letterhead,
                 letter_no=letter_no,
+                doc_code=row.doc_code or letter_type.code,
                 verify_url=verify_url,
-                issued_at=_now(),
-                letter_id=row.id,
-                record_signature_use=False,
+                printed_at=_now(),
+                tenant_name=await self.repo.get_tenant_name(tenant_id),
             )
-        else:
-            letterhead = await self._resolve_letterhead(tenant_id, letter_type, row)
-            try:
-                rendered = await self._render_letter(
-                    html_template=version.html_template or "",
-                    body_data=values,
-                    letterhead=letterhead,
-                    letter_no=letter_no,
-                    doc_code=row.doc_code or letter_type.code,
-                    verify_url=verify_url,
-                    printed_at=_now(),
-                    tenant_name=await self.repo.get_tenant_name(tenant_id),
-                )
-                pdf = rendered.pdf_bytes
-            except PdfRenderError:
-                pdf = None
+            pdf = rendered.pdf_bytes
+        except PdfRenderError:
+            pdf = None
 
         if not pdf:
             raise BadRequestError(
@@ -1689,7 +1252,7 @@ class LettersService:
     ) -> dict[str, Any]:
         """Simpan surat sebagai template yang bisa diedit lalu dipakai ulang.
 
-        Template turunan membawa template (HTML atau DOCX) versi asal. Skema
+        Template turunan membawa template HTML versi asal. Skema
         formulir diturunkan dari isian surat, dan nilai yang sudah terisi
         disimpan sebagai nilai awal form. Versi baru tidak langsung
         diterbitkan — admin memverifikasinya di Konfigurasi Surat dulu.
@@ -1747,8 +1310,7 @@ class LettersService:
             change_note=change_note,
             is_published=False,
             render_mode=source_version.render_mode,
-            docx_object_id=source_version.docx_object_id,
-            docx_mappings=source_version.docx_mappings,
+            template_mappings=source_version.template_mappings,
         )
         self.db.add(version)
         await self.db.flush()
@@ -1929,58 +1491,43 @@ class LettersService:
         letterhead = await self._resolve_letterhead(tenant_id, letter_type, row)
         verify_url = self.build_verify_url(row.qr_token)
 
-        pdf_bytes: bytes | None = None
-        has_docx_source = bool(version.docx_object_id) or bool(
-            (version.docx_mappings or {}).get("source", {}).get("kind")
+        # Template rusak → jangan terbitkan surat yang isinya tidak bisa dirender.
+        _validate_html_template(version.html_template or "")
+        html_template = await self._apply_html_signatures(
+            tenant_id, version, body_data, row.id, verify_url=verify_url
         )
-        if version.render_mode == RENDER_MODE_DOCX and has_docx_source:
-            # Jalur DOCX: template Word dipakai utuh sebagai master visual.
-            pdf_bytes = await self._render_docx_letter(
-                tenant_id=tenant_id,
-                version=version,
-                body_data=body_data,
-                letter_no=row.letter_no,
-                verify_url=verify_url,
-                issued_at=issued_at,
-                letter_id=row.id,
-            )
-            row.rendered_html = ""
-            row.body_data = body_data
-        else:
-            # Template rusak → jangan terbitkan surat yang isinya tidak bisa dirender.
-            _validate_html_template(version.html_template or "")
-            html_template = await self._apply_html_signatures(
-                tenant_id, version, body_data, row.id
-            )
-            row.body_data = body_data
+        row.body_data = body_data
 
-            try:
-                rendered = await self._render_letter(
-                    html_template=html_template,
-                    body_data=body_data,
-                    letterhead=letterhead,
-                    letter_no=row.letter_no,
-                    doc_code=doc_code,
-                    verify_url=verify_url,
-                    printed_at=issued_at,
-                    tenant_name=await self.repo.get_tenant_name(tenant_id),
-                )
-                row.rendered_html = rendered.html
-                pdf_bytes = rendered.pdf_bytes
-            except PdfRenderError:
-                # QR/PDF gagal dirender — surat tetap terbit dengan HTML saja.
-                row.rendered_html = render_html(
-                    html_template,
-                    body_data,
-                    letterhead_name=letterhead.name if letterhead else None,
-                    letter_no=row.letter_no,
-                    doc_code=doc_code,
-                    verify_url=verify_url,
-                    printed_at=issued_at,
-                )
-                pdf_bytes = None
+        pdf_bytes: bytes | None = None
+        try:
+            rendered = await self._render_letter(
+                html_template=html_template,
+                body_data=body_data,
+                letterhead=letterhead,
+                letter_no=row.letter_no,
+                doc_code=doc_code,
+                verify_url=verify_url,
+                printed_at=issued_at,
+                tenant_name=await self.repo.get_tenant_name(tenant_id),
+            )
+            row.rendered_html = rendered.html
+            pdf_bytes = rendered.pdf_bytes
+        except PdfRenderError:
+            # QR/PDF gagal dirender — surat tetap terbit dengan HTML saja.
+            row.rendered_html = render_html(
+                html_template,
+                body_data,
+                letterhead_name=letterhead.name if letterhead else None,
+                letter_no=row.letter_no,
+                doc_code=doc_code,
+                verify_url=verify_url,
+                printed_at=issued_at,
+            )
+            pdf_bytes = None
 
         if pdf_bytes is not None:
+            # TTE: sidik jari SHA-256 berkas PDF yang benar-benar terbit.
+            row.file_hash = sha256_hex(pdf_bytes)
             pdf_object_id = await self._store_pdf(
                 tenant_id=tenant_id,
                 tenant_slug=tenant_slug,
@@ -1994,134 +1541,25 @@ class LettersService:
             if pdf_object_id is not None:
                 row.pdf_object_id = pdf_object_id
 
+        await self._render_attachments(
+            tenant_id,
+            row,
+            version=version,
+            body_data=body_data,
+            letterhead=letterhead,
+            verify_url=verify_url,
+            service_code=await self._resolve_service_code(tenant_id, row, letter_type),
+            tenant_slug=tenant_slug,
+            current_user=current_user,
+            issued_at=issued_at,
+        )
+
         row.status = STATUS_ISSUED
         row.issued_at = issued_at
         row.issued_by = issued_by or row.issued_by
+        await self._sync_approval_logs(tenant_id, row)
         await self.db.flush()
         return serialize_letter(row)
-
-    async def _render_docx_letter(
-        self,
-        *,
-        tenant_id: uuid.UUID,
-        version: LetterTypeVersion,
-        body_data: dict[str, Any],
-        letter_no: str,
-        verify_url: str,
-        issued_at: datetime,
-        letter_id: uuid.UUID,
-        current_user: Any = None,
-        record_signature_use: bool = True,
-    ) -> bytes | None:
-        """Render surat dari template DOCX menjadi PDF.
-
-        Placeholder diisi isian formulir dan nilai sistem, QR verifikasi dan
-        tanda tangan disisipkan, lalu berkas dikonversi ke PDF oleh
-        LibreOffice. Bila konversi gagal, surat tetap terbit tanpa PDF.
-        """
-        docx_bytes = await self._docx_bytes_for_version(tenant_id, version)
-        if not docx_bytes:
-            return None
-
-        mappings = version.docx_mappings or {}
-        values = values_for_placeholders(
-            mappings,
-            body_data=body_data,
-            system_values={
-                "letter_no": letter_no or "",
-                "date": format_date_id(issued_at.date()),
-                "timestamp": f"tanggal cetak: {format_datetime_id(issued_at)}",
-            },
-        )
-        # URL verifikasi ikut dikirim sebagai teks supaya placeholder yang
-        # memuat QR tetap punya rujukan machine-readable.
-        values.setdefault("QR Verifikasi", verify_url)
-
-        # QR verifikasi dicetak di footer setiap halaman, rata kanan, di
-        # sebelah kanan timestamp cetak. Penempatan dilakukan sebelum
-        # ``apply_values`` supaya placeholder ``<<Timestamp>>`` di footer
-        # masih utuh sebagai jangkar.
-        qr_png = qr_png_bytes(verify_url)
-        if qr_png:
-            docx_bytes = insert_qr_in_footer(
-                docx_bytes,
-                qr_png,
-                width_px=72,
-                height_px=72,
-                timestamp_text=f"tanggal cetak: {format_datetime_id(issued_at)}",
-            )
-
-        try:
-            filled, _counts = apply_values(docx_bytes, values)
-        except DocxError:
-            return None
-
-        filled = await self._apply_docx_signatures(
-            tenant_id, filled, mappings, body_data, letter_id, record_use=record_signature_use
-        )
-
-        try:
-            return await convert_to_pdf(strip_watermark_outlines(harden_pagination(filled)))
-        except DocxError:
-            return None
-
-    async def _apply_docx_signatures(
-        self,
-        tenant_id: uuid.UUID,
-        docx_bytes: bytes,
-        mappings: dict[str, Any],
-        body_data: dict[str, Any],
-        letter_id: uuid.UUID,
-        record_use: bool = True,
-    ) -> bytes:
-        """Sisipkan tanda tangan ke placeholder TTD pada template DOCX.
-
-        Konfigurasi tanda tangan diambil dari ``body_data["signatures"]``:
-        ``{"dosen": {"profile_id": "...", "mode": "qr" | "image"}}``. Placeholder
-        TTD yang tidak diberi tanda tangan dikosongkan agar tidak tampil
-        sebagai teks mentah di PDF.
-        """
-        signature_placeholders = mappings.get("signatures") or {}
-        if not signature_placeholders:
-            return docx_bytes
-
-        from app.modules.signatures.service import SignaturesService
-
-        signatures = SignaturesService(self.db)
-        configured = body_data.get("signatures") or {}
-        result = docx_bytes
-        blanks: dict[str, str] = {}
-
-        for placeholder, slot in signature_placeholders.items():
-            config = configured.get(slot) or {}
-            profile_id = config.get("profile_id")
-            mode = config.get("mode") or "image"
-            asset = None
-            if profile_id:
-                try:
-                    asset = await signatures.signature_asset(
-                        tenant_id, uuid.UUID(str(profile_id)), mode=mode
-                    )
-                except (ValueError, AttributeError):
-                    asset = None
-            if asset:
-                result = insert_image_at_placeholder(
-                    result, placeholder, asset, width_px=150, height_px=70
-                )
-                if record_use:
-                    await signatures.record_use(
-                        tenant_id,
-                        uuid.UUID(str(profile_id)),
-                        target_type=SIGNATURE_TARGET_LETTER,
-                        target_id=letter_id,
-                        context_label=placeholder,
-                    )
-            else:
-                blanks[placeholder] = ""
-
-        if blanks:
-            result, _ = apply_values(result, blanks)
-        return result
 
     async def revoke_letter(
         self, tenant_id: uuid.UUID, letter_id: uuid.UUID, reason: str
@@ -2143,6 +1581,168 @@ class LettersService:
         return serialize_letter(row)
 
     # -------------------------------------------------------- lampiran
+
+    async def _render_attachments(
+        self,
+        tenant_id: uuid.UUID,
+        row: Letter,
+        *,
+        version: LetterTypeVersion,
+        body_data: dict[str, Any],
+        letterhead: TenantLetterhead | None,
+        verify_url: str,
+        service_code: str | None,
+        tenant_slug: str | None,
+        current_user: Any,
+        issued_at: Any,
+    ) -> None:
+        """Terbitkan lampiran wajib sebagai dokumen TTE tersendiri.
+
+        Setiap lampiran dirender sebagai PDF sendiri dengan QR Code tanda
+        tangan ber-anchor berbeda, disclaimer wajib, dan sidik jari SHA-256.
+        Lampiran yang sudah ada dilewati agar penerbitan ulang tidak
+        menggandakan arsip.
+        """
+        specs = attachments_for_service(service_code)
+        if not specs:
+            return
+
+        existing = await self.repo.list_attachments(tenant_id, row.id)
+        existing_slugs = {
+            (item.filename or "").rsplit(".", 1)[0].rsplit("-", 1)[-1]
+            for item in existing
+        }
+        if existing_slugs & {spec.slug for spec in specs}:
+            return
+
+        items: list[dict[str, Any]] = []
+        members: list[dict[str, Any]] = []
+        if row.source_service_request_id:
+            request = await self.repo.get_service_request(
+                tenant_id, row.source_service_request_id
+            )
+            if request is not None:
+                items, members = await self._attachment_source_data(
+                    tenant_id, request.id
+                )
+
+        signatures = body_data.get("signatures") or {}
+        slots = self._signature_slots(version)
+
+        letterhead_html = ""
+        background_data_uri = None
+        if letterhead is not None:
+            assets = await build_letterhead_assets(
+                logo_left_url=letterhead.logo_left_url,
+                logo_right_url=letterhead.logo_right_url,
+                watermark_url=letterhead.watermark_url,
+                html_template=letterhead.html_template,
+                tenant_name=await self.repo.get_tenant_name(tenant_id),
+                letterhead_name=letterhead.name,
+            )
+            letterhead_html = assets.kop_html
+            background_data_uri = assets.background_data_uri
+
+        for spec in specs:
+            # Setiap entitas tanda tangan pada lampiran memakai anchor
+            # sendiri supaya QR lampiran tidak menunjuk ke tanda tangan
+            # surat utama yang berbeda konteksnya.
+            qr_by_slot: dict[str, str] = {}
+            for slot in slots:
+                config = signatures.get(slot) or {}
+                if not config.get("profile_id"):
+                    continue
+                anchor = tte_anchor(f"{spec.slug}-{slot}")
+                try:
+                    qr_png = qr_png_bytes(tte_qr_payload(verify_url, anchor))
+                except PdfRenderError:
+                    continue
+                qr_by_slot[slot] = tte_signature_html(
+                    qr_png, slot=slot, verify_url=verify_url
+                )
+
+            attachment_body = build_attachment_body(
+                spec, body=body_data, items=items, members=members
+            )
+            attachment_body += build_attachment_signatures(slots, qr_by_slot=qr_by_slot)
+            try:
+                rendered = render_pdf(
+                    attachment_body,
+                    body_data,
+                    letterhead_html=letterhead_html,
+                    letterhead_name=letterhead.name if letterhead else None,
+                    letter_no=row.letter_no,
+                    doc_code=spec.doc_code,
+                    verify_url=verify_url,
+                    printed_at=issued_at,
+                    background_data_uri=background_data_uri,
+                )
+            except PdfRenderError:
+                continue
+            pdf_bytes = await convert_html_to_pdf(rendered.html) or rendered.pdf_bytes
+            if not pdf_bytes:
+                continue
+
+            filename = f"{row.letter_no or 'surat'}-{spec.slug}.pdf"
+            storage_object_id = await self._store_pdf(
+                tenant_id=tenant_id,
+                tenant_slug=tenant_slug,
+                current_user=current_user,
+                letter_no=row.letter_no or "surat",
+                pdf_bytes=pdf_bytes,
+                service_code=service_code,
+            )
+            if storage_object_id is None:
+                # Lampiran tanpa berkas di object storage tidak bisa
+                # diverifikasi, jadi tidak dicatat sebagai lampiran.
+                continue
+            self.db.add(
+                LetterAttachment(
+                    tenant_id=tenant_id,
+                    letter_id=row.id,
+                    storage_object_id=storage_object_id,
+                    filename=filename,
+                    content_type="application/pdf",
+                    size_bytes=len(pdf_bytes),
+                    # TTE: sidik jari SHA-256 lampiran yang benar-benar terbit.
+                    file_hash=sha256_hex(pdf_bytes),
+                )
+            )
+
+    async def _attachment_source_data(
+        self, tenant_id: uuid.UUID, request_id: uuid.UUID
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Ambil daftar alat/bahan dan anggota tim dari pengajuan asal."""
+        from app.modules.service_requests.models import (
+            ServiceRequestItem,
+            ServiceRequestMember,
+        )
+
+        item_stmt = select(ServiceRequestItem).where(
+            ServiceRequestItem.tenant_id == tenant_id,
+            ServiceRequestItem.request_id == request_id,
+        )
+        items = [
+            {
+                "name": item.item_name,
+                "quantity": f"{float(item.quantity):g}",
+                "unit": item.unit or "",
+            }
+            for item in (await self.db.execute(item_stmt)).scalars().all()
+        ]
+        member_stmt = select(ServiceRequestMember).where(
+            ServiceRequestMember.tenant_id == tenant_id,
+            ServiceRequestMember.request_id == request_id,
+        )
+        members = [
+            {
+                "name": member.name,
+                "member_id": member.member_id or "",
+                "is_leader": bool(member.is_leader),
+            }
+            for member in (await self.db.execute(member_stmt)).scalars().all()
+        ]
+        return items, members
 
     async def add_attachment(
         self, tenant_id: uuid.UUID, letter_id: uuid.UUID, payload: dict[str, Any]
@@ -2209,16 +1809,22 @@ class LettersService:
         version: LetterTypeVersion,
         body_data: dict[str, Any],
         letter_id: uuid.UUID | None = None,
+        *,
+        verify_url: str | None = None,
     ) -> str:
-        """Ganti placeholder tanda tangan pada template HTML dengan gambar.
+        """Ganti placeholder tanda tangan pada template HTML dengan QR TTE.
 
         Placeholder ditulis ``{{ttd_<slot>}}`` dan dipetakan ke slot lewat
-        ``docx_mappings["signatures"]`` — peta yang sama dipakai jalur DOCX.
+        ``template_mappings["signatures"]``. Setiap slot diganti QR Code
+        sendiri yang mengarah ke halaman verifikasi surat dengan anchor
+        berbeda, disertai disclaimer wajib di bawahnya — tidak ada tanda
+        tangan basah maupun gambar tanda tangan statis.
+
         Slot yang tidak terisi (approver belum menandatangani) dibiarkan
         apa adanya supaya Jinja merendernya kosong.
         """
         template = version.html_template or ""
-        signature_slots = (version.docx_mappings or {}).get("signatures") or {}
+        signature_slots = (version.template_mappings or {}).get("signatures") or {}
         if not signature_slots:
             return template
 
@@ -2226,6 +1832,8 @@ class LettersService:
 
         signatures = SignaturesService(self.db)
         configured = body_data.get("signatures") or {}
+        verify_url = verify_url or self.build_verify_url("pratinjau")
+        tte_history: list[dict[str, Any]] = []
         for slot in self._signature_slots(version):
             config = configured.get(slot) or {}
             body_data[f"{slot}_name"] = config.get("name") or ""
@@ -2236,20 +1844,25 @@ class LettersService:
             placeholder = f"{{{{ttd_{slot}}}}}"
             if placeholder not in signature_slots:
                 continue
+            anchor = tte_anchor(slot)
+            payload = tte_qr_payload(verify_url, anchor)
             try:
-                asset = await signatures.signature_asset(
-                    tenant_id,
-                    uuid.UUID(str(profile_id)),
-                    mode=config.get("mode") or "image",
-                )
-            except (ValueError, AttributeError):
-                asset = None
-            if not asset:
+                qr_png = qr_png_bytes(payload)
+            except PdfRenderError:
                 continue
-            data_url = "data:image/png;base64," + base64.b64encode(asset).decode("ascii")
             template = template.replace(
                 placeholder,
-                f'<img data-pdf-img="{slot}" width="140" src="{data_url}" alt="ttd {slot}" />',
+                tte_signature_html(qr_png, slot=slot, verify_url=verify_url),
+            )
+            tte_history.append(
+                {
+                    "slot": slot,
+                    "anchor": anchor,
+                    "profile_id": str(profile_id),
+                    "name": config.get("name") or "",
+                    "identifier": config.get("identifier") or "",
+                    "verify_url": verify_url,
+                }
             )
             if letter_id is not None:
                 await signatures.record_use(
@@ -2259,6 +1872,8 @@ class LettersService:
                     target_id=letter_id,
                     context_label=slot,
                 )
+        if tte_history:
+            body_data["tte_signatures"] = tte_history
         return template
 
     async def _render_letter(
@@ -2463,8 +2078,90 @@ class LettersService:
             "revocation_reason": row.revocation_reason,
             "verify_url": self.build_verify_url(row.qr_token),
             "service_request": service_request,
+            "file_hash": row.file_hash,
+            "tte_signatures": self._tte_signature_history(row),
+            "approval_logs": await self._approval_logs(owner_tenant_id, row),
+            "attachments": await self._attachment_summaries(owner_tenant_id, row),
             "message": message,
         }
+
+    @staticmethod
+    def _tte_signature_history(row: Letter) -> list[dict[str, Any]]:
+        """Riwayat tanda tangan elektronik yang tertanam pada surat.
+
+        Disimpan saat penerbitan di ``body_data["tte_signatures"]`` supaya
+        halaman verifikasi bisa menampilkan siapa saja yang menandatangani.
+        """
+        history = (row.body_data or {}).get("tte_signatures") or []
+        return [item for item in history if isinstance(item, dict)]
+
+    async def _attachment_summaries(
+        self, tenant_id: uuid.UUID, row: Letter
+    ) -> list[dict[str, Any]]:
+        """Ringkasan lampiran beserta sidik jarinya untuk halaman verifikasi."""
+        rows = await self.repo.list_attachments(tenant_id, row.id)
+        return [
+            {
+                "filename": item.filename,
+                "file_hash": item.file_hash,
+                "size_bytes": item.size_bytes,
+            }
+            for item in rows
+        ]
+
+    async def _approval_logs(self, tenant_id: uuid.UUID, row: Letter) -> list[dict[str, Any]]:
+        """Riwayat keputusan persetujuan yang menghasilkan surat ini."""
+        rows = await self.repo.list_approval_logs(tenant_id, row.id)
+        return [serialize_approval_log(item) for item in rows]
+
+    async def _sync_approval_logs(self, tenant_id: uuid.UUID, row: Letter) -> None:
+        """Salin keputusan persetujuan pengajuan menjadi riwayat approval surat.
+
+        Sumbernya adalah ``approval_tasks`` pada pengajuan layanan yang
+        menjadi asal surat ini — decision approver, jenjang perannya, dan
+        sidik jari signature-nya dicatat apa adanya ke ``letter_approval_logs``
+        supaya riwayat persetujuan tidak hilang setelah surat terbit.
+        """
+        if not row.source_service_request_id:
+            return
+        request = await self.repo.get_service_request(
+            tenant_id, row.source_service_request_id
+        )
+        if request is None or not request.approval_request_id:
+            return
+
+        from app.modules.approvals.repository import ApprovalRepository
+
+        tasks = await ApprovalRepository(self.db).list_tasks(
+            tenant_id, request.approval_request_id
+        )
+        if not tasks:
+            return
+
+        existing = {
+            (item.approver_id, item.role_level, item.action)
+            for item in await self.repo.list_approval_logs(tenant_id, row.id)
+        }
+        for task in tasks:
+            if task.status not in ("approved", "rejected"):
+                continue
+            action = "APPROVED" if task.status == "approved" else "REJECTED"
+            role_level = task.assignee_role_code or ""
+            approver_id = task.decided_by or task.assignee_user_id
+            if (approver_id, role_level, action) in existing:
+                continue
+            self.db.add(
+                LetterApprovalLog(
+                    tenant_id=tenant_id,
+                    letter_id=row.id,
+                    approver_id=approver_id,
+                    role_level=role_level,
+                    action=action,
+                    catatan=task.decision_note,
+                    approved_at=task.decided_at,
+                    signature_hash=task.signature_hash,
+                )
+            )
 
     # ======================================= bebas tanggungan (clearance)
 
@@ -2976,7 +2673,6 @@ class LettersService:
             created.append(serialize_letter_type(letter_type))
 
         created.extend(await self._seed_service_letter_types(tenant_id, letterhead, number_format))
-        created.extend(await self._seed_docx_letter_types(tenant_id, letterhead, number_format))
         await self._link_letter_type_services(tenant_id)
         return created
 
@@ -3039,7 +2735,7 @@ class LettersService:
         Setiap layanan punya satu jenis surat HTML yang sudah memuat nomor
         surat, data pemohon, blok tanda tangan approver, dan QR keaslian.
         Pemetaan placeholder tanda tangan disimpan pada
-        ``docx_mappings["signatures"]`` supaya slot approver terisi sesuai
+        ``template_mappings["signatures"]`` supaya slot approver terisi sesuai
         urutan tahap alur persetujuan.
         """
         created: list[dict[str, Any]] = []
@@ -3069,7 +2765,7 @@ class LettersService:
                 html_template=spec.html_template,
                 change_note="Surat siap pakai bawaan sistem.",
                 is_published=True,
-                docx_mappings=spec.signature_docx_mappings,
+                template_mappings=spec.signature_mappings,
             )
             self.db.add(version)
             await self.db.flush()
@@ -3092,7 +2788,7 @@ class LettersService:
         version = await self.repo.get_published_version(tenant_id, letter_type.id)
         if version is None:
             return False
-        mappings = version.docx_mappings or {}
+        mappings = version.template_mappings or {}
         stored_sha = mappings.get("builtin_sha256")
         current_sha = hashlib.sha256(
             (version.html_template or "").encode("utf-8")
@@ -3103,63 +2799,9 @@ class LettersService:
             return False
         version.html_template = spec.html_template
         version.form_schema = spec.form_schema
-        version.docx_mappings = spec.signature_docx_mappings
+        version.template_mappings = spec.signature_mappings
         await self.db.flush()
         return True
-
-    async def _seed_docx_letter_types(
-        self,
-        tenant_id: uuid.UUID,
-        letterhead: TenantLetterhead,
-        number_format: DocumentNumberFormat,
-    ) -> list[dict[str, Any]]:
-        """Seed jenis surat yang templatenya berupa berkas DOCX bawaan.
-
-        Template bawaan tetap berada di paket backend; tenant memakainya
-        langsung tanpa perlu unggah. Admin tiap tenant tetap bebas menggantinya
-        dengan DOCX sendiri lewat antarmuka.
-        """
-        created: list[dict[str, Any]] = []
-        for spec in DOCX_LETTER_TYPE_SPECS:
-            existing = await self.repo.get_letter_type_by_code(tenant_id, spec.code)
-            if existing is not None:
-                continue
-            try:
-                template_bytes = read_template(spec.filename)
-            except FileNotFoundError:
-                continue
-            placeholders = scan_placeholders(template_bytes)
-            mappings = auto_detect_mappings(list(placeholders.names.keys()))
-            mappings["source"] = {"kind": "builtin", "filename": spec.filename}
-
-            letter_type = LetterType(
-                tenant_id=tenant_id,
-                code=spec.code,
-                name=spec.name,
-                category=spec.category,
-                requires_approval=True,
-                is_active=True,
-                letterhead_id=letterhead.id,
-                number_format_id=number_format.id,
-                service_code=spec.service_code,
-            )
-            self.db.add(letter_type)
-            await self.db.flush()
-            version = LetterTypeVersion(
-                tenant_id=tenant_id,
-                letter_type_id=letter_type.id,
-                version=1,
-                form_schema=build_form_schema(mappings),
-                html_template="",
-                change_note=spec.change_note,
-                is_published=True,
-                render_mode=RENDER_MODE_DOCX,
-                docx_mappings=mappings,
-            )
-            self.db.add(version)
-            await self.db.flush()
-            created.append(serialize_letter_type(letter_type))
-        return created
 
 
 __all__ = [

@@ -107,6 +107,24 @@ Ruang lingkup: seluruh aplikasi Pintas Lab FST (backend FastAPI `backend/`, fron
 
 ---
 
+## Status P1 (TTE) — selesai diimplementasikan
+
+| # | Temuan | Status | Penerapan |
+|---|---|---|---|
+| 1 | Tanda tangan statis, bukan QR | ✅ | `service_requests/service.py::_approval_actors` memakai `mode: "qr"`; `letters/service.py::_apply_html_signatures` mengganti `{{ttd_<slot>}}` dengan QR per penandatangan |
+| 2 | Ukuran QR 1,62 cm | ✅ | `letters/pdf_renderer.py`: `FOOTER_QR_SIZE` 46 → 72 pt, QR tanda tangan 96 px |
+| 3 | Disclaimer wajib tidak ada | ✅ | `letters/tte.py::TTE_DISCLAIMER` dipakai di footer HTML, footer PDF, dan tiap QR tanda tangan |
+| 4 | Hanya 1 QR per dokumen | ✅ | QR per penandatangan (anchor `ttd-<slot>`) + QR footer dokumen |
+| 5 | Lampiran tanpa TTE | ✅ | `letters/attachments.py` merender lampiran wajib (daftar alat, daftar anggota, tabel verifikasi, surat pernyataan) sebagai PDF terpisah: QR ber-anchor `ttd-<lampiran>-<slot>`, disclaimer, dan `file_hash` |
+| 6 | `file_hash` tidak jadi kolom | ✅ | Kolom `letters.file_hash` + `letter_attachments.file_hash`, diisi SHA-256 saat penerbitan |
+
+### Tambahan (§7 "Tabel approval_logs")
+
+- Tabel baru `letter_approval_logs` (surat_id, approver_id, role_level, action, catatan, approved_at, signature_hash) — migrasi `d1e2f3a4b102`.
+- `issue_letter` menyalin keputusan `approval_tasks` pengajuan asal ke tabel tersebut, lalu halaman verifikasi publik menampilkannya sebagai "Riwayat Persetujuan".
+
+---
+
 ## Urutan kerja yang disarankan
 
 1. **P1** — TTE (menyentuh hampir semua output surat).

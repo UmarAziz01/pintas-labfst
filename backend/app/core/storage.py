@@ -102,7 +102,7 @@ def _build_layout() -> StorageLayout:
         ("branding", "Logo organisasi & sumber aset kop surat"),
         ("letters", "PDF surat terbit & token QR"),
         ("letters/attachments", "Lampiran surat"),
-        ("letters/templates", "Template surat DOCX"),
+        ("letters/templates", "Template surat"),
         *(("letters/" + slug, f"Surat {name}") for _, slug, name in LETTER_SERVICE_FOLDERS),
         ("letterheads", "Template & aset kop surat"),
         ("media", "Foto & dokumen media umum"),
@@ -414,7 +414,7 @@ class StorageClient:
         """Read an object's contents into memory.
 
         Used when a stored file has to be embedded into another document —
-        for example a DOCX letter template or a signature image.
+        for example a letter template or a signature image.
         """
         target = bucket or self.bucket_name
         response = self._client.get_object(Bucket=target, Key=object_key)

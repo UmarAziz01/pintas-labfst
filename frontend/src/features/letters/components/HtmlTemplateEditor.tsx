@@ -8,8 +8,7 @@
  * yang tersimpan. Berpindah ke mode blok akan mengurai HTML saat ini
  * menjadi blok; perubahan blok lalu menulis ulang HTML-nya.
  *
- * Jalur konversi DOCX sengaja disembunyikan di antarmuka, tetapi kodenya
- * tetap utuh.
+ * Seluruh persuratan memakai jalur HTML → PDF.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react"

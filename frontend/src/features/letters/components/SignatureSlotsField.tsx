@@ -1,9 +1,9 @@
 /**
  * @features/letters/components/SignatureSlotsField
  *
- * Pemilih tanda tangan untuk slot tanda tangan pada template DOCX.
+ * Pemilih tanda tangan untuk slot tanda tangan pada template HTML.
  *
- * Slot diambil dari `docx_mappings.signatures` versi template, mis.
+ * Slot diambil dari `template_mappings.signatures` versi template, mis.
  * `{"TTD Dosen": "dosen", "TTD Kalab": "kalab"}`. Pilihan disimpan pada
  * `body_data.signatures[slot]` dengan bentuk
  * `{"profile_id": "...", "mode": "image" | "qr"}` — bentuk inilah yang
