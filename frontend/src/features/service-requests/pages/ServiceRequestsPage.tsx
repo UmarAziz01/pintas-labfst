@@ -255,7 +255,7 @@ export default function ServiceRequestsPage() {
               </span>
               {request.approval_status === "pending" && (
                 <div className="mt-1 text-[11px] text-muted-foreground">
-                  Menunggu verifikasi
+                  {request.approval_stage_label ?? "Menunggu verifikasi"}
                 </div>
               )}
               {request.approval_status === "approved" && request.approved_at && (

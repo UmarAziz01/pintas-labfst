@@ -165,6 +165,28 @@ export interface ServiceRequestTimeline {
   created_at: string | null
 }
 
+/** Satu tahap alur persetujuan beserta statusnya. */
+export type ApprovalStepStatus =
+  | "waiting"
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "returned"
+  | "skipped"
+  | "cancelled"
+
+export interface ApprovalStep {
+  step_order: number
+  name: string
+  approver_type: string
+  approver_role_code: string | null
+  approver_label: string
+  approver_names: string[]
+  status: ApprovalStepStatus
+  status_label: string
+  decided_at: string | null
+}
+
 export interface ServiceRequest {
   id: string
   tenant_id: string
@@ -213,6 +235,8 @@ export interface ServiceRequest {
   assignees: ServiceRequestAssignee[]
   members: ServiceRequestMember[]
   timeline: ServiceRequestTimeline[]
+  approval_steps?: ApprovalStep[]
+  approval_stage_label?: string
 }
 
 export interface ServiceRequestSummary {
@@ -307,6 +331,8 @@ export type PublicTrackResult = Omit<
   "applicant_email" | "applicant_phone"
 > & {
   approval_status_label: string
+  approval_stage_label: string
+  approval_steps: ApprovalStep[]
   pickup_status_label: string
   return_status_label: string
   liability_status_label: string

@@ -297,10 +297,10 @@ class ApprovalService:
 
         ``sync_steps`` menyelaraskan tahap alur yang sudah ada dengan
         definisi terbaru. Hanya dipakai untuk alur bawaan, dan dilewati
-        bila masih ada pengajuan yang berjalan di alur itu — permintaan yang
-        berjalan memakai ``flow_snapshot`` bekuannya sendiri sehingga
-        perubahan tahap tidak menggeser pending approval yang sedang
-        berjalan.
+        bila tahap alur itu sudah diubah admin atau masih ada pengajuan
+        yang berjalan di alur itu — permintaan yang berjalan memakai
+        ``flow_snapshot`` bekuannya sendiri sehingga perubahan tahap tidak
+        menggeser pending approval yang sedang berjalan.
         """
         name = str(payload.get("name") or "").strip()
         if not name:
@@ -325,9 +325,42 @@ class ApprovalService:
                 await self._validate_specific_user(tenant_id, step_payload)
                 self.db.add(self._build_step(tenant_id, flow.id, step_payload, index))
             await self.db.flush()
-        elif sync_steps and await self._can_sync_steps(tenant_id, flow.id):
+        elif (
+            sync_steps
+            and self._steps_are_untouched(steps, payload.get("steps") or [])
+            and await self._can_sync_steps(tenant_id, flow.id)
+        ):
             await self._replace_steps(tenant_id, flow.id, payload.get("steps") or [])
         return await self.get_flow(tenant_id, flow.id)
+
+    @staticmethod
+    def _steps_are_untouched(
+        steps: list[ApprovalFlowStep], step_payloads: list[dict[str, Any]]
+    ) -> bool:
+        """Apakah tahap alur yang tersimpan masih sama persis dengan bawaan.
+
+        Admin yang mengubah alur lewat "Konfigurasi Alur Persetujuan"
+        tidak boleh ditimpa lagi oleh definisi bawaan sistem — isinya sudah
+        customized, bukan lagi bawaan yang bisa diselaraskan.
+        """
+        if len(steps) != len(step_payloads):
+            return False
+        for index, (step, payload) in enumerate(
+            zip(steps, step_payloads, strict=False), start=1
+        ):
+            if int(step.step_order) != index:
+                return False
+            if (step.name or "") != str(payload.get("name") or ""):
+                return False
+            if (step.approver_type or "") != str(payload.get("approver_type") or ""):
+                return False
+            if (step.approver_role_code or "") != str(
+                payload.get("approver_role_code") or ""
+            ):
+                return False
+            if (step.approver_ref or "") != str(payload.get("approver_ref") or ""):
+                return False
+        return True
 
     async def _can_sync_steps(self, tenant_id: uuid.UUID, flow_id: uuid.UUID) -> bool:
         """Bolehkah tahap-tahap alur bawaan diselaraskan dengan definisi terbaru.

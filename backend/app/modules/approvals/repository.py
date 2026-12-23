@@ -184,6 +184,19 @@ class ApprovalRepository:
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def get_requests_by_ids(
+        self, tenant_id: uuid.UUID, request_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, ApprovalRequest]:
+        """Beberapa request persetujuan sekaligus — untuk daftar tiket."""
+        if not request_ids:
+            return {}
+        stmt = select(ApprovalRequest).where(
+            ApprovalRequest.id.in_(request_ids),
+            ApprovalRequest.tenant_id == tenant_id,
+        )
+        rows = (await self.db.execute(stmt)).scalars().all()
+        return {row.id: row for row in rows}
+
     # ---------------------------------------------------------------- tasks
 
     async def list_tasks(

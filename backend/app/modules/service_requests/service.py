@@ -20,6 +20,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser
 from app.common.exceptions import BadRequestError, ConflictError, NotFoundError, ScheduleConflict
+from app.modules.approvals.models import (
+    APPROVER_TYPE_FIXED_UNIT,
+    APPROVER_TYPE_REQUESTER_UNIT,
+    APPROVER_TYPE_SUBJECT_UNIT,
+)
 from app.modules.assets.models import (
     LIFECYCLE_RESERVED,
     TRACKING_CONSUMABLE,
@@ -256,6 +261,27 @@ APPROVAL_LABEL = {
     APPROVAL_CANCELLED: "Dibatalkan",
 }
 
+#: Label status tiap tahap alur persetujuan.
+APPROVAL_STEP_LABEL = {
+    "approved": "Disetujui",
+    "rejected": "Ditolak",
+    "returned": "Dikembalikan",
+    "pending": "Menunggu",
+    "skipped": "Dilewati",
+    "cancelled": "Dibatalkan",
+    "waiting": "Belum Mulai",
+}
+
+#: Label singkat peran approver untuk ditampilkan pada tahap alur.
+APPROVAL_ROLE_LABEL = {
+    "request_verifier": "Pembimbing",
+    "specific_user": "Orang Tertentu",
+    "role_holder": "Pemegang Peran",
+    "subject_unit": "Kepala Unit sasaran",
+    "requester_unit": "Kepala Unit pengaju",
+    "fixed_unit": "Kepala Unit Tetap",
+}
+
 PICKUP_LABEL = {
     PICKUP_NOT_TAKEN: "Belum Diambil",
     PICKUP_TAKEN: "Sudah Diambil",
@@ -273,6 +299,49 @@ LIABILITY_LABEL = {
     LIABILITY_PENDING: "Tidak Komplit",
     LIABILITY_COMPLETE: "Komplit",
 }
+
+
+def approval_stage_label(
+    approval_status: str, steps: list[dict[str, Any]]
+) -> str:
+    """Label status pengajuan yang mengikuti tahap alur yang sedang aktif.
+
+    Saat masih menunggu, label menyebut nama tahap yang sedang berjalan —
+    bukan sekadar "Menunggu Persetujuan".
+    """
+    if approval_status != APPROVAL_PENDING:
+        return APPROVAL_LABEL.get(approval_status, approval_status)
+    for status in ("pending", "waiting"):
+        for step in steps:
+            if step.get("status") == status:
+                return f"Menunggu {step.get('name')}"
+    return APPROVAL_LABEL.get(approval_status, approval_status)
+
+
+def approval_stage_label_from_snapshot(
+    approval_status: str, snapshot: dict[str, Any] | None, current_step_order: int | None
+) -> str:
+    """Label tahap aktif dari snapshot alur — tanpa membaca tugas approval.
+
+    Dipakai pada daftar tiket, di mana yang perlu cuma nama tahap yang
+    sedang berjalan, bukan riwayat status tiap tahap.
+    """
+    steps = [
+        {
+            "name": step.get("name") or f"Tahap {step.get('step_order')}",
+            "status": (
+                "approved"
+                if current_step_order is not None
+                and int(step.get("step_order") or 0) < current_step_order
+                else "pending"
+                if current_step_order is not None
+                and int(step.get("step_order") or 0) == current_step_order
+                else "waiting"
+            ),
+        }
+        for step in (snapshot or {}).get("steps", [])
+    ]
+    return approval_stage_label(approval_status, steps)
 
 #: Label event timeline (dipakai admin & pemohon).
 TIMELINE_TITLE = {
@@ -508,20 +577,52 @@ class ServiceRequestService:
 
         request_ids = [request.id for request, _ in rows]
         items_by_request = await self.repo.list_requests_with_items(tenant_id, request_ids)
+        stage_labels = await self._stage_labels(
+            tenant_id, [request for request, _ in rows]
+        )
 
         serialized = []
         for request, room_name in rows:
-            serialized.append(
-                serialize_request(
-                    request,
-                    items=[
-                        serialize_request_item(item)
-                        for item in items_by_request.get(request.id, [])
-                    ],
-                    room_name=room_name,
-                )
+            data = serialize_request(
+                request,
+                items=[
+                    serialize_request_item(item)
+                    for item in items_by_request.get(request.id, [])
+                ],
+                room_name=room_name,
             )
+            data["approval_stage_label"] = stage_labels.get(
+                request.id, APPROVAL_LABEL.get(request.approval_status, request.approval_status)
+            )
+            serialized.append(data)
         return serialized, total
+
+    async def _stage_labels(
+        self, tenant_id: uuid.UUID, requests: list[ServiceRequest]
+    ) -> dict[uuid.UUID, str]:
+        """Label tahap aktif untuk setiap tiket pada daftar."""
+        from app.modules.approvals.service import ApprovalService
+
+        approval_ids = [
+            request.approval_request_id
+            for request in requests
+            if request.approval_request_id
+        ]
+        if not approval_ids:
+            return {}
+        approvals = ApprovalService(self.db)
+        rows = await approvals.repo.get_requests_by_ids(tenant_id, approval_ids)
+        labels: dict[uuid.UUID, str] = {}
+        for request in requests:
+            if request.approval_request_id is None:
+                continue
+            approval = rows.get(request.approval_request_id)
+            if approval is None:
+                continue
+            labels[request.id] = approval_stage_label_from_snapshot(
+                request.approval_status, approval.flow_snapshot, approval.current_step_order
+            )
+        return labels
 
     async def get_request(
         self, tenant_id: uuid.UUID, request_id: uuid.UUID
@@ -540,7 +641,7 @@ class ServiceRequestService:
         assignees = await self.repo.list_assignees(tenant_id, request.id)
         members = await self.repo.list_members(tenant_id, request.id)
         timeline = await self.repo.list_timeline(tenant_id, request.id)
-        return serialize_request(
+        data = serialize_request(
             request,
             items=[serialize_request_item(item) for item in items],
             assignees=[serialize_assignee(item) for item in assignees],
@@ -548,6 +649,155 @@ class ServiceRequestService:
             timeline=[serialize_timeline(item) for item in timeline],
             room_name=room_name,
         )
+        data["approval_steps"] = await self._approval_steps(tenant_id, request)
+        data["approval_stage_label"] = approval_stage_label(
+            request.approval_status, data["approval_steps"]
+        )
+        return data
+
+    async def _approval_steps(
+        self, tenant_id: uuid.UUID, request: ServiceRequest
+    ) -> list[dict[str, Any]]:
+        """Tahapan alur persetujuan beserta status tiap tahap.
+
+        Membaca snapshot alur yang dibekukan saat pengajuan dibuat, jadi
+        daftar tahap yang tampil sama dengan yang benar-benar berjalan —
+        mengikuti alur yang dikonfigurasi admin, bukan daftar tetap.
+        """
+        from app.modules.approvals.models import (
+            TASK_STATUS_APPROVED,
+            TASK_STATUS_CANCELLED,
+            TASK_STATUS_PENDING,
+            TASK_STATUS_REJECTED,
+            TASK_STATUS_RETURNED,
+            TASK_STATUS_SKIPPED,
+        )
+        from app.modules.approvals.service import ApprovalService
+
+        if request.approval_request_id is None:
+            return []
+        approvals = ApprovalService(self.db)
+        approval = await approvals.repo.get_request(tenant_id, request.approval_request_id)
+        if approval is None:
+            return []
+        tasks = await approvals.repo.list_tasks(tenant_id, approval.id)
+        roles = {
+            row["code"]: row["name"] for row in await approvals.repo.approver_roles(tenant_id)
+        }
+        contacts = await approvals.repo.user_contacts(
+            tenant_id,
+            [task.assignee_user_id for task in tasks if task.assignee_user_id],
+        )
+        context = approval.context or {}
+
+        by_step: dict[int, list[Any]] = {}
+        for task in tasks:
+            by_step.setdefault(task.step_order, []).append(task)
+
+        steps: list[dict[str, Any]] = []
+        for step in sorted(
+            approval.flow_snapshot.get("steps", []),
+            key=lambda item: int(item.get("step_order") or 0),
+        ):
+            order = int(step.get("step_order") or 0)
+            step_tasks = by_step.get(order, [])
+            statuses = {task.status for task in step_tasks}
+            if TASK_STATUS_REJECTED in statuses:
+                status = "rejected"
+            elif TASK_STATUS_RETURNED in statuses:
+                status = "returned"
+            elif statuses and statuses <= {TASK_STATUS_APPROVED}:
+                status = "approved"
+            elif statuses and statuses <= {TASK_STATUS_SKIPPED}:
+                status = "skipped"
+            elif statuses and statuses <= {TASK_STATUS_CANCELLED}:
+                status = "cancelled"
+            elif TASK_STATUS_PENDING in statuses:
+                status = "pending"
+            else:
+                status = "waiting"
+            approver_type = str(step.get("approver_type") or "")
+            role_code = step.get("approver_role_code")
+            names = sorted(
+                {
+                    contacts[task.assignee_user_id][1]
+                    for task in step_tasks
+                    if task.assignee_user_id in contacts
+                }
+            )
+            unit_name = await self._approval_unit_name(
+                approvals, tenant_id, approver_type, step, context
+            )
+            steps.append(
+                {
+                    "step_order": order,
+                    "name": step.get("name") or f"Tahap {order}",
+                    "approver_type": approver_type,
+                    "approver_role_code": role_code,
+                    "approver_label": self._approver_label(
+                        approver_type, role_code, roles, unit_name, names
+                    ),
+                    "approver_names": names,
+                    "status": status,
+                    "status_label": APPROVAL_STEP_LABEL.get(status, status),
+                    "decided_at": next(
+                        (
+                            task.decided_at.isoformat()
+                            for task in step_tasks
+                            if task.decided_at
+                        ),
+                        None,
+                    ),
+                }
+            )
+        return steps
+
+    async def _approval_unit_name(
+        self,
+        approvals: Any,
+        tenant_id: uuid.UUID,
+        approver_type: str,
+        step: dict[str, Any],
+        context: dict[str, Any],
+    ) -> str | None:
+        """Nama unit yang menjadi sasaran tahap persetujuan."""
+        unit_id: str | None = None
+        if approver_type == APPROVER_TYPE_SUBJECT_UNIT:
+            unit_id = context.get("subject_unit_id")
+        elif approver_type == APPROVER_TYPE_REQUESTER_UNIT:
+            unit_id = context.get("requester_unit_id")
+        elif approver_type == APPROVER_TYPE_FIXED_UNIT:
+            unit_id = step.get("approver_ref")
+        if not unit_id:
+            return None
+        try:
+            unit_uuid = uuid.UUID(str(unit_id))
+        except (ValueError, AttributeError):
+            return None
+        names = await approvals.repo.org_unit_names(tenant_id, [unit_uuid])
+        return names.get(unit_uuid)
+
+    @staticmethod
+    def _approver_label(
+        approver_type: str,
+        role_code: str | None,
+        roles: dict[str, str],
+        unit_name: str | None,
+        names: list[str],
+    ) -> str:
+        """Nama approver yang ditampilkan untuk satu tahap."""
+        if names:
+            return ", ".join(names)
+        role_name = roles.get(role_code or "")
+        if unit_name and approver_type in (
+            APPROVER_TYPE_SUBJECT_UNIT,
+            APPROVER_TYPE_REQUESTER_UNIT,
+            APPROVER_TYPE_FIXED_UNIT,
+        ):
+            return f"{role_name} {unit_name}".strip() if role_name else unit_name
+        if role_name:
+            return role_name
+        return APPROVAL_ROLE_LABEL.get(approver_type, approver_type or "-")
 
     async def _resolve_verifier(
         self, tenant_id: uuid.UUID, payload: dict[str, Any], *, db_only: bool
@@ -1855,6 +2105,9 @@ class ServiceRequestService:
         data["approval_status_label"] = APPROVAL_LABEL.get(
             request.approval_status, request.approval_status
         )
+        steps = await self._approval_steps(tenant_id, request)
+        data["approval_steps"] = steps
+        data["approval_stage_label"] = approval_stage_label(request.approval_status, steps)
         data["pickup_status_label"] = PICKUP_LABEL.get(
             request.pickup_status, request.pickup_status
         )

@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { OptionSelect } from "@/components/ui/option-select"
 import { Textarea } from "@/components/ui/textarea"
+import { ApprovalStepsList } from "@/features/service-requests/components/ApprovalStepsList"
 import {
   useAddServiceRequestItem,
   useAddTimelineNote,
@@ -226,7 +227,9 @@ export function ServiceRequestDrawer({
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             <div className="rounded-xl border bg-muted/30 p-3">
               <div className="text-[11px] text-muted-foreground">Status Pengajuan</div>
-              <div className="mt-0.5 text-xs font-semibold">{approval.label}</div>
+              <div className="mt-0.5 text-xs font-semibold">
+                {request.approval_stage_label || approval.label}
+              </div>
             </div>
             <div className="rounded-xl border bg-muted/30 p-3">
               <div className="text-[11px] text-muted-foreground">Status Alat</div>
@@ -247,6 +250,15 @@ export function ServiceRequestDrawer({
               </div>
             </div>
           </div>
+
+          {(request.approval_steps ?? []).length > 0 && (
+            <section className="space-y-2.5">
+              <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Alur Persetujuan
+              </h4>
+              <ApprovalStepsList steps={request.approval_steps ?? []} />
+            </section>
+          )}
 
           <section className="space-y-2.5">
             <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">

@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ApprovalStepsList } from "@/features/service-requests/components/ApprovalStepsList"
 import { useTrackPublicServiceRequest } from "@/features/service-requests/api/useServiceRequests"
 import { formatDate, formatDateTime } from "@/features/service-requests/lib/format"
 
@@ -139,7 +140,7 @@ export function PublicTicketTracker({
               <div className="rounded-lg border bg-background p-3">
                 <div className="text-[11px] text-muted-foreground">Status Pengajuan</div>
                 <div className="mt-0.5 text-xs font-semibold">
-                  {result.approval_status_label}
+                  {result.approval_stage_label || result.approval_status_label}
                 </div>
               </div>
               <div className="rounded-lg border bg-background p-3">
@@ -166,6 +167,15 @@ export function PublicTicketTracker({
               </div>
             </div>
           </div>
+
+          {result.approval_steps.length > 0 && (
+            <div className="space-y-3">
+              <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Alur Persetujuan
+              </h4>
+              <ApprovalStepsList steps={result.approval_steps} />
+            </div>
+          )}
 
           <div className="space-y-3">
             <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
