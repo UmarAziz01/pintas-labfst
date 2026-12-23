@@ -2066,7 +2066,7 @@ class ServiceRequestService:
     ) -> str | None:
         """Terbitkan surat pengikut pengajuan dan kembalikan tautan unduhnya."""
         from app.modules.letters.service import LettersService
-        from app.modules.notifications.mailer import public_base_url
+        from app.modules.notifications.mailer import public_api_base_url
 
         letters = LettersService(self.db)
         actors = await self._approval_actors(tenant_id, request)
@@ -2086,7 +2086,7 @@ class ServiceRequestService:
             return None
         if not issued or not issued.get("pdf_object_id"):
             return None
-        base_url = await public_base_url(tenant_id)
+        base_url = await public_api_base_url(tenant_id)
         return (
             f"{base_url}/public/service-requests/{request.ticket_code}"
             f"/letter.pdf?token={request.tracking_token}"

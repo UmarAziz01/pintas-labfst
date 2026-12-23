@@ -153,3 +153,15 @@ async def public_base_url(tenant_id: Any | None = None) -> str:
     values = await runtime_config.effective_map(["app.url"], tenant_id)
     base = str(values.get("app.url") or "").strip()
     return base.rstrip("/") or settings.FRONTEND_BASE_URL.rstrip("/")
+
+
+async def public_api_base_url(tenant_id: Any | None = None) -> str:
+    """URL API publik — untuk tautan ke endpoint backend.
+
+    Frontend dan API disajikan pada host yang sama, jadi path API
+    (``/api/v1``) ditambahkan ke URL frontend. Tanpa prefiks ini, tautan
+    yang dibuat backend jatuh ke routing SPA dan tampil sebagai 404.
+    """
+    base = await public_base_url(tenant_id)
+    prefix = settings.API_V1_PREFIX.strip("/")
+    return f"{base}/{prefix}" if prefix else base

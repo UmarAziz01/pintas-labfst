@@ -22,7 +22,7 @@ tiap jenis surat bisa memakai tata letak berbeda.
 
 Berisi ini juga menyediakan:
 
-* kalimat disclaimer wajib yang dicetak di bawah setiap QR tanda tangan,
+* kalimat disclaimer wajib yang dicetak sekali di footer surat,
 * ukuran QR minimal 2,5 cm (spesifikasi ``note/tugas-2.md`` §7),
 * pembantu hashing SHA-256 berkas PDF untuk verifikasi keaslian.
 
@@ -90,7 +90,7 @@ def tte_qr_payload(verify_url: str, anchor: str) -> str:
 
 
 def tte_disclaimer(verify_url: str) -> str:
-    """Disclaimer wajib yang dicetak di bawah QR tanda tangan."""
+    """Disclaimer wajib yang dicetak di footer surat."""
     return TTE_DISCLAIMER.format(verify_url=verify_url or "-")
 
 
@@ -222,9 +222,13 @@ def _qr_data_url(qr_png: bytes) -> str:
 def _qr_tag(qr_png: bytes, slot: str) -> str:
     if not qr_png:
         return ""
+    # Ukuran ditulis sebagai gaya CSS, bukan atribut ``width``/``height``.
+    # WeasyPrint mengabaikan atribut presentasional itu dan memakai ukuran
+    # asli gambar — QR punyaku sendiri jauh lebih besar dari 2,5 cm.
     return (
         f'<img class="tte-qr" data-pdf-img="qr_{slot}" '
-        f'alt="QR tanda tangan {slot}" width="{QR_SIZE_PX}" height="{QR_SIZE_PX}" '
+        f'alt="QR tanda tangan {slot}" '
+        f'style="width:{QR_SIZE_PX}px;height:{QR_SIZE_PX}px" '
         f'src="{_qr_data_url(qr_png)}" />'
     )
 
@@ -248,8 +252,6 @@ def signature_cell_html(slot: TteSlot) -> str:
         f'<div class="tte-role">{slot.role}</div>'
         f'<div class="tte-sign">{_qr_tag(slot.qr_png, slot.slot)}</div>'
         f"{name}{identifier}"
-        '<div class="tte-note">'
-        f"{tte_disclaimer(slot.verify_url)}</div>"
         "</div>"
     )
 
@@ -300,22 +302,20 @@ def tte_signature_html(
     qr_png: bytes,
     *,
     slot: str,
-    verify_url: str,
     label: str = "",
 ) -> str:
-    """Blok HTML tanda tangan elektronik: QR + disclaimer wajib.
+    """Blok HTML tanda tangan elektronik: QR.
 
-    Dipakai pada lampiran yang belum memakai blok grid.
+    Dipakai pada lampiran yang belum memakai blok grid. Kalimat disclaimer
+    hanya dicetak sekali di footer surat.
     """
     data_url = _qr_data_url(qr_png)
-    disclaimer = tte_disclaimer(verify_url)
     caption = f'<div class="tte-label">{label}</div>' if label else ""
     return (
         '<div class="tte-signature">'
         f'<img data-pdf-img="qr_{slot}" alt="QR tanda tangan {slot}" '
-        f'width="{QR_SIZE_PX}" height="{QR_SIZE_PX}" src="{data_url}" />'
+        f'style="width:{QR_SIZE_PX}px;height:{QR_SIZE_PX}px" src="{data_url}" />'
         f"{caption}"
-        f'<div class="tte-note">{disclaimer}</div>'
         "</div>"
     )
 

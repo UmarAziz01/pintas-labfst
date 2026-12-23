@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser
 from app.common.exceptions import BadRequestError, NotFoundError, PermissionDenied
+from app.core.config import settings
 from app.modules.approvals.engine import (
     AdvanceOutcome,
     StepPlan,
@@ -1255,6 +1256,8 @@ class ApprovalService:
             pending = [task for task in pending if str(task.id) in wanted]
 
         base = (base_url or "").rstrip("/")
+        # info_url menuju endpoint backend, action_url menuju halaman SPA.
+        api_base = f"{base}{settings.API_V1_PREFIX}"
         expires_at = self._now() + timedelta(hours=ttl_hours)
         issued: list[dict[str, Any]] = []
         for task in pending:
@@ -1278,7 +1281,7 @@ class ApprovalService:
                         "action": action,
                         "token": token,
                         "expires_at": expires_at.isoformat(),
-                        "info_url": f"{base}/public/approvals/token-info/{token}",
+                        "info_url": f"{api_base}/public/approvals/token-info/{token}",
                         "action_url": (
                             f"{base}/public/approvals/decision?token={token}&action={action}"
                         ),

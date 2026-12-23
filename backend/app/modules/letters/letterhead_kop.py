@@ -38,13 +38,24 @@ class LetterheadAssets:
     background_data_uri: str | None = None
 
 
+def _logo_raster_height() -> int:
+    """Tinggi render SVG logo, tiga kali ukuran tampil supaya tetap tajam."""
+    return settings.LETTER_LOGO_HEIGHT_PX * 3
+
+
 def _logo_tag(data_uri: str | None, alt: str) -> str:
-    """Buat tag ``<img>`` logo dengan ukuran tetap dari config."""
+    """Buat tag ``<img>`` logo dengan ukuran tetap dari config.
+
+    Ukuran ditulis sebagai gaya CSS. WeasyPrint mengabaikan atribut
+    ``width``/``height`` pada ``<img>`` dan memakai ukuran asli gambar, jadi
+    logo tanpa sizing CSS tampil sebesar berkas aslinya.
+    """
     if not data_uri:
         return ""
     return (
-        f'<img src="{data_uri}" width="{settings.LETTER_LOGO_WIDTH_PX}"'
-        f' height="{settings.LETTER_LOGO_HEIGHT_PX}" alt="{alt}" />'
+        f'<img src="{data_uri}" alt="{alt}"'
+        f' style="width:{settings.LETTER_LOGO_WIDTH_PX}px;'
+        f'height:{settings.LETTER_LOGO_HEIGHT_PX}px" />'
     )
 
 
@@ -62,8 +73,8 @@ async def build_letterhead_assets(
     ``watermark_url`` kosong memakai logo kanan sebagai watermark, sebab
     logo laboratory berada di sisi kanan kop.
     """
-    left_logo = await prepare_logo(logo_left_url)
-    right_logo = await prepare_logo(logo_right_url)
+    left_logo = await prepare_logo(logo_left_url, height=_logo_raster_height())
+    right_logo = await prepare_logo(logo_right_url, height=_logo_raster_height())
 
     kop_text = (html_template or "").strip()
     if not kop_text:
@@ -75,10 +86,12 @@ async def build_letterhead_assets(
     kop_html = (
         '<table class="kop" width="100%" cellspacing="0" cellpadding="0">'
         "<tr>"
-        f'<td class="kop-logo" width="90" align="left">'
+        f'<td class="kop-logo" style="width:{settings.LETTER_LOGO_WIDTH_PX + 10}px" '
+        'align="left">'
         f"{_logo_tag(left_logo.data_uri if left_logo else None, 'Logo kiri')}</td>"
         f'<td class="kop-text" align="center">{kop_text}</td>'
-        f'<td class="kop-logo" width="90" align="right">'
+        f'<td class="kop-logo" style="width:{settings.LETTER_LOGO_WIDTH_PX + 10}px" '
+        'align="right">'
         f"{_logo_tag(right_logo.data_uri if right_logo else None, 'Logo kanan')}</td>"
         "</tr></table><hr />"
     )

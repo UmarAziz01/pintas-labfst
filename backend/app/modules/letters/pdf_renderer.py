@@ -60,6 +60,8 @@ FOOTER_BAND = 120
 FOOTER_RESERVE_PT = 78
 #: Ukuran QR di footer dalam poin (72 pt = 2,54 cm — minimum spesifikasi).
 FOOTER_QR_SIZE = 72
+#: Ukuran QR di footer dalam piksel CSS (96 px = 2,54 cm).
+FOOTER_QR_SIZE_PX = 96
 #: Batas bawah area teks; di bawahnya berada footer.
 BODY_BOTTOM = MARGIN + FOOTER_BAND
 #: Jumlah baris teks per halaman.
@@ -158,7 +160,6 @@ LETTER_STYLE = (
     ".tte-sign img { display: block; margin: 0 auto; }"
     ".tte-name { margin-top: 6pt; font-weight: bold; }"
     ".tte-nip { font-size: 11pt; }"
-    ".tte-note { font-size: 6pt; line-height: 1.2; margin-top: 4pt; }"
     "/* Pita footer dokumen — tetap di setiap halaman. */"
     ".letter-footer { position: fixed; left: 0; right: 0; bottom: 0;"
     " border-top: 0.5pt solid #666; padding-top: 3pt; }"
@@ -433,8 +434,11 @@ def render_html(
     header = letterhead_html or ""
 
     # QR verifikasi berada di footer, rata kanan, sebelah kanan timestamp cetak.
+    # Ukuran ditulis sebagai gaya CSS: WeasyPrint mengabaikan atribut
+    # ``width``/``height`` pada ``<img>`` dan memakai ukuran asli gambar.
     qr_tag = (
-        f'<img alt="QR verifikasi" width="96" height="96" src="{qr_data_url}" />'
+        f'<img alt="QR verifikasi" style="width:{FOOTER_QR_SIZE_PX}px;'
+        f'height:{FOOTER_QR_SIZE_PX}px" src="{qr_data_url}" />'
         if qr_data_url
         else ""
     )
