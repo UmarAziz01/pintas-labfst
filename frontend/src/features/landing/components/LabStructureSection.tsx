@@ -222,7 +222,7 @@ export function LabStructureSection() {
                   onClick={() =>
                     setSelectedPerson({
                       name: labData.facultyLeadership.ketuaLaboratorium.name,
-                      role: "Ketua Laboratorium FST",
+                      role: "Kepala Laboratorium FST",
                       title: labData.facultyLeadership.ketuaLaboratorium.role,
                       unit: labData.meta.institution,
                       task: "Mengkoordinasikan seluruh unit laboratorium lintas program studi di lingkungan Fakultas Sains dan Teknologi.",
