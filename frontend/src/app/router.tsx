@@ -137,6 +137,8 @@ function RouteFallback() {
     </div>
   )
 }
+const LabDetailPage = lazy(() => import("@/features/landing/pages/LabDetailPage"))
+const LabStructurePage = lazy(() => import("@/features/landing/pages/LabStructurePage"))
 
 export function AppRouter() {
   return (
@@ -146,6 +148,10 @@ export function AppRouter() {
           <Route path="/" element={<HomePage />} />
           <Route path="/tentang-platform" element={<PromoLandingPage />} />
           <Route path="/old" element={<OldLandingPage />} />
+          <Route path="/struktur" element={<LabStructurePage />} />
+          {/* /profil/:code = alias lama, /laboratorium/:code = URL canonical */}
+          <Route path="/profil/:code" element={<LabDetailPage />} />
+          <Route path="/laboratorium/:code" element={<LabDetailPage />} />
 
           {/* Public routes (tanpa login) */}
           <Route path="/public/calendar" element={<PublicCalendarPage />} />

@@ -1,0 +1,2355 @@
+{
+  "meta": {
+    "portalName": "Pintas Lab FST",
+    "institution": "Fakultas Sains dan Teknologi, UIN Sunan Ampel Surabaya",
+    "totalLabUnits": 8,
+    "totalSubLabs": 60,
+    "version": "1.0.0",
+    "note": "Data pimpinan fakultas & prodi sesuai struktur resmi; data staf, PLP, aslab, dan asprak bersifat fiktif untuk simulasi (bisa disesuaikan)."
+  },
+  "facultyLeadership": {
+    "dekan": {
+      "role": "Dekan FST",
+      "name": "Dr. A. Saepul Hamdani, M.Pd."
+    },
+    "wakilDekan": [
+      {
+        "role": "Wakil Dekan I",
+        "division": "Akademik & Kelembagaan",
+        "name": "Moh. Hafiyusholeh, M.Si"
+      },
+      {
+        "role": "Wakil Dekan II",
+        "division": "AUK (Sarpras & SDM)",
+        "name": "Dr. Abid Rohman, S.Ag, M.Pd.I"
+      },
+      {
+        "role": "Wakil Dekan III",
+        "division": "Kemahasiswaan & Kerjasama",
+        "name": "Dr. Khoirul Yahya, S.Ag, M.Si"
+      }
+    ],
+    "ketuaLaboratorium": {
+      "role": "Ketua Laboratorium FST",
+      "name": "Yuanita Rachmawati, M.Sc"
+    }
+  },
+  "departments": [
+    {
+      "id": "jur-sains",
+      "name": "Jurusan Sains",
+      "kajur": "Asri Sawiji, MT",
+      "sekjur": "Rizqi Abdi Perdanawati, MT",
+      "prodiCodes": [
+        "LAB-BIO",
+        "LAB-ILKEL",
+        "LAB-MTK"
+      ]
+    },
+    {
+      "id": "jur-teknik",
+      "name": "Jurusan Teknik",
+      "kajur": "Mujib Ridwan, MT",
+      "sekjur": "Faris Muslihul Amin, M.Kom",
+      "prodiCodes": [
+        "LAB-SI",
+        "LAB-TEKSIP",
+        "LAB-ARSI",
+        "LAB-TL"
+      ]
+    },
+    {
+      "id": "jur-fakultas",
+      "name": "Unit Pelaksana Laboratorium Terpadu",
+      "kajur": "Yuanita Rachmawati, M.Sc",
+      "sekjur": "Tim Pengelola Lab Terpadu",
+      "prodiCodes": [
+        "LAB-FST"
+      ]
+    }
+  ],
+  "stafLaboratorium": [
+    {
+      "id": "staf-1",
+      "name": "Rina Kartika, S.Pd",
+      "role": "Staf Lab",
+      "title": "Koordinator Administrasi Lab",
+      "nip": "NIP. 19900412 201903 2 001",
+      "unit": "Kantor Layanan Lab FST Terpadu",
+      "task": "Mengelola persuratan izin praktikum, penjadwalan ruang lintas prodi, dan rekap laporan bulanan.",
+      "email": "rina.kartika@fst-lab.ac.id"
+    },
+    {
+      "id": "staf-2",
+      "name": "Fajar Nugroho, A.Md",
+      "role": "Staf Lab",
+      "title": "Staf Peminjaman & Arsip",
+      "nip": "NIP. 19930825 202012 1 004",
+      "unit": "Kantor Layanan Lab FST Terpadu",
+      "task": "Verifikasi tiket peminjaman alat/ruang, arsip berita acara, dan layanan tiket publik.",
+      "email": "fajar.nugroho@fst-lab.ac.id"
+    }
+  ],
+  "labUnits": [
+    {
+      "code": "LAB-SI",
+      "prodi": "Sistem Informasi",
+      "jurusan": "Teknik",
+      "kaprodi": "Dwi Rolliawati, MT",
+      "sekprodi": "Dr. Eng. Anang Kunaefi, M.Kom",
+      "plp": {
+        "name": "Budi Santoso, S.Kom",
+        "role": "PLP/Laboran",
+        "title": "PLP Ahli Pertama (PJ Lab SI)",
+        "nip": "NIP. 19891102 201801 1 003",
+        "email": "budi.santoso@fst-lab.ac.id"
+      },
+      "asprak": [
+        {
+          "name": "Siti Nurhaliza",
+          "role": "Asprak",
+          "title": "Asprak Pemrograman & Basis Data",
+          "nim": "NIM. 09040623015",
+          "email": "siti.n@mhs.fst-lab.ac.id"
+        }
+      ],
+      "subLabCount": 6,
+      "subLabs": [
+        {
+          "code": "LAB-SI-1",
+          "name": "Database Laboratory",
+          "location": "Gedung FST Lt. 4, R.4.04",
+          "capacity": "32 Workstation",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Database Laboratory di lingkungan Sistem Informasi.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-si-1-1",
+              "name": "Dimas Pratama",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-SI-1",
+              "nim": "NIM. 09040622101",
+              "isLead": true,
+              "subLabCode": "LAB-SI-1",
+              "unit": "LAB-SI-1 — Database Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Database Laboratory.",
+              "email": "dimas.pratama@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-si-1-2",
+              "name": "Aulia Rahma",
+              "role": "Aslab",
+              "title": "Aslab LAB-SI-1",
+              "nim": "NIM. 09040622102",
+              "isLead": false,
+              "subLabCode": "LAB-SI-1",
+              "unit": "LAB-SI-1 — Database Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Database Laboratory.",
+              "email": "aulia.rahma@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-SI-2",
+          "name": "IT Governance Laboratory",
+          "location": "Gedung FST Lt. 4, R.4.05",
+          "capacity": "30 Workstation",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset IT Governance Laboratory di lingkungan Sistem Informasi.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-si-2-1",
+              "name": "Rafi Kurniawan",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-SI-2",
+              "nim": "NIM. 09040622103",
+              "isLead": true,
+              "subLabCode": "LAB-SI-2",
+              "unit": "LAB-SI-2 — IT Governance Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di IT Governance Laboratory.",
+              "email": "rafi.kurniawan@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-SI-3",
+          "name": "Intelligent System Laboratory",
+          "location": "Gedung FST Lt. 4, R.4.02",
+          "capacity": "36 Workstation",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Intelligent System Laboratory di lingkungan Sistem Informasi.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-si-3-1",
+              "name": "Nadia Puspita",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-SI-3",
+              "nim": "NIM. 09040622104",
+              "isLead": true,
+              "subLabCode": "LAB-SI-3",
+              "unit": "LAB-SI-3 — Intelligent System Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Intelligent System Laboratory.",
+              "email": "nadia.puspita@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-si-3-2",
+              "name": "Rizky Aditya",
+              "role": "Aslab",
+              "title": "Aslab LAB-SI-3",
+              "nim": "NIM. 09040622105",
+              "isLead": false,
+              "subLabCode": "LAB-SI-3",
+              "unit": "LAB-SI-3 — Intelligent System Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Intelligent System Laboratory.",
+              "email": "rizky.aditya@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-SI-4",
+          "name": "Programming Laboratory",
+          "location": "Gedung FST Lt. 3, R.3.12",
+          "capacity": "40 Workstation",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Programming Laboratory di lingkungan Sistem Informasi.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-si-4-1",
+              "name": "Tari Azzahra",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-SI-4",
+              "nim": "NIM. 09040622106",
+              "isLead": true,
+              "subLabCode": "LAB-SI-4",
+              "unit": "LAB-SI-4 — Programming Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Programming Laboratory.",
+              "email": "tari.azzahra@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-SI-5",
+          "name": "OS & Networking Laboratory",
+          "location": "Gedung FST Lt. 3, R.3.14",
+          "capacity": "32 Workstation",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset OS & Networking Laboratory di lingkungan Sistem Informasi.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-si-5-1",
+              "name": "Bagus Setiawan",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-SI-5",
+              "nim": "NIM. 09040622107",
+              "isLead": true,
+              "subLabCode": "LAB-SI-5",
+              "unit": "LAB-SI-5 — OS & Networking Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di OS & Networking Laboratory.",
+              "email": "bagus.setiawan@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-si-5-2",
+              "name": "Kevina Putri",
+              "role": "Aslab",
+              "title": "Aslab LAB-SI-5",
+              "nim": "NIM. 09040622108",
+              "isLead": false,
+              "subLabCode": "LAB-SI-5",
+              "unit": "LAB-SI-5 — OS & Networking Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di OS & Networking Laboratory.",
+              "email": "kevina.putri@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-SI-6",
+          "name": "Research Laboratory",
+          "location": "Gedung FST Lt. 4, R.4.06",
+          "capacity": "20 Workstation",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Research Laboratory di lingkungan Sistem Informasi.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-si-6-1",
+              "name": "Yusuf Rahman",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-SI-6",
+              "nim": "NIM. 09040622109",
+              "isLead": true,
+              "subLabCode": "LAB-SI-6",
+              "unit": "LAB-SI-6 — Research Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Research Laboratory.",
+              "email": "yusuf.rahman@mhs.fst-lab.ac.id"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "LAB-TEKSIP",
+      "prodi": "Teknik Sipil",
+      "jurusan": "Teknik",
+      "kaprodi": "Arqowi Pribadi, M.Eng",
+      "sekprodi": "Mega Ayundya Widiastuti, M.Eng",
+      "plp": {
+        "name": "Hendrik Kurnia, S.T",
+        "role": "PLP/Laboran",
+        "title": "PLP Ahli Pertama (PJ Lab Sipil)",
+        "nip": "NIP. 19870618 201701 1 005",
+        "email": "hendrik.k@fst-lab.ac.id"
+      },
+      "asprak": [
+        {
+          "name": "Gilang Ramadhan",
+          "role": "Asprak",
+          "title": "Asprak Ilmu Ukur Tanah & Struktur",
+          "nim": "NIM. 09040323008",
+          "email": "gilang.r@mhs.fst-lab.ac.id"
+        }
+      ],
+      "subLabCount": 9,
+      "subLabs": [
+        {
+          "code": "LAB-TEKSIP-1",
+          "name": "Hydrology-Hydraulics Laboratory",
+          "location": "Gedung Lab Terpadu Lt. 1",
+          "capacity": "28 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Hydrology-Hydraulics Laboratory di lingkungan Teknik Sipil.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-teksip-1-1",
+              "name": "Siti Nurhaliza",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-TEKSIP-1",
+              "nim": "NIM. 09040322110",
+              "isLead": true,
+              "subLabCode": "LAB-TEKSIP-1",
+              "unit": "LAB-TEKSIP-1 — Hydrology-Hydraulics Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Hydrology-Hydraulics Laboratory.",
+              "email": "siti.nurhaliza@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-teksip-1-2",
+              "name": "Hendra Wijaya",
+              "role": "Aslab",
+              "title": "Aslab LAB-TEKSIP-1",
+              "nim": "NIM. 09040322111",
+              "isLead": false,
+              "subLabCode": "LAB-TEKSIP-1",
+              "unit": "LAB-TEKSIP-1 — Hydrology-Hydraulics Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Hydrology-Hydraulics Laboratory.",
+              "email": "hendra.wijaya@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-TEKSIP-2",
+          "name": "Soil Mechanics and Geohydrology Laboratory",
+          "location": "Gedung Lab Terpadu Lt. 1",
+          "capacity": "28 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Soil Mechanics and Geohydrology Laboratory di lingkungan Teknik Sipil.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-teksip-2-1",
+              "name": "Ilham Maulana",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-TEKSIP-2",
+              "nim": "NIM. 09040322112",
+              "isLead": true,
+              "subLabCode": "LAB-TEKSIP-2",
+              "unit": "LAB-TEKSIP-2 — Soil Mechanics and Geohydrology Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Soil Mechanics and Geohydrology Laboratory.",
+              "email": "ilham.maulana@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-TEKSIP-3",
+          "name": "Transportation Laboratory",
+          "location": "Gedung Lab Terpadu Lt. 1",
+          "capacity": "28 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Transportation Laboratory di lingkungan Teknik Sipil.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-teksip-3-1",
+              "name": "Bayu Saputra",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-TEKSIP-3",
+              "nim": "NIM. 09040322113",
+              "isLead": true,
+              "subLabCode": "LAB-TEKSIP-3",
+              "unit": "LAB-TEKSIP-3 — Transportation Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Transportation Laboratory.",
+              "email": "bayu.saputra@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-teksip-3-2",
+              "name": "Dina Melati",
+              "role": "Aslab",
+              "title": "Aslab LAB-TEKSIP-3",
+              "nim": "NIM. 09040322114",
+              "isLead": false,
+              "subLabCode": "LAB-TEKSIP-3",
+              "unit": "LAB-TEKSIP-3 — Transportation Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Transportation Laboratory.",
+              "email": "dina.melati@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-TEKSIP-4",
+          "name": "Mapping and Risk Mitigation Laboratory",
+          "location": "Gedung FST Lt. 2",
+          "capacity": "30 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Mapping and Risk Mitigation Laboratory di lingkungan Teknik Sipil.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-teksip-4-1",
+              "name": "Faisal Hakim",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-TEKSIP-4",
+              "nim": "NIM. 09040322115",
+              "isLead": true,
+              "subLabCode": "LAB-TEKSIP-4",
+              "unit": "LAB-TEKSIP-4 — Mapping and Risk Mitigation Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Mapping and Risk Mitigation Laboratory.",
+              "email": "faisal.hakim@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-TEKSIP-5",
+          "name": "Structure Laboratory",
+          "location": "Gedung Lab Terpadu Lt. 1",
+          "capacity": "28 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Structure Laboratory di lingkungan Teknik Sipil.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-teksip-5-1",
+              "name": "Larasati Dewi",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-TEKSIP-5",
+              "nim": "NIM. 09040322116",
+              "isLead": true,
+              "subLabCode": "LAB-TEKSIP-5",
+              "unit": "LAB-TEKSIP-5 — Structure Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Structure Laboratory.",
+              "email": "larasati.dewi@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-teksip-5-2",
+              "name": "Gilang Ramadhan",
+              "role": "Aslab",
+              "title": "Aslab LAB-TEKSIP-5",
+              "nim": "NIM. 09040322117",
+              "isLead": false,
+              "subLabCode": "LAB-TEKSIP-5",
+              "unit": "LAB-TEKSIP-5 — Structure Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Structure Laboratory.",
+              "email": "gilang.ramadhan@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-TEKSIP-6",
+          "name": "Concrete and Material Laboratory",
+          "location": "Gedung Lab Terpadu Lt. 1",
+          "capacity": "28 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Concrete and Material Laboratory di lingkungan Teknik Sipil.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-teksip-6-1",
+              "name": "Nabila Zahra",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-TEKSIP-6",
+              "nim": "NIM. 09040322118",
+              "isLead": true,
+              "subLabCode": "LAB-TEKSIP-6",
+              "unit": "LAB-TEKSIP-6 — Concrete and Material Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Concrete and Material Laboratory.",
+              "email": "nabila.zahra@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-TEKSIP-7",
+          "name": "Wood and Bamboo Laboratory",
+          "location": "Gedung Lab Terpadu Lt. 1",
+          "capacity": "24 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Wood and Bamboo Laboratory di lingkungan Teknik Sipil.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-teksip-7-1",
+              "name": "Teguh Santoso",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-TEKSIP-7",
+              "nim": "NIM. 09040322119",
+              "isLead": true,
+              "subLabCode": "LAB-TEKSIP-7",
+              "unit": "LAB-TEKSIP-7 — Wood and Bamboo Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Wood and Bamboo Laboratory.",
+              "email": "teguh.santoso@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-teksip-7-2",
+              "name": "Putri Maharani",
+              "role": "Aslab",
+              "title": "Aslab LAB-TEKSIP-7",
+              "nim": "NIM. 09040322120",
+              "isLead": false,
+              "subLabCode": "LAB-TEKSIP-7",
+              "unit": "LAB-TEKSIP-7 — Wood and Bamboo Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Wood and Bamboo Laboratory.",
+              "email": "putri.maharani@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-TEKSIP-8",
+          "name": "Civil Engineering Computer Laboratory 1",
+          "location": "Gedung FST Lt. 3",
+          "capacity": "36 Workstation",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Civil Engineering Computer Laboratory 1 di lingkungan Teknik Sipil.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-teksip-8-1",
+              "name": "Farhan Alamsyah",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-TEKSIP-8",
+              "nim": "NIM. 09040322121",
+              "isLead": true,
+              "subLabCode": "LAB-TEKSIP-8",
+              "unit": "LAB-TEKSIP-8 — Civil Engineering Computer Laboratory 1",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Civil Engineering Computer Laboratory 1.",
+              "email": "farhan.alamsyah@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-TEKSIP-9",
+          "name": "Civil Engineering Computer Laboratory 2",
+          "location": "Gedung FST Lt. 3",
+          "capacity": "36 Workstation",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Civil Engineering Computer Laboratory 2 di lingkungan Teknik Sipil.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-teksip-9-1",
+              "name": "Rania Safitri",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-TEKSIP-9",
+              "nim": "NIM. 09040322122",
+              "isLead": true,
+              "subLabCode": "LAB-TEKSIP-9",
+              "unit": "LAB-TEKSIP-9 — Civil Engineering Computer Laboratory 2",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Civil Engineering Computer Laboratory 2.",
+              "email": "rania.safitri@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-teksip-9-2",
+              "name": "Iqbal Firmansyah",
+              "role": "Aslab",
+              "title": "Aslab LAB-TEKSIP-9",
+              "nim": "NIM. 09040322123",
+              "isLead": false,
+              "subLabCode": "LAB-TEKSIP-9",
+              "unit": "LAB-TEKSIP-9 — Civil Engineering Computer Laboratory 2",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Civil Engineering Computer Laboratory 2.",
+              "email": "iqbal.firmansyah@mhs.fst-lab.ac.id"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "LAB-ARSI",
+      "prodi": "Arsitektur",
+      "jurusan": "Teknik",
+      "kaprodi": "Rita Ernawati, MT",
+      "sekprodi": "Arfiani Syari’ah, MT",
+      "plp": {
+        "name": "Suryanto, S.T",
+        "role": "PLP/Laboran",
+        "title": "PLP Terampil (PJ Studio Arsitektur)",
+        "nip": "NIP. 19880921 201801 1 009",
+        "email": "suryanto@fst-lab.ac.id"
+      },
+      "asprak": [
+        {
+          "name": "Faisal Hakim",
+          "role": "Asprak",
+          "title": "Asprak CAD & BIM",
+          "nim": "NIM. 09040123028",
+          "email": "faisal.h@mhs.fst-lab.ac.id"
+        }
+      ],
+      "subLabCount": 10,
+      "subLabs": [
+        {
+          "code": "LAB-ARSI-1",
+          "name": "Laboratory of Computer Architecture 1",
+          "location": "Gedung FST Lt. 4",
+          "capacity": "32 Workstation",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Laboratory of Computer Architecture 1 di lingkungan Arsitektur.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-arsi-1-1",
+              "name": "Shinta Amelia",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-ARSI-1",
+              "nim": "NIM. 09040122124",
+              "isLead": true,
+              "subLabCode": "LAB-ARSI-1",
+              "unit": "LAB-ARSI-1 — Laboratory of Computer Architecture 1",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Laboratory of Computer Architecture 1.",
+              "email": "shinta.amelia@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-arsi-1-2",
+              "name": "Yoga Pratama",
+              "role": "Aslab",
+              "title": "Aslab LAB-ARSI-1",
+              "nim": "NIM. 09040122125",
+              "isLead": false,
+              "subLabCode": "LAB-ARSI-1",
+              "unit": "LAB-ARSI-1 — Laboratory of Computer Architecture 1",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Laboratory of Computer Architecture 1.",
+              "email": "yoga.pratama@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-ARSI-2",
+          "name": "Laboratory of Computer Architecture 2",
+          "location": "Gedung FST Lt. 4",
+          "capacity": "32 Workstation",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Laboratory of Computer Architecture 2 di lingkungan Arsitektur.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-arsi-2-1",
+              "name": "Cintya Dewi",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-ARSI-2",
+              "nim": "NIM. 09040122126",
+              "isLead": true,
+              "subLabCode": "LAB-ARSI-2",
+              "unit": "LAB-ARSI-2 — Laboratory of Computer Architecture 2",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Laboratory of Computer Architecture 2.",
+              "email": "cintya.dewi@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-ARSI-3",
+          "name": "Laboratory of Science and Technology Architecture",
+          "location": "Gedung FST Lt. 4",
+          "capacity": "28 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Laboratory of Science and Technology Architecture di lingkungan Arsitektur.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-arsi-3-1",
+              "name": "Aldi Nugroho",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-ARSI-3",
+              "nim": "NIM. 09040122127",
+              "isLead": true,
+              "subLabCode": "LAB-ARSI-3",
+              "unit": "LAB-ARSI-3 — Laboratory of Science and Technology Architecture",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Laboratory of Science and Technology Architecture.",
+              "email": "aldi.nugroho@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-arsi-3-2",
+              "name": "Mila Karmila",
+              "role": "Aslab",
+              "title": "Aslab LAB-ARSI-3",
+              "nim": "NIM. 09040122128",
+              "isLead": false,
+              "subLabCode": "LAB-ARSI-3",
+              "unit": "LAB-ARSI-3 — Laboratory of Science and Technology Architecture",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Laboratory of Science and Technology Architecture.",
+              "email": "mila.karmila@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-ARSI-4",
+          "name": "Laboratory of Housing, Human Settlement & Community Development",
+          "location": "Gedung FST Lt. 4",
+          "capacity": "28 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Laboratory of Housing, Human Settlement & Community Development di lingkungan Arsitektur.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-arsi-4-1",
+              "name": "Reza Mahendra",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-ARSI-4",
+              "nim": "NIM. 09040122129",
+              "isLead": true,
+              "subLabCode": "LAB-ARSI-4",
+              "unit": "LAB-ARSI-4 — Laboratory of Housing, Human Settlement & Community Development",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Laboratory of Housing, Human Settlement & Community Development.",
+              "email": "reza.mahendra@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-ARSI-5",
+          "name": "Architecture Design Studio 1",
+          "location": "Gedung Studio Lt. 2",
+          "capacity": "40 Meja Gambar",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Architecture Design Studio 1 di lingkungan Arsitektur.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-arsi-5-1",
+              "name": "Vina Oktavia",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-ARSI-5",
+              "nim": "NIM. 09040122130",
+              "isLead": true,
+              "subLabCode": "LAB-ARSI-5",
+              "unit": "LAB-ARSI-5 — Architecture Design Studio 1",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Architecture Design Studio 1.",
+              "email": "vina.oktavia@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-arsi-5-2",
+              "name": "Taufik Hidayat",
+              "role": "Aslab",
+              "title": "Aslab LAB-ARSI-5",
+              "nim": "NIM. 09040122131",
+              "isLead": false,
+              "subLabCode": "LAB-ARSI-5",
+              "unit": "LAB-ARSI-5 — Architecture Design Studio 1",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Architecture Design Studio 1.",
+              "email": "taufik.hidayat@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-ARSI-6",
+          "name": "Architecture Design Studio 2",
+          "location": "Gedung Studio Lt. 2",
+          "capacity": "40 Meja Gambar",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Architecture Design Studio 2 di lingkungan Arsitektur.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-arsi-6-1",
+              "name": "Anisa Fitri",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-ARSI-6",
+              "nim": "NIM. 09040122132",
+              "isLead": true,
+              "subLabCode": "LAB-ARSI-6",
+              "unit": "LAB-ARSI-6 — Architecture Design Studio 2",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Architecture Design Studio 2.",
+              "email": "anisa.fitri@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-ARSI-7",
+          "name": "Laboratory of Structure and Material Architecture",
+          "location": "Gedung Studio Lt. 1",
+          "capacity": "28 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Laboratory of Structure and Material Architecture di lingkungan Arsitektur.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-arsi-7-1",
+              "name": "Galih Permana",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-ARSI-7",
+              "nim": "NIM. 09040122133",
+              "isLead": true,
+              "subLabCode": "LAB-ARSI-7",
+              "unit": "LAB-ARSI-7 — Laboratory of Structure and Material Architecture",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Laboratory of Structure and Material Architecture.",
+              "email": "galih.permana@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-arsi-7-2",
+              "name": "Hana Pertiwi",
+              "role": "Aslab",
+              "title": "Aslab LAB-ARSI-7",
+              "nim": "NIM. 09040122134",
+              "isLead": false,
+              "subLabCode": "LAB-ARSI-7",
+              "unit": "LAB-ARSI-7 — Laboratory of Structure and Material Architecture",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Laboratory of Structure and Material Architecture.",
+              "email": "hana.pertiwi@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-ARSI-8",
+          "name": "Laboratory of Rural and Urban Design",
+          "location": "Gedung FST Lt. 4",
+          "capacity": "28 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Laboratory of Rural and Urban Design di lingkungan Arsitektur.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-arsi-8-1",
+              "name": "Bima Sakti",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-ARSI-8",
+              "nim": "NIM. 09040122135",
+              "isLead": true,
+              "subLabCode": "LAB-ARSI-8",
+              "unit": "LAB-ARSI-8 — Laboratory of Rural and Urban Design",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Laboratory of Rural and Urban Design.",
+              "email": "bima.sakti@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-ARSI-9",
+          "name": "Laboratory of Photography Architecture",
+          "location": "Gedung Studio Lt. 1",
+          "capacity": "20 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Laboratory of Photography Architecture di lingkungan Arsitektur.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-arsi-9-1",
+              "name": "Citra Kirana",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-ARSI-9",
+              "nim": "NIM. 09040122136",
+              "isLead": true,
+              "subLabCode": "LAB-ARSI-9",
+              "unit": "LAB-ARSI-9 — Laboratory of Photography Architecture",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Laboratory of Photography Architecture.",
+              "email": "citra.kirana@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-arsi-9-2",
+              "name": "Daffa Rizqullah",
+              "role": "Aslab",
+              "title": "Aslab LAB-ARSI-9",
+              "nim": "NIM. 09040122137",
+              "isLead": false,
+              "subLabCode": "LAB-ARSI-9",
+              "unit": "LAB-ARSI-9 — Laboratory of Photography Architecture",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Laboratory of Photography Architecture.",
+              "email": "daffa.rizqullah@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-ARSI-10",
+          "name": "Laboratory of Islamic Architecture \"Nusantara\"",
+          "location": "Gedung FST Lt. 4",
+          "capacity": "24 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Laboratory of Islamic Architecture \"Nusantara\" di lingkungan Arsitektur.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-arsi-10-1",
+              "name": "Eka Yulianti",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-ARSI-10",
+              "nim": "NIM. 09040122138",
+              "isLead": true,
+              "subLabCode": "LAB-ARSI-10",
+              "unit": "LAB-ARSI-10 — Laboratory of Islamic Architecture \"Nusantara\"",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Laboratory of Islamic Architecture \"Nusantara\".",
+              "email": "eka.yulianti@mhs.fst-lab.ac.id"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "LAB-TL",
+      "prodi": "Teknik Lingkungan",
+      "jurusan": "Teknik",
+      "kaprodi": "Shinfi Wazna Auvaria, MT",
+      "sekprodi": "Sulistiya Nengse, MT",
+      "plp": {
+        "name": "Indah Lestari, S.T",
+        "role": "PLP/Laboran",
+        "title": "PLP Ahli Pertama (PJ Lab Lingkungan)",
+        "nip": "NIP. 19920311 201903 2 007",
+        "email": "indah.l@fst-lab.ac.id"
+      },
+      "asprak": [
+        {
+          "name": "Larasati Dewi",
+          "role": "Asprak",
+          "title": "Asprak Kimia Lingkungan",
+          "nim": "NIM. 09040223031",
+          "email": "larasati.d@mhs.fst-lab.ac.id"
+        }
+      ],
+      "subLabCount": 8,
+      "subLabs": [
+        {
+          "code": "LAB-TL-1",
+          "name": "Air Quality and Noise Laboratory",
+          "location": "Gedung FST Lt. 2",
+          "capacity": "24 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Air Quality and Noise Laboratory di lingkungan Teknik Lingkungan.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-tl-1-1",
+              "name": "Fikri Ramadhan",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-TL-1",
+              "nim": "NIM. 09040222139",
+              "isLead": true,
+              "subLabCode": "LAB-TL-1",
+              "unit": "LAB-TL-1 — Air Quality and Noise Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Air Quality and Noise Laboratory.",
+              "email": "fikri.ramadhan@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-tl-1-2",
+              "name": "Gita Gutawa",
+              "role": "Aslab",
+              "title": "Aslab LAB-TL-1",
+              "nim": "NIM. 09040222140",
+              "isLead": false,
+              "subLabCode": "LAB-TL-1",
+              "unit": "LAB-TL-1 — Air Quality and Noise Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Air Quality and Noise Laboratory.",
+              "email": "gita.gutawa@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-TL-2",
+          "name": "Environmental Chemistry Laboratory",
+          "location": "Gedung FST Lt. 2",
+          "capacity": "28 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Environmental Chemistry Laboratory di lingkungan Teknik Lingkungan.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-tl-2-1",
+              "name": "Hafiz Alfarizi",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-TL-2",
+              "nim": "NIM. 09040222141",
+              "isLead": true,
+              "subLabCode": "LAB-TL-2",
+              "unit": "LAB-TL-2 — Environmental Chemistry Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Environmental Chemistry Laboratory.",
+              "email": "hafiz.alfarizi@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-TL-3",
+          "name": "Environmental Microbiology and Biotechnology",
+          "location": "Gedung FST Lt. 2",
+          "capacity": "28 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Environmental Microbiology and Biotechnology di lingkungan Teknik Lingkungan.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-tl-3-1",
+              "name": "Intan Permata",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-TL-3",
+              "nim": "NIM. 09040222142",
+              "isLead": true,
+              "subLabCode": "LAB-TL-3",
+              "unit": "LAB-TL-3 — Environmental Microbiology and Biotechnology",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Environmental Microbiology and Biotechnology.",
+              "email": "intan.permata@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-tl-3-2",
+              "name": "Joko Susilo",
+              "role": "Aslab",
+              "title": "Aslab LAB-TL-3",
+              "nim": "NIM. 09040222143",
+              "isLead": false,
+              "subLabCode": "LAB-TL-3",
+              "unit": "LAB-TL-3 — Environmental Microbiology and Biotechnology",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Environmental Microbiology and Biotechnology.",
+              "email": "joko.susilo@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-TL-4",
+          "name": "Environmental Workshop Laboratory",
+          "location": "Gedung Lab Terpadu",
+          "capacity": "24 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Environmental Workshop Laboratory di lingkungan Teknik Lingkungan.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-tl-4-1",
+              "name": "Karin Novilda",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-TL-4",
+              "nim": "NIM. 09040222144",
+              "isLead": true,
+              "subLabCode": "LAB-TL-4",
+              "unit": "LAB-TL-4 — Environmental Workshop Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Environmental Workshop Laboratory.",
+              "email": "karin.novilda@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-TL-5",
+          "name": "Mapping and Modelling Laboratory",
+          "location": "Gedung FST Lt. 3",
+          "capacity": "30 Workstation",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Mapping and Modelling Laboratory di lingkungan Teknik Lingkungan.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-tl-5-1",
+              "name": "Lutfi Hakim",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-TL-5",
+              "nim": "NIM. 09040222145",
+              "isLead": true,
+              "subLabCode": "LAB-TL-5",
+              "unit": "LAB-TL-5 — Mapping and Modelling Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Mapping and Modelling Laboratory.",
+              "email": "lutfi.hakim@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-tl-5-2",
+              "name": "Maya Sari",
+              "role": "Aslab",
+              "title": "Aslab LAB-TL-5",
+              "nim": "NIM. 09040222146",
+              "isLead": false,
+              "subLabCode": "LAB-TL-5",
+              "unit": "LAB-TL-5 — Mapping and Modelling Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Mapping and Modelling Laboratory.",
+              "email": "maya.sari@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-TL-6",
+          "name": "Sanitation and Remediation Laboratory",
+          "location": "Gedung FST Lt. 2",
+          "capacity": "24 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Sanitation and Remediation Laboratory di lingkungan Teknik Lingkungan.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-tl-6-1",
+              "name": "Naufal Azhar",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-TL-6",
+              "nim": "NIM. 09040222147",
+              "isLead": true,
+              "subLabCode": "LAB-TL-6",
+              "unit": "LAB-TL-6 — Sanitation and Remediation Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Sanitation and Remediation Laboratory.",
+              "email": "naufal.azhar@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-TL-7",
+          "name": "Solid and Hazardous Waste Laboratory",
+          "location": "Gedung Lab Terpadu",
+          "capacity": "24 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Solid and Hazardous Waste Laboratory di lingkungan Teknik Lingkungan.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-tl-7-1",
+              "name": "Olivia Tan",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-TL-7",
+              "nim": "NIM. 09040222148",
+              "isLead": true,
+              "subLabCode": "LAB-TL-7",
+              "unit": "LAB-TL-7 — Solid and Hazardous Waste Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Solid and Hazardous Waste Laboratory.",
+              "email": "olivia.tan@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-tl-7-2",
+              "name": "Panji Pragiwaksono",
+              "role": "Aslab",
+              "title": "Aslab LAB-TL-7",
+              "nim": "NIM. 09040222149",
+              "isLead": false,
+              "subLabCode": "LAB-TL-7",
+              "unit": "LAB-TL-7 — Solid and Hazardous Waste Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Solid and Hazardous Waste Laboratory.",
+              "email": "panji.pragiwaksono@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-TL-8",
+          "name": "Water Quality Laboratory",
+          "location": "Gedung FST Lt. 2",
+          "capacity": "28 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Water Quality Laboratory di lingkungan Teknik Lingkungan.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-tl-8-1",
+              "name": "Qori Aulia",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-TL-8",
+              "nim": "NIM. 09040222150",
+              "isLead": true,
+              "subLabCode": "LAB-TL-8",
+              "unit": "LAB-TL-8 — Water Quality Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Water Quality Laboratory.",
+              "email": "qori.aulia@mhs.fst-lab.ac.id"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "LAB-BIO",
+      "prodi": "Biologi",
+      "jurusan": "Sains",
+      "kaprodi": "Esti Tyastirin, M.KM",
+      "sekprodi": "Atiqoh Zummah, M.Sc.",
+      "plp": {
+        "name": "Dra. Wahyu Handayani",
+        "role": "PLP/Laboran",
+        "title": "PLP Ahli Muda (PJ Lab Biologi)",
+        "nip": "NIP. 19840517 201402 2 002",
+        "email": "wahyu.h@fst-lab.ac.id"
+      },
+      "asprak": [
+        {
+          "name": "Ilham Maulana",
+          "role": "Asprak",
+          "title": "Asprak Biologi Dasar",
+          "nim": "NIM. 09010123021",
+          "email": "ilham.m@mhs.fst-lab.ac.id"
+        }
+      ],
+      "subLabCount": 8,
+      "subLabs": [
+        {
+          "code": "LAB-BIO-1",
+          "name": "Immunology, Cell and Tissue Culture Laboratory",
+          "location": "Gedung FST Lt. 1",
+          "capacity": "24 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Immunology, Cell and Tissue Culture Laboratory di lingkungan Biologi.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-bio-1-1",
+              "name": "Rangga Saputra",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-BIO-1",
+              "nim": "NIM. 09010122151",
+              "isLead": true,
+              "subLabCode": "LAB-BIO-1",
+              "unit": "LAB-BIO-1 — Immunology, Cell and Tissue Culture Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Immunology, Cell and Tissue Culture Laboratory.",
+              "email": "rangga.saputra@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-bio-1-2",
+              "name": "Salma Salsabila",
+              "role": "Aslab",
+              "title": "Aslab LAB-BIO-1",
+              "nim": "NIM. 09010122152",
+              "isLead": false,
+              "subLabCode": "LAB-BIO-1",
+              "unit": "LAB-BIO-1 — Immunology, Cell and Tissue Culture Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Immunology, Cell and Tissue Culture Laboratory.",
+              "email": "salma.salsabila@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-BIO-2",
+          "name": "Animal Physiology Laboratory",
+          "location": "Gedung FST Lt. 1",
+          "capacity": "28 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Animal Physiology Laboratory di lingkungan Biologi.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-bio-2-1",
+              "name": "Trio Wibowo",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-BIO-2",
+              "nim": "NIM. 09010122153",
+              "isLead": true,
+              "subLabCode": "LAB-BIO-2",
+              "unit": "LAB-BIO-2 — Animal Physiology Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Animal Physiology Laboratory.",
+              "email": "trio.wibowo@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-BIO-3",
+          "name": "Biosystematics Laboratory",
+          "location": "Gedung FST Lt. 1",
+          "capacity": "28 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Biosystematics Laboratory di lingkungan Biologi.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-bio-3-1",
+              "name": "Ulfa Damayanti",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-BIO-3",
+              "nim": "NIM. 09010122154",
+              "isLead": true,
+              "subLabCode": "LAB-BIO-3",
+              "unit": "LAB-BIO-3 — Biosystematics Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Biosystematics Laboratory.",
+              "email": "ulfa.damayanti@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-bio-3-2",
+              "name": "Vicky Prasetyo",
+              "role": "Aslab",
+              "title": "Aslab LAB-BIO-3",
+              "nim": "NIM. 09010122155",
+              "isLead": false,
+              "subLabCode": "LAB-BIO-3",
+              "unit": "LAB-BIO-3 — Biosystematics Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Biosystematics Laboratory.",
+              "email": "vicky.prasetyo@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-BIO-4",
+          "name": "Ecology & Bioconservation Laboratory",
+          "location": "Gedung FST Lt. 1",
+          "capacity": "28 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Ecology & Bioconservation Laboratory di lingkungan Biologi.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-bio-4-1",
+              "name": "Wulan Guritno",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-BIO-4",
+              "nim": "NIM. 09010122156",
+              "isLead": true,
+              "subLabCode": "LAB-BIO-4",
+              "unit": "LAB-BIO-4 — Ecology & Bioconservation Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Ecology & Bioconservation Laboratory.",
+              "email": "wulan.guritno@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-BIO-5",
+          "name": "Genetic and Biomolecular Laboratory",
+          "location": "Gedung FST Lt. 1",
+          "capacity": "24 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Genetic and Biomolecular Laboratory di lingkungan Biologi.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-bio-5-1",
+              "name": "Xander Wijaya",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-BIO-5",
+              "nim": "NIM. 09010122157",
+              "isLead": true,
+              "subLabCode": "LAB-BIO-5",
+              "unit": "LAB-BIO-5 — Genetic and Biomolecular Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Genetic and Biomolecular Laboratory.",
+              "email": "xander.wijaya@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-bio-5-2",
+              "name": "Yuni Shara",
+              "role": "Aslab",
+              "title": "Aslab LAB-BIO-5",
+              "nim": "NIM. 09010122158",
+              "isLead": false,
+              "subLabCode": "LAB-BIO-5",
+              "unit": "LAB-BIO-5 — Genetic and Biomolecular Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Genetic and Biomolecular Laboratory.",
+              "email": "yuni.shara@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-BIO-6",
+          "name": "Microbiology Laboratory",
+          "location": "Gedung FST Lt. 1",
+          "capacity": "30 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Microbiology Laboratory di lingkungan Biologi.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-bio-6-1",
+              "name": "Zaki Mubarak",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-BIO-6",
+              "nim": "NIM. 09010122159",
+              "isLead": true,
+              "subLabCode": "LAB-BIO-6",
+              "unit": "LAB-BIO-6 — Microbiology Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Microbiology Laboratory.",
+              "email": "zaki.mubarak@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-BIO-7",
+          "name": "Plant Cell and Tissue Culture Laboratory",
+          "location": "Gedung FST Lt. 1",
+          "capacity": "24 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Plant Cell and Tissue Culture Laboratory di lingkungan Biologi.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-bio-7-1",
+              "name": "Aisyah Putri",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-BIO-7",
+              "nim": "NIM. 09010122160",
+              "isLead": true,
+              "subLabCode": "LAB-BIO-7",
+              "unit": "LAB-BIO-7 — Plant Cell and Tissue Culture Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Plant Cell and Tissue Culture Laboratory.",
+              "email": "aisyah.putri@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-bio-7-2",
+              "name": "Dimas Pratama",
+              "role": "Aslab",
+              "title": "Aslab LAB-BIO-7",
+              "nim": "NIM. 09010122161",
+              "isLead": false,
+              "subLabCode": "LAB-BIO-7",
+              "unit": "LAB-BIO-7 — Plant Cell and Tissue Culture Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Plant Cell and Tissue Culture Laboratory.",
+              "email": "dimas.pratama@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-BIO-8",
+          "name": "Plant Ecophysiology Laboratory",
+          "location": "Gedung FST Lt. 1",
+          "capacity": "28 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Plant Ecophysiology Laboratory di lingkungan Biologi.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-bio-8-1",
+              "name": "Aulia Rahma",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-BIO-8",
+              "nim": "NIM. 09010122162",
+              "isLead": true,
+              "subLabCode": "LAB-BIO-8",
+              "unit": "LAB-BIO-8 — Plant Ecophysiology Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Plant Ecophysiology Laboratory.",
+              "email": "aulia.rahma@mhs.fst-lab.ac.id"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "LAB-ILKEL",
+      "prodi": "Ilmu Kelautan",
+      "jurusan": "Sains",
+      "kaprodi": "Andik Dwi Muttaqin, MT",
+      "sekprodi": "Wiga Alif Violando, MP",
+      "plp": {
+        "name": "Eko Prasetyo, S.Kel",
+        "role": "PLP/Laboran",
+        "title": "PLP Ahli Pertama (PJ Lab Kelautan)",
+        "nip": "NIP. 19900709 202012 1 002",
+        "email": "eko.p@fst-lab.ac.id"
+      },
+      "asprak": [
+        {
+          "name": "Dina Melati",
+          "role": "Asprak",
+          "title": "Asprak Biologi Laut",
+          "nim": "NIM. 09030123012",
+          "email": "dina.m@mhs.fst-lab.ac.id"
+        }
+      ],
+      "subLabCount": 8,
+      "subLabs": [
+        {
+          "code": "LAB-ILKEL-1",
+          "name": "Marine Natural Product Laboratory",
+          "location": "Gedung FST Lt. 2",
+          "capacity": "24 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Marine Natural Product Laboratory di lingkungan Ilmu Kelautan.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-ilkel-1-1",
+              "name": "Rafi Kurniawan",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-ILKEL-1",
+              "nim": "NIM. 09030122163",
+              "isLead": true,
+              "subLabCode": "LAB-ILKEL-1",
+              "unit": "LAB-ILKEL-1 — Marine Natural Product Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Marine Natural Product Laboratory.",
+              "email": "rafi.kurniawan@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-ilkel-1-2",
+              "name": "Nadia Puspita",
+              "role": "Aslab",
+              "title": "Aslab LAB-ILKEL-1",
+              "nim": "NIM. 09030122164",
+              "isLead": false,
+              "subLabCode": "LAB-ILKEL-1",
+              "unit": "LAB-ILKEL-1 — Marine Natural Product Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Marine Natural Product Laboratory.",
+              "email": "nadia.puspita@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-ILKEL-2",
+          "name": "Microbiology and Marine Biotechnology",
+          "location": "Gedung FST Lt. 2",
+          "capacity": "24 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Microbiology and Marine Biotechnology di lingkungan Ilmu Kelautan.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-ilkel-2-1",
+              "name": "Rizky Aditya",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-ILKEL-2",
+              "nim": "NIM. 09030122165",
+              "isLead": true,
+              "subLabCode": "LAB-ILKEL-2",
+              "unit": "LAB-ILKEL-2 — Microbiology and Marine Biotechnology",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Microbiology and Marine Biotechnology.",
+              "email": "rizky.aditya@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-ILKEL-3",
+          "name": "Marine Pollution Laboratory",
+          "location": "Gedung FST Lt. 2",
+          "capacity": "24 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Marine Pollution Laboratory di lingkungan Ilmu Kelautan.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-ilkel-3-1",
+              "name": "Tari Azzahra",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-ILKEL-3",
+              "nim": "NIM. 09030122166",
+              "isLead": true,
+              "subLabCode": "LAB-ILKEL-3",
+              "unit": "LAB-ILKEL-3 — Marine Pollution Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Marine Pollution Laboratory.",
+              "email": "tari.azzahra@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-ilkel-3-2",
+              "name": "Bagus Setiawan",
+              "role": "Aslab",
+              "title": "Aslab LAB-ILKEL-3",
+              "nim": "NIM. 09030122167",
+              "isLead": false,
+              "subLabCode": "LAB-ILKEL-3",
+              "unit": "LAB-ILKEL-3 — Marine Pollution Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Marine Pollution Laboratory.",
+              "email": "bagus.setiawan@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-ILKEL-4",
+          "name": "Coastal and Marine Spatial Laboratory",
+          "location": "Gedung FST Lt. 3",
+          "capacity": "30 Workstation",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Coastal and Marine Spatial Laboratory di lingkungan Ilmu Kelautan.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-ilkel-4-1",
+              "name": "Kevina Putri",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-ILKEL-4",
+              "nim": "NIM. 09030122168",
+              "isLead": true,
+              "subLabCode": "LAB-ILKEL-4",
+              "unit": "LAB-ILKEL-4 — Coastal and Marine Spatial Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Coastal and Marine Spatial Laboratory.",
+              "email": "kevina.putri@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-ILKEL-5",
+          "name": "Ocean Modelling Laboratory",
+          "location": "Gedung FST Lt. 3",
+          "capacity": "30 Workstation",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Ocean Modelling Laboratory di lingkungan Ilmu Kelautan.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-ilkel-5-1",
+              "name": "Yusuf Rahman",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-ILKEL-5",
+              "nim": "NIM. 09030122169",
+              "isLead": true,
+              "subLabCode": "LAB-ILKEL-5",
+              "unit": "LAB-ILKEL-5 — Ocean Modelling Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Ocean Modelling Laboratory.",
+              "email": "yusuf.rahman@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-ilkel-5-2",
+              "name": "Siti Nurhaliza",
+              "role": "Aslab",
+              "title": "Aslab LAB-ILKEL-5",
+              "nim": "NIM. 09030122170",
+              "isLead": false,
+              "subLabCode": "LAB-ILKEL-5",
+              "unit": "LAB-ILKEL-5 — Ocean Modelling Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Ocean Modelling Laboratory.",
+              "email": "siti.nurhaliza@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-ILKEL-6",
+          "name": "Oceanographic and Meteorological Laboratory",
+          "location": "Gedung FST Lt. 2",
+          "capacity": "24 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Oceanographic and Meteorological Laboratory di lingkungan Ilmu Kelautan.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-ilkel-6-1",
+              "name": "Hendra Wijaya",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-ILKEL-6",
+              "nim": "NIM. 09030122171",
+              "isLead": true,
+              "subLabCode": "LAB-ILKEL-6",
+              "unit": "LAB-ILKEL-6 — Oceanographic and Meteorological Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Oceanographic and Meteorological Laboratory.",
+              "email": "hendra.wijaya@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-ILKEL-7",
+          "name": "Coastal Community Development Laboratory",
+          "location": "Gedung FST Lt. 2",
+          "capacity": "24 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Coastal Community Development Laboratory di lingkungan Ilmu Kelautan.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-ilkel-7-1",
+              "name": "Ilham Maulana",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-ILKEL-7",
+              "nim": "NIM. 09030122172",
+              "isLead": true,
+              "subLabCode": "LAB-ILKEL-7",
+              "unit": "LAB-ILKEL-7 — Coastal Community Development Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Coastal Community Development Laboratory.",
+              "email": "ilham.maulana@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-ilkel-7-2",
+              "name": "Bayu Saputra",
+              "role": "Aslab",
+              "title": "Aslab LAB-ILKEL-7",
+              "nim": "NIM. 09030122173",
+              "isLead": false,
+              "subLabCode": "LAB-ILKEL-7",
+              "unit": "LAB-ILKEL-7 — Coastal Community Development Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Coastal Community Development Laboratory.",
+              "email": "bayu.saputra@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-ILKEL-8",
+          "name": "Marine Environmental Laboratory",
+          "location": "Gedung FST Lt. 2",
+          "capacity": "28 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Marine Environmental Laboratory di lingkungan Ilmu Kelautan.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-ilkel-8-1",
+              "name": "Dina Melati",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-ILKEL-8",
+              "nim": "NIM. 09030122174",
+              "isLead": true,
+              "subLabCode": "LAB-ILKEL-8",
+              "unit": "LAB-ILKEL-8 — Marine Environmental Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Marine Environmental Laboratory.",
+              "email": "dina.melati@mhs.fst-lab.ac.id"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "LAB-MTK",
+      "prodi": "Matematika",
+      "jurusan": "Sains",
+      "kaprodi": "Yuniar Farida, MT",
+      "sekprodi": "Nurissaidah Ulinnuha, M.Kom",
+      "plp": {
+        "name": "Agus Salim, S.Si",
+        "role": "PLP/Laboran",
+        "title": "PLP Terampil (PJ Lab Matematika)",
+        "nip": "NIP. 19910214 201903 1 006",
+        "email": "agus.s@fst-lab.ac.id"
+      },
+      "asprak": [
+        {
+          "name": "Bayu Saputra",
+          "role": "Asprak",
+          "title": "Asprak Algoritma & Statistika",
+          "nim": "NIM. 09020123019",
+          "email": "bayu.s@mhs.fst-lab.ac.id"
+        }
+      ],
+      "subLabCount": 6,
+      "subLabs": [
+        {
+          "code": "LAB-MTK-1",
+          "name": "Statistics Laboratory",
+          "location": "Gedung FST Lt. 3",
+          "capacity": "35 Workstation",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Statistics Laboratory di lingkungan Matematika.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-mtk-1-1",
+              "name": "Faisal Hakim",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-MTK-1",
+              "nim": "NIM. 09020122175",
+              "isLead": true,
+              "subLabCode": "LAB-MTK-1",
+              "unit": "LAB-MTK-1 — Statistics Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Statistics Laboratory.",
+              "email": "faisal.hakim@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-mtk-1-2",
+              "name": "Larasati Dewi",
+              "role": "Aslab",
+              "title": "Aslab LAB-MTK-1",
+              "nim": "NIM. 09020122176",
+              "isLead": false,
+              "subLabCode": "LAB-MTK-1",
+              "unit": "LAB-MTK-1 — Statistics Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Statistics Laboratory.",
+              "email": "larasati.dewi@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-MTK-2",
+          "name": "Modeling and Simulation Laboratory",
+          "location": "Gedung FST Lt. 3",
+          "capacity": "35 Workstation",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Modeling and Simulation Laboratory di lingkungan Matematika.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-mtk-2-1",
+              "name": "Gilang Ramadhan",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-MTK-2",
+              "nim": "NIM. 09020122177",
+              "isLead": true,
+              "subLabCode": "LAB-MTK-2",
+              "unit": "LAB-MTK-2 — Modeling and Simulation Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Modeling and Simulation Laboratory.",
+              "email": "gilang.ramadhan@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-MTK-3",
+          "name": "Operational Research Laboratory",
+          "location": "Gedung FST Lt. 3",
+          "capacity": "30 Workstation",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Operational Research Laboratory di lingkungan Matematika.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-mtk-3-1",
+              "name": "Nabila Zahra",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-MTK-3",
+              "nim": "NIM. 09020122178",
+              "isLead": true,
+              "subLabCode": "LAB-MTK-3",
+              "unit": "LAB-MTK-3 — Operational Research Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Operational Research Laboratory.",
+              "email": "nabila.zahra@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-mtk-3-2",
+              "name": "Teguh Santoso",
+              "role": "Aslab",
+              "title": "Aslab LAB-MTK-3",
+              "nim": "NIM. 09020122179",
+              "isLead": false,
+              "subLabCode": "LAB-MTK-3",
+              "unit": "LAB-MTK-3 — Operational Research Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Operational Research Laboratory.",
+              "email": "teguh.santoso@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-MTK-4",
+          "name": "Intelligent Computation and Vision Laboratory",
+          "location": "Gedung FST Lt. 3",
+          "capacity": "32 Workstation",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Intelligent Computation and Vision Laboratory di lingkungan Matematika.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-mtk-4-1",
+              "name": "Putri Maharani",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-MTK-4",
+              "nim": "NIM. 09020122180",
+              "isLead": true,
+              "subLabCode": "LAB-MTK-4",
+              "unit": "LAB-MTK-4 — Intelligent Computation and Vision Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Intelligent Computation and Vision Laboratory.",
+              "email": "putri.maharani@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-MTK-5",
+          "name": "Falaq Science Laboratory",
+          "location": "Gedung Observatorium",
+          "capacity": "20 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Falaq Science Laboratory di lingkungan Matematika.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-mtk-5-1",
+              "name": "Farhan Alamsyah",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-MTK-5",
+              "nim": "NIM. 09020122181",
+              "isLead": true,
+              "subLabCode": "LAB-MTK-5",
+              "unit": "LAB-MTK-5 — Falaq Science Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Falaq Science Laboratory.",
+              "email": "farhan.alamsyah@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-mtk-5-2",
+              "name": "Rania Safitri",
+              "role": "Aslab",
+              "title": "Aslab LAB-MTK-5",
+              "nim": "NIM. 09020122182",
+              "isLead": false,
+              "subLabCode": "LAB-MTK-5",
+              "unit": "LAB-MTK-5 — Falaq Science Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Falaq Science Laboratory.",
+              "email": "rania.safitri@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-MTK-6",
+          "name": "Algebra and Analysis Laboratory",
+          "location": "Gedung FST Lt. 3",
+          "capacity": "30 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Algebra and Analysis Laboratory di lingkungan Matematika.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-mtk-6-1",
+              "name": "Iqbal Firmansyah",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-MTK-6",
+              "nim": "NIM. 09020122183",
+              "isLead": true,
+              "subLabCode": "LAB-MTK-6",
+              "unit": "LAB-MTK-6 — Algebra and Analysis Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Algebra and Analysis Laboratory.",
+              "email": "iqbal.firmansyah@mhs.fst-lab.ac.id"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "LAB-FST",
+      "prodi": "Lab Dasar / Umum FST",
+      "jurusan": "Fakultas",
+      "kaprodi": "Yuanita Rachmawati, M.Sc",
+      "sekprodi": "Tim Pengelola Lab Terpadu",
+      "plp": {
+        "name": "Slamet Riyadi, S.Si",
+        "role": "PLP/Laboran",
+        "title": "PLP Ahli Pertama (PJ Lab Dasar FST)",
+        "nip": "NIP. 19860403 201601 1 008",
+        "email": "slamet.r@fst-lab.ac.id"
+      },
+      "asprak": [
+        {
+          "name": "Rania Safitri",
+          "role": "Asprak",
+          "title": "Asprak Praktikum Dasar Sains",
+          "nim": "NIM. 09000123004",
+          "email": "rania.s@mhs.fst-lab.ac.id"
+        }
+      ],
+      "subLabCount": 5,
+      "subLabs": [
+        {
+          "code": "LAB-FST-1",
+          "name": "Basic Biology Laboratory",
+          "location": "Gedung Lab Terpadu Lt. 2",
+          "capacity": "40 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Basic Biology Laboratory di lingkungan Lab Dasar / Umum FST.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-fst-1-1",
+              "name": "Shinta Amelia",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-FST-1",
+              "nim": "NIM. 09000122184",
+              "isLead": true,
+              "subLabCode": "LAB-FST-1",
+              "unit": "LAB-FST-1 — Basic Biology Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Basic Biology Laboratory.",
+              "email": "shinta.amelia@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-fst-1-2",
+              "name": "Yoga Pratama",
+              "role": "Aslab",
+              "title": "Aslab LAB-FST-1",
+              "nim": "NIM. 09000122185",
+              "isLead": false,
+              "subLabCode": "LAB-FST-1",
+              "unit": "LAB-FST-1 — Basic Biology Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Basic Biology Laboratory.",
+              "email": "yoga.pratama@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-FST-2",
+          "name": "Basic Chemistry Laboratory",
+          "location": "Gedung Lab Terpadu Lt. 2",
+          "capacity": "40 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Basic Chemistry Laboratory di lingkungan Lab Dasar / Umum FST.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-fst-2-1",
+              "name": "Cintya Dewi",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-FST-2",
+              "nim": "NIM. 09000122186",
+              "isLead": true,
+              "subLabCode": "LAB-FST-2",
+              "unit": "LAB-FST-2 — Basic Chemistry Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Basic Chemistry Laboratory.",
+              "email": "cintya.dewi@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-FST-3",
+          "name": "Instrumentation Laboratory",
+          "location": "Gedung Lab Terpadu Lt. 2",
+          "capacity": "24 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Instrumentation Laboratory di lingkungan Lab Dasar / Umum FST.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-fst-3-1",
+              "name": "Aldi Nugroho",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-FST-3",
+              "nim": "NIM. 09000122187",
+              "isLead": true,
+              "subLabCode": "LAB-FST-3",
+              "unit": "LAB-FST-3 — Instrumentation Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Instrumentation Laboratory.",
+              "email": "aldi.nugroho@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-fst-3-2",
+              "name": "Mila Karmila",
+              "role": "Aslab",
+              "title": "Aslab LAB-FST-3",
+              "nim": "NIM. 09000122188",
+              "isLead": false,
+              "subLabCode": "LAB-FST-3",
+              "unit": "LAB-FST-3 — Instrumentation Laboratory",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Instrumentation Laboratory.",
+              "email": "mila.karmila@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-FST-4",
+          "name": "Smart Greenhouse I",
+          "location": "Area Greenhouse FST",
+          "capacity": "20 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Smart Greenhouse I di lingkungan Lab Dasar / Umum FST.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-fst-4-1",
+              "name": "Reza Mahendra",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-FST-4",
+              "nim": "NIM. 09000122189",
+              "isLead": true,
+              "subLabCode": "LAB-FST-4",
+              "unit": "LAB-FST-4 — Smart Greenhouse I",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Smart Greenhouse I.",
+              "email": "reza.mahendra@mhs.fst-lab.ac.id"
+            }
+          ]
+        },
+        {
+          "code": "LAB-FST-5",
+          "name": "Smart Greenhouse II",
+          "location": "Area Greenhouse FST",
+          "capacity": "20 Praktikan",
+          "hours": "08:00 – 16:00 WIB",
+          "photo": "",
+          "profile": "Ruang praktikum dan riset Smart Greenhouse II di lingkungan Lab Dasar / Umum FST.",
+          "facilities": [
+            "Perangkat Praktikum Standar",
+            "Meja & Kursi Lab",
+            "Proyektor / Display"
+          ],
+          "aslab": [
+            {
+              "id": "aslab-lab-fst-5-1",
+              "name": "Vina Oktavia",
+              "role": "Aslab",
+              "title": "Koordinator Aslab LAB-FST-5",
+              "nim": "NIM. 09000122190",
+              "isLead": true,
+              "subLabCode": "LAB-FST-5",
+              "unit": "LAB-FST-5 — Smart Greenhouse II",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Smart Greenhouse II.",
+              "email": "vina.oktavia@mhs.fst-lab.ac.id"
+            },
+            {
+              "id": "aslab-lab-fst-5-2",
+              "name": "Taufik Hidayat",
+              "role": "Aslab",
+              "title": "Aslab LAB-FST-5",
+              "nim": "NIM. 09000122191",
+              "isLead": false,
+              "subLabCode": "LAB-FST-5",
+              "unit": "LAB-FST-5 — Smart Greenhouse II",
+              "task": "Pengelolaan harian, kesiapan alat/perangkat, pemeliharaan rutin, dan pendampingan kegiatan di Smart Greenhouse II.",
+              "email": "taufik.hidayat@mhs.fst-lab.ac.id"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -183,3 +183,9 @@ export const ARCHITECTURE_BADGES = [
   { icon: KeyRound, label: "OIDC / PKCE + Scoped RBAC" },
   { icon: FileCheck2, label: "QR Verifiable PDF & GiST Booking" },
 ] as const
+
+/**
+ * Tiap layanan memakai slug katalog pengajuan, sehingga tombol "Ajukan Layanan"
+ * langsung menuju halaman layanan yang sesuai.
+ */
+export const getApplyLink = (slug: string) => (slug ? `/forms/${slug}` : "/forms")
