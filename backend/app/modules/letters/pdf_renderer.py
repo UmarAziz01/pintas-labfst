@@ -164,21 +164,25 @@ LETTER_STYLE = (
     " margin: 0; padding-bottom: 0; }"
     "table { border-collapse: collapse; }"
     "table.data td { border: 1px solid #000; padding: 2px 5px; }"
-    "table.box { width: 100%; margin-bottom: 6pt; }"
-    "table.box td { padding: 3px 5px; }"
-    "table.box td.box-title { width: 42%; text-align: center;"
-    " vertical-align: middle; }"
-    "table.box td.box-meta { font-size: 9pt; }"
-    "table.box td.box-empty { border: 1px solid #000; }"
+    "table.kop { width: 100%; border-collapse: collapse; }"
+    "table.kop td { border: none; padding: 0; }"
+    "table.kop td.kop-text { text-align: center; }"
+    "table.kop p { margin: 0; }"
+        "table.box { width: 100%; table-layout: fixed; border-collapse: collapse;"
+    " box-sizing: border-box; margin-top: 3pt; margin-bottom: 5pt; }"
+    "table.box td { border: 1px solid #000; padding: 2pt 5pt;"
+    " box-sizing: border-box; vertical-align: middle; }"
+    "table.box td.box-title { width: 40%; text-align: center;"
+    " font-weight: bold; font-size: 9.5pt; line-height: 1.15; }"
+    "table.box td.box-meta { width: 45%; font-size: 8.5pt;"
+    " vertical-align: middle; line-height: 1.2; }"
+    "table.box td.box-empty { width: 15%; }"
     "table.field { width: 100%; }"
     "table.field td { border: none; padding: 0 4pt; }"
     "table.field td.field-label { width: 32%; }"
     "p { margin: 3pt 0 3pt 0; }"
     "p.letter-no { text-align: center; margin: 3pt 0 6pt 0; }"
     "p.section { margin: 6pt 0 1pt 0; }"
-    "table.kop td { border: none; padding: 0; }"
-    "table.kop td.kop-text { text-align: center; }"
-    "table.kop p { margin: 0; }"
     "table.sig { margin-top: 8pt; page-break-inside: avoid; }"
     "table.sig td { border: none; vertical-align: top; padding: 0 4pt; }"
     "h2 { text-align: center; margin: 6pt 0 3pt 0; }"
@@ -208,6 +212,8 @@ LETTER_STYLE = (
     ".letter-footer-qr img { display: block; }"
     "</style>"
 )
+
+
 
 
 _JINJA_ENV = Environment(
