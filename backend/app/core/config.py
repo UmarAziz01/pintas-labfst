@@ -188,7 +188,7 @@ class Settings(BaseSettings):
     LETTER_LINE_HEIGHT: str = "1.15"
     """Baris surat dibuat rapat supaya isi tidak melompati halaman."""
     LETTER_PAGE_MARGIN: str = "2cm"
-    LETTER_WATERMARK_OPACITY: float = 0.12
+    LETTER_WATERMARK_OPACITY: float = 0.06
     """Ketebalan watermark logo latar halaman (0 = tidak tampil)."""
     LETTER_WATERMARK_SCALE: float = 0.45
     """Lebar watermark sebagai bagian dari lebar halaman."""
