@@ -10,7 +10,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exceptions import BadRequestError, NotFoundError
@@ -873,6 +873,43 @@ class MemberService:
             "is_primary": email.is_primary,
             "use_for_notification": email.use_for_notification,
         }
+
+    async def identifiers_by_user(
+        self, tenant_id: uuid.UUID, user_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, str]:
+        """Nomor identitas (NIP atau NIM) anggota untuk beberapa pengguna.
+
+        Dipakai surat pengajuan untuk menulis nomor induk di bawah nama
+        penandatangan — sumbernya data anggota, bukan ketikan manual.
+        Nilainya sudah memakai label ``NIP.``/``NIM.``.
+        """
+        if not user_ids:
+            return {}
+        stmt = (
+            select(TenantMember.user_id, MemberProfile.nip, MemberProfile.nim)
+            .join(
+                MemberProfile,
+                and_(
+                    MemberProfile.member_id == TenantMember.id,
+                    MemberProfile.tenant_id == tenant_id,
+                    MemberProfile.deleted_at.is_(None),
+                ),
+            )
+            .where(
+                TenantMember.tenant_id == tenant_id,
+                TenantMember.user_id.in_(user_ids),
+            )
+        )
+        rows = (await self.db.execute(stmt)).all()
+        result: dict[uuid.UUID, str] = {}
+        for row in rows:
+            if row.nip:
+                # NIP lebih preferred daripada NIM bila satu anggota punya
+                # dua keanggotaan dalam tenant yang sama.
+                result[row.user_id] = f"NIP. {row.nip}"
+            elif row.nim and row.user_id not in result:
+                result[row.user_id] = f"NIM. {row.nim}"
+        return result
 
     async def _profiles_by_member(
         self, member_ids: list[uuid.UUID]

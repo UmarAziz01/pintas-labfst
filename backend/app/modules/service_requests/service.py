@@ -2257,10 +2257,24 @@ class ServiceRequestService:
         approvals = ApprovalService(self.db)
         signatures = SignaturesService(self.db)
         tasks = await approvals.repo.list_tasks(tenant_id, request.approval_request_id)
+        approved_tasks = [
+            task
+            for task in sorted(tasks, key=lambda item: (item.step_order, str(item.id)))
+            if task.status == TASK_STATUS_APPROVED and task.assignee_user_id is not None
+        ]
+        if not approved_tasks:
+            return []
+        from app.modules.users.service import MemberService
+
+        members = MemberService(self.db)
+        identifiers = await members.identifiers_by_user(
+            tenant_id, [task.assignee_user_id for task in approved_tasks]
+        )
+        contacts = await approvals.repo.user_contacts(
+            tenant_id, [task.assignee_user_id for task in approved_tasks]
+        )
         actors: list[dict[str, Any]] = []
-        for task in sorted(tasks, key=lambda item: (item.step_order, str(item.id))):
-            if task.status != TASK_STATUS_APPROVED or task.assignee_user_id is None:
-                continue
+        for task in approved_tasks:
             profile = await signatures.ensure_default_profile(
                 tenant_id, task.assignee_user_id
             )
@@ -2273,14 +2287,27 @@ class ServiceRequestService:
                     # Kebijakan TTE: setiap approver memakai QR Code sendiri,
                     # bukan gambar tanda tangan statis.
                     "mode": "qr",
-                    "name": profile.signer_name,
-                    "identifier": profile.signer_identifier,
+                    "name": profile.signer_name
+                    or (contacts.get(task.assignee_user_id) or ("", ""))[1]
+                    or "",
+                    # Nomor induk diambil dari data anggota; profil tanda tangan
+                    # hanya cadangan karena sering diisi email.
+                    "identifier": identifiers.get(task.assignee_user_id)
+                    or self._profile_identifier(profile.signer_identifier),
                     "slot": ROLE_TO_SIGNATURE_SLOT.get(
                         task.assignee_role_code or "", "pembimbing"
                     ),
                 }
             )
         return actors
+
+    @staticmethod
+    def _profile_identifier(value: str | None) -> str:
+        """Nomor induk dari profil tanda tangan, bila bukan email."""
+        text = str(value or "").strip()
+        if not text or "@" in text:
+            return ""
+        return text
 
     async def _letter_issuer(
         self, tenant_id: uuid.UUID, request: ServiceRequest

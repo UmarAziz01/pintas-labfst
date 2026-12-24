@@ -190,7 +190,7 @@ class Settings(BaseSettings):
     LETTER_PAGE_MARGIN: str = "2cm"
     LETTER_WATERMARK_OPACITY: float = 0.12
     """Ketebalan watermark logo latar halaman (0 = tidak tampil)."""
-    LETTER_WATERMARK_SCALE: float = 0.336
+    LETTER_WATERMARK_SCALE: float = 0.45
     """Lebar watermark sebagai bagian dari lebar halaman."""
     LETTER_LOGO_WIDTH_PX: int = 80
     LETTER_LOGO_HEIGHT_PX: int = 80

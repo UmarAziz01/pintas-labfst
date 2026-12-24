@@ -55,7 +55,8 @@ def _logo_tag(data_uri: str | None, alt: str) -> str:
     return (
         f'<img src="{data_uri}" alt="{alt}"'
         f' style="width:{settings.LETTER_LOGO_WIDTH_PX}px;'
-        f'height:{settings.LETTER_LOGO_HEIGHT_PX}px" />'
+        f'height:{settings.LETTER_LOGO_HEIGHT_PX}px"'
+        f'width:auto;height:auto;object-fit:contain" />'
     )
 
 

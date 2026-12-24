@@ -38,9 +38,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 #: Sisi QR tanda tangan dalam piksel. 96 px = 1 inci = 72 pt = 2,54 cm.
-QR_SIZE_PX = 96
+QR_SIZE_PX = 64
 #: Sisi QR tanda tangan dalam poin (2,54 cm).
-QR_SIZE_PT = 72
+QR_SIZE_PT = 48
 
 #: Kalimat disclaimer wajib — kalimat ini tidak boleh diubah.
 TTE_DISCLAIMER = (
@@ -69,6 +69,10 @@ SIGNATURE_ROLES: dict[str, str] = {
 TTE_LABEL_DEFAULTS: dict[str, str] = {
     "pembimbing": TTE_LABEL_DIAJUKAN,
 }
+
+#: Slot approver yang diletakkan sendirian di baris kedua bila blok
+#: tanda tangan berisi tiga penandatangan.
+CENTERED_SLOT = "kalab"
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
@@ -268,34 +272,128 @@ def signature_block_html(
     * ``grid`` — jumlah kolom mengikuti ``layout.columns``,
     * ``flex`` — tiap sel diberi lebar tetap sesuai ``layout.per_row``.
 
-    Bila jumlah penandatangan melebihi kapasitas satu baris, sisanya
-    otomatis turun ke baris berikutnya.
+    Jumlah penandatangan menentukan jumlah baris:
+
+    * **dua** — satu baris, kedua tanda tangan sejajar,
+    * **tiga** — dua tanda tangan di baris pertama, kepala laboratorium
+      sendirian di baris kedua dan rata tengah,
+    * **lebih dari tiga** — mengikuti jumlah kolom yang dikonfigurasi.
+
+    Seluruh blok tidak boleh terpotong antar halaman — semua tanda
+    tangan selalu tampil bersama.
     """
     if not slots:
         return ""
     layout = layout or TteLayout()
     count = len(slots)
 
+    if count in (2, 3):
+        return _signature_table(slots, per_row=2)
+
+    if count == 3:
+        return _signature_grid(slots, layout, centered=True)
+
     if layout.display == "flex":
-        width = 100.0 / max(1, layout.per_row)
-        style = (
-            "display:flex;flex-wrap:wrap;justify-content:center;"
-            f"--tte-cell-width:{width:.4f}%;"
-        )
-        cell_style = f"flex:0 0 calc({width:.4f}% - 8pt);"
-        cells = "".join(
-            signature_cell_html(slot).replace(
-                '<div class="tte-cell">',
-                f'<div class="tte-cell" style="{cell_style}">',
-            )
-            for slot in slots
-        )
-        return f'<div class="tte-block tte-flex" style="{style}">{cells}</div>'
+        return _signature_table(slots, per_row=layout.per_row)
 
     cols = layout.columns_for(count)
-    cells = "".join(signature_cell_html(slot) for slot in slots)
+    return _signature_grid(slots, layout, columns=cols)
+
+
+def _signature_table(slots: list[TteSlot], *, per_row: int) -> str:
+    """Blok tanda tangan berbasis tabel (stabil di WeasyPrint)."""
+    if len(slots) == 2:
+        return (
+            '<table class="tte-block" style="width:100%;table-layout:fixed;'
+            'margin-top:12pt;border-collapse:collapse;page-break-inside:avoid;">'
+            "<tr>"
+            '<td style="width:40%;vertical-align:top;text-align:center;border:none;padding:0;">'
+            f"{signature_cell_html(slots[0])}</td>"
+            '<td style="width:20%;border:none;padding:0;">&nbsp;</td>'
+            '<td style="width:40%;vertical-align:top;text-align:center;border:none;padding:0;">'
+            f"{signature_cell_html(slots[1])}</td>"
+            "</tr></table>"
+        )
+
+    if len(slots) == 3:
+        primary, others = _split_centered(slots)
+        return (
+            '<table class="tte-block" style="width:100%;table-layout:fixed;'
+            'margin-top:6pt;border-collapse:collapse;page-break-inside:avoid;">'
+            "<tr>"
+            '<td style="width:40%;vertical-align:top;text-align:center;border:none;padding:0;">'
+            f"{signature_cell_html(others[0])}</td>"
+            '<td style="width:20%;border:none;padding:0;">&nbsp;</td>'
+            '<td style="width:40%;vertical-align:top;text-align:center;border:none;padding:0;">'
+            f"{signature_cell_html(others[1])}</td>"
+            "</tr>"
+            "<tr>"
+            '<td colspan="3" style="vertical-align:top;text-align:center;'
+            'border:none;padding-top:6pt;">'
+            f"{signature_cell_html(primary)}</td>"
+            "</tr></table>"
+        )
+
+    width = 100.0 / max(1, min(len(slots), per_row))
+    cells = "".join(
+        f'<td style="width:{width:.2f}%;vertical-align:top;text-align:center;'
+        'border:none;padding:0 8pt;page-break-inside:avoid;">'
+        f"{signature_cell_html(slot)}</td>"
+        for slot in slots
+    )
+    return (
+        '<table class="tte-block" style="width:100%;table-layout:fixed;'
+        'margin-top:6pt;border-collapse:collapse;page-break-inside:avoid;">'
+        f"<tr>{cells}</tr></table>"
+    )
+
+
+
+
+
+def _signature_grid(
+    slots: list[TteSlot],
+    layout: TteLayout,
+    *,
+    columns: int | None = None,
+    centered: bool = False,
+) -> str:
+    """Blok tanda tangan sebagai CSS grid.
+
+    ``centered`` dipakai untuk tiga penandatangan: kepala laboratorium
+    dipindah ke baris kedua dan membentang penuh agar rata tengah.
+    """
+    if centered:
+        primary, others = _split_centered(slots)
+        cols = 2
+        cells = "".join(signature_cell_html(slot) for slot in others)
+        centered_cell = (
+            f'<div style="grid-column:1 / -1;page-break-inside:avoid;">'
+            f"{signature_cell_html(primary)}</div>"
+        )
+    else:
+        cols = columns or layout.columns_for(len(slots))
+        cells = "".join(signature_cell_html(slot) for slot in slots)
+        centered_cell = ""
     style = f"grid-template-columns:repeat({cols},minmax(0,1fr));"
-    return f'<div class="tte-block tte-grid" style="{style}">{cells}</div>'
+    return (
+        f'<div class="tte-block tte-grid" style="{style}">'
+        f"{cells}{centered_cell}</div>"
+    )
+
+
+def _split_centered(slots: list[TteSlot]) -> tuple[TteSlot, list[TteSlot]]:
+    """Pisahkan penandatangan yang diletakkan sendirian di baris kedua.
+
+    Kepala laboratorium menjadi penandatangan yang berdiri sendiri; bila
+    tidak ada di antara slot yang dipakai, penandatangan terakhir yang
+    dipisah.
+    """
+    for index, slot in enumerate(slots):
+        if slot.slot == CENTERED_SLOT:
+            others = [item for position, item in enumerate(slots) if position != index]
+            return slot, others
+    return slots[-1], slots[:-1]
 
 
 def tte_signature_html(
@@ -333,33 +431,24 @@ def render_tte_region(
     layout: TteLayout | None = None,
     render: Callable[[str], str] | None = None,
 ) -> str:
-    """Isi blok tanda tangan pada sebuah template.
-
-    Aturannya:
-
-    * **region kosong** — server memakai blok grid/flexbox otomatis sesuai
-      ``layout``,
-    * **region bertanda ``data-layout="auto"``** — blok otomatis juga,
-      dipakai template bawaan,
-    * **region lain** — token ``{{tte_x}}`` diganti dengan isi slot di
-      tempatnya sehingga admin bebas mengatur tata letak (grid/flexbox)
-      sendiri lewat editor.
-
-    ``render`` dipakai untuk merender variabel Jinja pada markup admin;
-    token tanda tangan dilindungi supaya tidak ikut hilang saat di-render.
-    """
     region = region_html or ""
     by_slot = {slot.slot: signature_cell_html(slot) for slot in slots}
 
-    if _AUTO_LAYOUT_RE.search(region):
-        return signature_block_html(slots, layout=layout)
-
-    if not _SLOT_TOKEN_RE.search(region):
-        if _strip_tokens(region):
+    # Jika region kosong atau bertanda data-layout="auto", gunakan blok otomatis
+    if _AUTO_LAYOUT_RE.search(region) or not _SLOT_TOKEN_RE.search(region):
+        if _strip_tokens(region) and not _AUTO_LAYOUT_RE.search(region):
             return render(region) if render else region
         return signature_block_html(slots, layout=layout)
 
-    # Markup admin sendiri → token diganti di tempatnya.
+    # Jika ada tepat 2 token di dalam region dan BUKAN tabel kustom ber-spasi,
+    # paksa pakai tata letak Opsi 2 (_signature_table) secara global:
+    tokens = _SLOT_TOKEN_RE.findall(region)
+    if len(tokens) in (2, 3) and "width:20%" not in region:
+        ordered_slots = [s for t in tokens for s in slots if s.slot == t.lower()]
+        if len(ordered_slots) in (2, 3):
+            return _signature_table(ordered_slots, per_row=2)
+
+    # Fallback: ganti token di tempatnya
     protected = _SLOT_TOKEN_RE.sub(
         lambda match: f"\x00TTE\x00{match.group(1)}\x00", region
     )
@@ -367,6 +456,7 @@ def render_tte_region(
     return _PROTECTED_RE.sub(
         lambda match: by_slot.get(match.group(1).lower(), ""), rendered
     )
+
 
 
 #: Penanda region yang memakai blok tanda tangan otomatis.

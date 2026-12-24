@@ -38,6 +38,41 @@ from app.core.config import settings
 from app.modules.letters.template_parts import split_template
 from app.modules.letters.tte import TTE_DISCLAIMER, render_tte_region
 
+from qrcode.image.styledpil import StyledPilImage
+from qrcode.image.styles.moduledrawers import RoundedModuleDrawer,CircleModuleDrawer, GappedSquareModuleDrawer  # atau CircleModuleDrawer
+from qrcode.image.styles.colormasks import SolidFillColorMask
+from functools import lru_cache
+import httpx
+import cairosvg
+from qrcode.image.styledpil import StyledPilImage
+from qrcode.image.styles.moduledrawers import RoundedModuleDrawer
+from qrcode.image.styles.colormasks import SolidFillColorMask
+
+QR_LOGO_SVG_URL = (
+    "https://dashboardicons.com/pb/api/files/community_gallery/"
+    "3ld4e8r8j3r4lq3/lab_fst_base_hbe3mkhcuu.svg"
+)
+QR_LOGO_PNG_URL = "https://s3.sinflab.my.id/pintas-media-public/docs/tenants/fst-uinsa/web_assets/bc26b0e0-Logo-Putih-di-Latar-Putih.png"
+
+# @lru_cache(maxsize=1)
+# def _fetch_qr_logo_png(url: str = QR_LOGO_SVG_URL, size: int = 128) -> bytes | None:
+#     """Unduh SVG logo dari URL, konversi ke PNG transparan, dan cache di memori."""
+#     try:
+#         resp = httpx.get(url, timeout=5.0)
+#         resp.raise_for_status()
+#         return cairosvg.svg2png(bytestring=resp.content, output_width=size, output_height=size)
+#     except Exception:
+#         return None
+
+@lru_cache(maxsize=1)
+def _fetch_qr_logo_png(url: str = QR_LOGO_PNG_URL) -> bytes | None:
+    """Unduh logo PNG dari URL dan cache di memori."""
+    try:
+        resp = httpx.get(url, timeout=5.0)
+        resp.raise_for_status()
+        return resp.content
+    except Exception:
+        return None
 #: Lebar halaman A4 dalam poin.
 PAGE_WIDTH = 595
 #: Tinggi halaman A4 dalam poin.
@@ -57,11 +92,11 @@ FOOTER_BAND = 120
 #: ``position: fixed`` sehingga WeasyPrint mengulangnya di setiap halaman;
 #: ruang bawah halaman dibuat lebih besar supaya isi surat tidak menabrak
 #: pita tersebut.
-FOOTER_RESERVE_PT = 78
+FOOTER_RESERVE_PT = 75
 #: Ukuran QR di footer dalam poin (72 pt = 2,54 cm — minimum spesifikasi).
-FOOTER_QR_SIZE = 72
+FOOTER_QR_SIZE = 30
 #: Ukuran QR di footer dalam piksel CSS (96 px = 2,54 cm).
-FOOTER_QR_SIZE_PX = 96
+FOOTER_QR_SIZE_PX = 40
 #: Batas bawah area teks; di bawahnya berada footer.
 BODY_BOTTOM = MARGIN + FOOTER_BAND
 #: Jumlah baris teks per halaman.
@@ -108,8 +143,8 @@ def _length_to_pt(value: str, default: float = 56.0) -> float:
 
 #: Margin bawah halaman dalam poin — margin dikonfigurasi ditambah ruang
 #: untuk pita footer yang diulang di setiap halaman.
-PAGE_MARGIN_BOTTOM_PT = _length_to_pt(settings.LETTER_PAGE_MARGIN) + FOOTER_RESERVE_PT
-
+# PAGE_MARGIN_BOTTOM_PT = _length_to_pt(settings.LETTER_PAGE_MARGIN) + FOOTER_RESERVE_PT
+PAGE_MARGIN_BOTTOM_PT = 80.0
 #: Gaya dasar HTML surat. Dipakai untuk pratinjau di peramban maupun saat
 #: konversi ke PDF — gaya ini yang membuat kop, tabel, dan blok tanda tangan
 #: tetap rapi.
@@ -120,7 +155,9 @@ PAGE_MARGIN_BOTTOM_PT = _length_to_pt(settings.LETTER_PAGE_MARGIN) + FOOTER_RESE
 LETTER_STYLE = (
     "<style>"
     f"@page {{ size: A4; margin: {settings.LETTER_PAGE_MARGIN};"
-    f" margin-bottom: {PAGE_MARGIN_BOTTOM_PT:.1f}pt; }}"
+    f" margin-bottom: {PAGE_MARGIN_BOTTOM_PT:.1f}pt;"
+    " @bottom-center { content: element(letter-footer); width: 100%;"
+    " vertical-align: bottom; } }"
     f"body {{ font-family: '{settings.LETTER_FONT_FAMILY}', serif;"
     f" font-size: {settings.LETTER_FONT_SIZE};"
     f" line-height: {settings.LETTER_LINE_HEIGHT};"
@@ -145,30 +182,33 @@ LETTER_STYLE = (
     "table.sig { margin-top: 8pt; page-break-inside: avoid; }"
     "table.sig td { border: none; vertical-align: top; padding: 0 4pt; }"
     "h2 { text-align: center; margin: 6pt 0 3pt 0; }"
-    "/* Blok tanda tangan elektronik — disusun sebagai grid atau flexbox "
-    "agar jumlah kolom per baris bisa berbeda antar surat. */"
-    ".tte-block { margin-top: 12pt; page-break-inside: avoid;"
-    " column-gap: 12pt; row-gap: 18pt; }"
-    ".tte-block.tte-grid { display: grid; }"
+    "/* Blok tanda tangan elektronik — penuh 100% agar 2 TTE mentok kiri-kanan. */"
+    ".tte-block { margin-top: 10pt; page-break-inside: avoid; break-inside: avoid;"
+    " column-gap: 12pt; row-gap: 12pt; }"
+    ".tte-block.tte-grid { display: grid; width: 100%; }"
     ".tte-block.tte-flex { display: flex; flex-wrap: wrap;"
-    " justify-content: center; }"
+    " justify-content: space-between; width: 100%; }"
+    "table.tte-block { width: 100% !important; table-layout: fixed;"
+    " border-collapse: collapse; margin-top: 10pt; }"
+    "table.tte-block td { border: none; vertical-align: top; padding: 0; }"
     ".tte-cell { text-align: center; box-sizing: border-box; }"
     ".tte-label { font-size: 11pt; }"
     ".tte-where { font-size: 11pt; }"
-    ".tte-role { margin-top: 36pt; font-size: 11pt; }"
-    ".tte-sign { margin-top: 6pt; }"
+    ".tte-role { margin-top: 4pt; font-size: 11pt; }"
+    ".tte-sign { margin-top: 4pt; }"
     ".tte-sign img { display: block; margin: 0 auto; }"
-    ".tte-name { margin-top: 6pt; font-weight: bold; }"
-    ".tte-nip { font-size: 11pt; }"
+    ".tte-name { margin-top: 4pt; font-weight: bold; }"
+    ".tte-nip { font-size: 10pt; margin-top: 1pt; }"
     "/* Pita footer dokumen — tetap di setiap halaman. */"
-    ".letter-footer { position: fixed; left: 0; right: 0; bottom: 0;"
-    " border-top: 0.5pt solid #666; padding-top: 3pt; }"
+    ".letter-footer { position: running(letter-footer); width: 100%;"
+    " border-top: 0.5pt solid #666; padding-top: 4pt; padding-bottom: 4pt; }"
     ".letter-footer td { border: none; vertical-align: top; }"
     ".letter-footer-meta { font-size: 8pt; line-height: 1.35; }"
     ".letter-footer-note { font-size: 6pt; line-height: 1.2; }"
     ".letter-footer-qr img { display: block; }"
     "</style>"
 )
+
 
 _JINJA_ENV = Environment(
     loader=BaseLoader(),
@@ -320,23 +360,83 @@ def _image_token_key(line: str) -> str | None:
     return match.group(1) if match else None
 
 
-def qr_png_bytes(payload: str, *, box_size: int = 6, border: int = 2) -> bytes:
-    """Buat QR code dari ``payload`` sebagai PNG."""
+# def qr_png_bytes(payload: str, *, box_size: int = 6, border: int = 2) -> bytes:
+#     """Buat QR code transparan dengan sudut membulat sebagai PNG."""
+#     if not payload:
+#         raise PdfRenderError("Payload QR tidak boleh kosong.")
+#     code = qrcode.QRCode(
+#         version=None,
+#         error_correction=qrcode.constants.ERROR_CORRECT_H,  # lebih aman untuk scanner
+#         box_size=box_size,
+#         border=border,
+#     )
+#     code.add_data(payload)
+#     code.make(fit=True)
+
+#     # Buat gambar RGBA dengan background transparan
+#     image = code.make_image(
+#         image_factory=StyledPilImage,
+#         module_drawer=GappedSquareModuleDrawer(),
+#         color_mask=SolidFillColorMask(
+#             back_color=(255, 255, 255, 0),   # transparan penuh
+#             front_color=(15, 23, 42, 255),   # slate gelap (bisa diganti hitam (0, 0, 0, 255))
+#         ),
+#     )
+
+#     buffer = io.BytesIO()
+#     image.save(buffer, format="PNG")
+#     return buffer.getvalue()
+
+def qr_png_bytes(
+    payload: str,
+    *,
+    box_size: int = 8,
+    border: int = 2,
+    with_logo: bool = True,
+) -> bytes:
+    """Buat QR code transparan, modul & 3 sudut rounded, dengan logo SVG di tengah."""
     if not payload:
         raise PdfRenderError("Payload QR tidak boleh kosong.")
+
     code = qrcode.QRCode(
         version=None,
-        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        # Wajib HIGH (H) agar QR tetap terbaca walau bagian tengah tertutup logo
+        error_correction=qrcode.constants.ERROR_CORRECT_H,
         box_size=box_size,
         border=border,
     )
     code.add_data(payload)
     code.make(fit=True)
-    image = code.make_image(fill_color="black", back_color="white")
-    buffer = io.BytesIO()
-    image.save(buffer, format="PNG")
-    return buffer.getvalue()
 
+    qr_img = code.make_image(
+        image_factory=StyledPilImage,
+        module_drawer=RoundedModuleDrawer(),
+        eye_drawer=RoundedModuleDrawer(),  # <-- 3 tanda sudut ikut rounded
+        color_mask=SolidFillColorMask(
+            back_color=(255, 255, 255, 0),  # transparan
+            front_color=(15, 23, 42, 255),  # slate gelap (kontras aman)
+        ),
+    ).convert("RGBA")
+
+    if with_logo:
+        logo_bytes = _fetch_qr_logo_png()
+        if logo_bytes:
+            with Image.open(io.BytesIO(logo_bytes)) as logo:
+                logo = logo.convert("RGBA")
+                # Ukuran logo ~22% dari sisi QR agar tidak merusak keterbacaan
+                max_logo = int(min(qr_img.size) * 0.22)
+                logo.thumbnail((max_logo, max_logo), Image.Resampling.LANCZOS)
+
+                # Beri sedikit padding putih/bersih di bawah logo supaya kontras
+                pos = (
+                    (qr_img.width - logo.width) // 2,
+                    (qr_img.height - logo.height) // 2,
+                )
+                qr_img.paste(logo, pos, mask=logo)
+
+    buffer = io.BytesIO()
+    qr_img.save(buffer, format="PNG")
+    return buffer.getvalue()
 
 def validate_template(html_template: str) -> None:
     """Periksa sintaks template Jinja sebelum disimpan.
@@ -459,17 +559,26 @@ def render_html(
         "</td></tr></table>"
     )
     body_attrs = f' background="{background_data_uri}"' if background_data_uri else ""
-    background_style = (
-        f' style="background-image:url({background_data_uri});'
-        "background-repeat:no-repeat;background-position:center center;"
-        'background-size:cover;"'
+    page_bg_style = (
+        "<style>"
+        "@page {"
+        f" background-image: url('{background_data_uri}');"
+        " background-repeat: no-repeat;"
+        " background-position: center center;"
+        # Watermark dibuat sebagai PNG sepanjang satu halaman A4, jadi
+        # ``cover`` menempatkannya tepat di halaman — bukan dipotong
+        # mengikuti kotak isi yang lebih kecil.
+        " background-size: 220% auto;"
+        "}"
+        "</style>"
         if background_data_uri
         else ""
     )
+
     return (
         '<!doctype html><html lang="id"><head><meta charset="utf-8" />'
-        f"<title>Surat</title>{LETTER_STYLE}</head>"
-        f"<body{body_attrs}{background_style}>"
+        f"<title>Surat</title>{LETTER_STYLE}{page_bg_style}</head>"
+        f"<body{body_attrs}>"
         f"{header}{doc_control_html or ''}{body}{tte}{footer}"
         "</body></html>"
     )
