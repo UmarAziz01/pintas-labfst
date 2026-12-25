@@ -422,9 +422,7 @@ const updateCollapsed = useCallback(
                 <img
                   src="https://s3.sinflab.my.id/pintas-media-public/web-assets/tenants/fst-uinsa/illustration/5eca6aa6-lab-fst-base.png"
                   alt="Pintas"
-                  width={28}
-                  height={28}
-                  className="h-7 w-7 shrink-0"
+                  className="h-7 w-auto max-w-[36px] object-contain shrink-0"
                 />
                 <div className="flex flex-col min-w-0">
                   <div className="flex items-center gap-1.5">
@@ -469,11 +467,9 @@ const updateCollapsed = useCallback(
                 title="Buka sidebar (Ctrl + /)"
               >
                 <img
-                  src="/favicon.svg"
+                  src="https://s3.sinflab.my.id/pintas-media-public/web-assets/tenants/fst-uinsa/illustration/5eca6aa6-lab-fst-base.png"
                   alt="Pintas"
-                  width={24}
-                  height={24}
-                  className="h-6 w-6 shrink-0 transition-opacity duration-150 group-hover:opacity-0"
+                  className="h-6 w-auto max-w-[28px] object-contain shrink-0 transition-opacity duration-150 group-hover:opacity-0"
                 />
                 <PanelLeftOpen className="h-4 w-4 absolute text-primary opacity-0 transition-opacity duration-150 group-hover:opacity-100" />
               </button>
