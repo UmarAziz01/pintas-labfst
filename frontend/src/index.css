@@ -347,6 +347,18 @@ code {
   100% { transform: translateX(-50%); }
 }
 
+/* Equalizer mikrofon */
+@keyframes lab-voice-bar {
+  0%, 100% { transform: scaleY(0.3); }
+  50% { transform: scaleY(1); }
+}
+
+/* Progress bar overlay "membuka halaman" */
+@keyframes lab-launch-bar {
+  0% { transform: scaleX(0); }
+  100% { transform: scaleX(1); }
+}
+
 @keyframes lab-sheen {
   0% { transform: translateX(-120%) skewX(-18deg); }
   100% { transform: translateX(320%) skewX(-18deg); }
@@ -376,6 +388,14 @@ code {
 .animate-lab-drift { animation: lab-drift 18s ease-in-out infinite; }
 .animate-lab-pulse-ring { animation: lab-pulse-ring 3s ease-out infinite; }
 .animate-lab-marquee { animation: lab-marquee 40s linear infinite; }
+.animate-lab-voice-bar {
+  animation: lab-voice-bar 900ms ease-in-out infinite;
+  transform-origin: bottom;
+}
+.animate-lab-launch-bar {
+  animation: lab-launch-bar 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transform-origin: left;
+}
 
 /* Kilau melintas pada tombol/panel */
 .lab-sheen { position: relative; overflow: hidden; }
@@ -411,6 +431,8 @@ code {
   .animate-lab-drift,
   .animate-lab-pulse-ring,
   .animate-lab-marquee,
+  .animate-lab-voice-bar,
+  .animate-lab-launch-bar,
   .lab-sheen::after {
     animation: none;
   }
