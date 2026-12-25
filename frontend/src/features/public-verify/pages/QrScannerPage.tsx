@@ -122,7 +122,7 @@ export default function QrScannerPage() {
           </span>
         </div>
         <Button variant="outline" size="sm" render={<a href="/" />}>
-          <ArrowLeft className="h-4 w-4 mr-1.5" /> Kembali ke Beranda
+          <ArrowLeft className="h-4 w-4 mr-1.5" /> Kembali ke Halaman Utama
         </Button>
       </div>
 

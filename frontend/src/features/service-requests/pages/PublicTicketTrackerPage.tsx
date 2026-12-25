@@ -29,7 +29,7 @@ export default function PublicTicketTrackerPage() {
             // icon={Search}
           />
           <Button variant="outline" size="sm" render={<Link to="/" />}>
-            <ArrowLeft className="h-4 w-4 mr-1.5" /> Kembali ke Beranda
+            <ArrowLeft className="h-4 w-4 mr-1.5" /> Kembali ke Halaman Utama
           </Button>
         </div>
 

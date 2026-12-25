@@ -21,6 +21,8 @@ export interface OptionSelectProps {
   "aria-label"?: string
   /** Minimal jumlah opsi sebelum dropdown otomatis memakai kolom pencarian. */
   searchThreshold?: number
+  /** Ukuran kontrol. `lg` dipakai pada form publik agar lebih mudah diisi. */
+  size?: "sm" | "lg"
 }
 
 const POPUP_ANIMATION =
@@ -43,6 +45,7 @@ export function OptionSelect({
   className,
   "aria-label": ariaLabel,
   searchThreshold = 4,
+  size = "sm",
 }: OptionSelectProps) {
   const searchable = options.length > searchThreshold
 
@@ -57,6 +60,7 @@ export function OptionSelect({
         id={id}
         className={className}
         aria-label={ariaLabel}
+        size={size}
       />
     )
   }
@@ -71,6 +75,7 @@ export function OptionSelect({
       id={id}
       className={className}
       aria-label={ariaLabel}
+      size={size}
     />
   )
 }
@@ -86,6 +91,7 @@ function PlainOptionSelect({
   id,
   className,
   "aria-label": ariaLabel,
+  size = "sm",
 }: OptionSelectBaseProps) {
   // Nilai yang tidak ada di daftar tetap ditampilkan agar tidak hilang.
   const known = options.some((o) => o.value === value)
@@ -111,6 +117,7 @@ function PlainOptionSelect({
         aria-label={ariaLabel}
         className={cn(
           "flex h-8 w-full items-center justify-between gap-2 rounded-lg border border-input bg-background px-2.5 text-left text-xs transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
+          size === "lg" && "h-11 px-3 text-sm",
           className
         )}
       >
@@ -165,6 +172,7 @@ function SearchableOptionSelect({
   id,
   className,
   "aria-label": ariaLabel,
+  size = "sm",
 }: SearchableOptionSelectProps) {
   // Koleksi Combobox harus stabil; rebuild tiap render akan mereset teks pencarian.
   const signature = options.map((o) => `${o.value}|${o.label}`).join("||")
@@ -193,6 +201,7 @@ function SearchableOptionSelect({
       <Combobox.InputGroup
         className={cn(
           "relative flex h-8 w-full items-center rounded-lg border border-input bg-background transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
+          size === "lg" && "h-11",
           className
         )}
       >
@@ -201,7 +210,10 @@ function SearchableOptionSelect({
           id={id}
           aria-label={ariaLabel}
           placeholder={placeholder}
-          className="h-full w-full min-w-0 rounded-lg bg-transparent pl-7 pr-16 text-xs outline-none placeholder:text-muted-foreground"
+          className={cn(
+            "h-full w-full min-w-0 rounded-lg bg-transparent pl-7 pr-16 text-xs outline-none placeholder:text-muted-foreground",
+            size === "lg" && "text-sm"
+          )}
         />
         <div className="absolute right-1 flex h-full items-center gap-0.5">
           {value ? (

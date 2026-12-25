@@ -18,6 +18,7 @@ const DashboardPage = lazy(() => import("@/features/dashboard/pages/DashboardPag
 const PublicCalendarPage = lazy(
   () => import("@/features/public-verify/pages/PublicCalendarPage"),
 )
+const PublicLinkPage = lazy(() => import("@/features/service-requests/pages/PublicLinkServicePage"))
 const VerifyDocumentPage = lazy(
   () => import("@/features/public-verify/pages/VerifyDocumentPage"),
 )
@@ -155,6 +156,7 @@ export function AppRouter() {
 
           {/* Public routes (tanpa login) */}
           <Route path="/public/calendar" element={<PublicCalendarPage />} />
+          <Route path="/link" element={<PublicLinkPage />} />
           <Route path="/forms" element={<PublicServiceRequestPage />} />
           <Route path="/forms/:slug" element={<PublicServiceTypePage />} />
           <Route path="/public/track" element={<PublicTicketTrackerPage />} />

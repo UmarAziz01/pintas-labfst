@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Link, useParams } from "react-router-dom"
-import { ArrowLeft, Ticket } from "lucide-react"
+import { ArrowLeft } from "lucide-react"
 import { PageHeader } from "@/components/PageHeader"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -29,7 +29,7 @@ export default function PublicServiceTypePage() {
   if (!entry) {
     return (
       <div className="min-h-screen bg-white p-6 md:p-10 dark:bg-zinc-950">
-        <div className="mx-auto max-w-3xl space-y-6">
+        <div className="mx-auto max-w-4xl space-y-6">
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Layanan tidak ditemukan</CardTitle>
@@ -51,7 +51,7 @@ export default function PublicServiceTypePage() {
 
   return (
     <div className="min-h-screen bg-white p-6 md:p-10 dark:bg-zinc-950">
-      <div className="mx-auto max-w-3xl space-y-6">
+      <div className="mx-auto max-w-4xl space-y-6">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <PageHeader
             title={entry.title}
@@ -88,8 +88,8 @@ export default function PublicServiceTypePage() {
         ) : (
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Data Pengajuan {entry.title}</CardTitle>
-              <CardDescription>
+              <CardTitle className="text-lg">Data Pengajuan {entry.title}</CardTitle>
+              <CardDescription className="text-sm">
                 Isi data pemohon. Nomor surat terbit otomatis setelah pengajuan dikirim.
               </CardDescription>
             </CardHeader>

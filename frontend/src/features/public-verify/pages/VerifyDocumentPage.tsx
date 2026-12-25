@@ -224,7 +224,7 @@ export default function VerifyDocumentPage() {
               render={<Link to="/" />}
             >
               <ArrowLeft className="h-4 w-4 mr-1.5 shrink-0" />
-              <span>Kembali ke Beranda</span>
+              <span>Kembali ke Halaman Utama</span>
             </Button>
           </div>
         </CardContent>

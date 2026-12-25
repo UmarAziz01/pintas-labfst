@@ -24,6 +24,7 @@ import {
   type ServiceCategory,
 } from "@/features/service-requests/api/useServiceRequests"
 import { apiClient } from "@/core/api/client"
+import { cn } from "cn"
 
 interface MemberDraft {
   name: string
@@ -52,14 +53,48 @@ const CLEARANCE_PURPOSE_OPTIONS: { value: string; label: string }[] = [
 
 const YEAR = new Date().getFullYear()
 
+/**
+ * Kontrol form publik sengaja dibuat lebih besar dari form admin —
+ * pemohon mengisi dari HP tanpa login, jadi target sentuh harus lega.
+ */
+const FIELD = "h-11 text-base md:text-base"
+/** Label field form publik. */
+const LABEL = "text-sm font-medium"
+
 /** Penanda field yang terisi otomatis dari lookup NIM. */
 function AutoFilledBadge() {
   return (
-    <Badge variant="secondary" className="mt-1 bg-teal-100 text-teal-800">
+    <Badge variant="secondary" className="shrink-0 bg-teal-100 text-teal-800">
       Terisi otomatis
     </Badge>
   )
 }
+
+/**
+ * Baris label form: label di kiri, penanda "Terisi otomatis" di sampingnya
+ * — bukan di bawah field, supaya isian otomatis langsung terlihat.
+ */
+function FieldLabel({
+  htmlFor,
+  autoFilled,
+  children,
+}: {
+  htmlFor: string
+  autoFilled?: boolean
+  children: React.ReactNode
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <Label htmlFor={htmlFor} className={LABEL}>
+        {children}
+      </Label>
+      {autoFilled && <AutoFilledBadge />}
+    </div>
+  )
+}
+
+/** Field yang terisi otomatis diberi sorotan tipis agar jelas berbeda. */
+const FIELD_AUTO = "border-teal-300 bg-teal-50/50"
 
 /**
  * Form pengajuan layanan tanpa login.
@@ -557,24 +592,26 @@ export function PublicServiceRequestForm({
       </div>
 
       {!lockedService && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <Label htmlFor="form-category" className="text-xs">
+        <div className="grid grid-cols-1 gap-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="form-category" className={LABEL}>
               Kategori Pemohon *
             </Label>
             <OptionSelect
               id="form-category"
+              size="lg"
               value={category}
               onChange={(v) => handleCategoryChange(v as ServiceCategory)}
               options={CATEGORY_OPTIONS}
             />
           </div>
-          <div className="space-y-1">
-            <Label htmlFor="form-service-type" className="text-xs">
+          <div className="space-y-1.5">
+            <Label htmlFor="form-service-type" className={LABEL}>
               Jenis Layanan &amp; Kode Surat *
             </Label>
             <OptionSelect
               id="form-service-type"
+              size="lg"
               value={serviceTypeId}
               onChange={setServiceTypeId}
               options={serviceOptions}
@@ -595,22 +632,11 @@ export function PublicServiceRequestForm({
         </span>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="space-y-1">
-          <Label htmlFor="form-applicant-name" className="text-xs">
-            Nama Pemohon *
-          </Label>
-          <Input
-            id="form-applicant-name"
-            value={applicantName}
-            onChange={(e) => setManualName(e.target.value)}
-            placeholder="Nama lengkap..."
-            required
-          />
-          {autoFilled.name && <AutoFilledBadge />}
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="form-applicant-id" className="text-xs">
+      {/* Identitas pemohon — NIM didahulukan karena seluruh isian lain
+          terisi otomatis dari hasil lookup NIM. */}
+      <div className="space-y-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="form-applicant-id" className={LABEL}>
             NIM / NIP / ID Mitra *
           </Label>
           <Input
@@ -619,7 +645,12 @@ export function PublicServiceRequestForm({
             onChange={(e) => setApplicantId(e.target.value)}
             placeholder="Contoh: 09010623014"
             required
+            className={FIELD}
           />
+          <p className="text-xs text-muted-foreground">
+            Isi NIM/NIP lebih dulu — nama, email, no. HP, angkatan, dan program
+            studi terisi otomatis bila data pemohon sudah terdaftar.
+          </p>
           {identityQ.isFetching && (
             <p className="text-[11px] text-muted-foreground">Mencari data pemohon...</p>
           )}
@@ -629,29 +660,44 @@ export function PublicServiceRequestForm({
             </p>
           )}
         </div>
-        <div className="space-y-1">
-          <Label htmlFor="form-applicant-batch" className="text-xs">
+
+        <div className="space-y-1.5">
+          <FieldLabel htmlFor="form-applicant-name" autoFilled={autoFilled.name}>
+            Nama Pemohon *
+          </FieldLabel>
+          <Input
+            id="form-applicant-name"
+            value={applicantName}
+            onChange={(e) => setManualName(e.target.value)}
+            placeholder="Nama lengkap..."
+            required
+            className={cn(FIELD, autoFilled.name && FIELD_AUTO)}
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <FieldLabel htmlFor="form-applicant-batch" autoFilled={autoFilled.batch}>
             Angkatan / Instansi *
-          </Label>
+          </FieldLabel>
           <Input
             id="form-applicant-batch"
             value={applicantBatch}
             onChange={(e) => setManualBatch(e.target.value)}
             placeholder="2023 / PT. Mitra"
             required
+            className={cn(FIELD, autoFilled.batch && FIELD_AUTO)}
           />
-          {autoFilled.batch && <AutoFilledBadge />}
         </div>
-      </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {category === "internal" ? (
-          <div className="space-y-1">
-            <Label htmlFor="form-applicant-program" className="text-xs">
+          <div className="space-y-1.5">
+            <FieldLabel htmlFor="form-applicant-program" autoFilled={autoFilled.program}>
               Program Studi *
-            </Label>
+            </FieldLabel>
             <OptionSelect
               id="form-applicant-program"
+              size="lg"
+              className={cn(autoFilled.program && FIELD_AUTO)}
               value={programStudi?.value ?? ""}
               onChange={(v) => {
                 const known = studyProgramOptions.find((o) => o.value === v)
@@ -664,11 +710,10 @@ export function PublicServiceRequestForm({
                 studyProgramsQ.isLoading ? "Memuat program studi..." : "Pilih program studi"
               }
             />
-            {autoFilled.program && <AutoFilledBadge />}
           </div>
         ) : (
-          <div className="space-y-1">
-            <Label htmlFor="form-applicant-org" className="text-xs">
+          <div className="space-y-1.5">
+            <Label htmlFor="form-applicant-org" className={LABEL}>
               Asal Instansi / Unit Kerja *
             </Label>
             <Input
@@ -677,37 +722,40 @@ export function PublicServiceRequestForm({
               onChange={(e) => setApplicantOrg(e.target.value)}
               placeholder="PT. Mitra / Instansi Luar"
               required
+              className={FIELD}
             />
           </div>
         )}
-        <div className="space-y-1">
-          <Label htmlFor="form-applicant-email" className="text-xs">
+
+        <div className="space-y-1.5">
+          <FieldLabel htmlFor="form-applicant-email" autoFilled={autoFilled.email}>
             Email (opsional)
-          </Label>
+          </FieldLabel>
           <Input
             id="form-applicant-email"
             type="email"
             value={applicantEmail}
             onChange={(e) => setManualEmail(e.target.value)}
             placeholder="nama@contoh.id"
+            className={cn(FIELD, autoFilled.email && FIELD_AUTO)}
           />
-          {autoFilled.email && <AutoFilledBadge />}
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             Untuk anggota yang sudah login, yang tampil hanya email utama. Notifikasi
             tetap dikirim ke semua alamat yang dicentang di halaman profil.
           </p>
         </div>
-        <div className="space-y-1">
-          <Label htmlFor="form-applicant-phone" className="text-xs">
+
+        <div className="space-y-1.5">
+          <FieldLabel htmlFor="form-applicant-phone" autoFilled={autoFilled.phone}>
             No. HP / Telepon (opsional)
-          </Label>
+          </FieldLabel>
           <Input
             id="form-applicant-phone"
             value={applicantPhone}
             onChange={(e) => setManualPhone(e.target.value)}
             placeholder="08xx-xxxx-xxxx"
+            className={cn(FIELD, autoFilled.phone && FIELD_AUTO)}
           />
-          {autoFilled.phone && <AutoFilledBadge />}
         </div>
       </div>
 
@@ -719,7 +767,7 @@ export function PublicServiceRequestForm({
             </Label>
             <Button
               type="button"
-              size="sm"
+              size="lg"
               onClick={() => setMembers((prev) => [...prev, { name: "", member_id: "" }])}
             >
               <Plus className="h-4 w-4" />
@@ -732,9 +780,10 @@ export function PublicServiceRequestForm({
             </p>
           )}
           {members.map((member, index) => (
-            <div key={index} className="flex items-end gap-2">
-              <div className="flex-1 space-y-1">
+            <div key={index} className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <div className="flex-1 space-y-1.5">
                 <Input
+                  className={FIELD}
                   value={member.name}
                   onChange={(e) =>
                     setMembers((prev) =>
@@ -744,8 +793,9 @@ export function PublicServiceRequestForm({
                   placeholder="Nama anggota"
                 />
               </div>
-              <div className="flex-1 space-y-1">
+              <div className="flex-1 space-y-1.5">
                 <Input
+                  className={FIELD}
                   value={member.member_id}
                   onChange={(e) =>
                     setMembers((prev) =>
@@ -759,14 +809,15 @@ export function PublicServiceRequestForm({
               </div>
               <Button
                 type="button"
-                size="icon-sm"
+                size="icon-lg"
+                className="size-11"
                 variant="ghost"
                 onClick={() =>
                   setMembers((prev) => prev.filter((_, i) => i !== index))
                 }
                 aria-label="Hapus anggota"
               >
-                <Trash2 className="h-4 w-4" />
+                <Trash2 className="h-5 w-5" />
               </Button>
             </div>
           ))}
@@ -774,13 +825,14 @@ export function PublicServiceRequestForm({
       )}
 
       {isPracticum && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <Label htmlFor="form-practicum-program" className="text-xs">
+        <div className="grid grid-cols-1 gap-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="form-practicum-program" className={LABEL}>
               Program Studi Praktikum
             </Label>
             <OptionSelect
               id="form-practicum-program"
+              size="lg"
               value={practicumProgramId}
               onChange={(v) => {
                 setPracticumProgramId(v)
@@ -794,12 +846,13 @@ export function PublicServiceRequestForm({
               }
             />
           </div>
-          <div className="space-y-1">
-            <Label htmlFor="form-practicum-course" className="text-xs">
+          <div className="space-y-1.5">
+            <Label htmlFor="form-practicum-course" className={LABEL}>
               Judul Acara Praktikum
             </Label>
             <OptionSelect
               id="form-practicum-course"
+              size="lg"
               value={practicumCourseId}
               onChange={setPracticumCourseId}
               options={practicumCourseOptions}
@@ -817,12 +870,13 @@ export function PublicServiceRequestForm({
       )}
 
       {isClearance && (
-        <div className="space-y-1">
-          <Label htmlFor="form-clearance-purpose" className="text-xs">
+        <div className="space-y-1.5">
+          <Label htmlFor="form-clearance-purpose" className={LABEL}>
             Keperluan Surat *
           </Label>
           <OptionSelect
             id="form-clearance-purpose"
+            size="lg"
             value={clearancePurpose}
             onChange={setClearancePurpose}
             options={CLEARANCE_PURPOSE_OPTIONS}
@@ -831,9 +885,9 @@ export function PublicServiceRequestForm({
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="space-y-1">
-          <Label htmlFor="form-title" className="text-xs">
+      <div className="grid grid-cols-1 gap-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="form-title" className={LABEL}>
             {isClearance ? "Judul Kegiatan *" : "Mata Kuliah / Judul Acara / Penelitian *"}
           </Label>
           <Input
@@ -842,21 +896,23 @@ export function PublicServiceRequestForm({
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Judul praktikum, riset, atau kegiatan..."
             required
+            className={FIELD}
           />
         </div>
-        <div className="space-y-1">
-          <Label htmlFor="form-verifier" className="text-xs">
+        <div className="space-y-1.5">
+          <Label htmlFor="form-verifier" className={LABEL}>
             Dosen Pengampu / Pembimbing / Kalab
           </Label>
           <OptionSelect
             id="form-verifier"
+            size="lg"
             value={verifierId}
             onChange={handleVerifierPick}
             options={verifierOptions}
             placeholder={verifiersQ.isLoading ? "Memuat verifikator..." : "Pilih verifikator"}
           />
           {selectedVerifier && (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {[selectedVerifier.nip ? `NIP ${selectedVerifier.nip}` : null, selectedVerifier.email]
                 .filter(Boolean)
                 .join(" • ")}
@@ -866,20 +922,21 @@ export function PublicServiceRequestForm({
       </div>
 
       {requiresSchedule && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="space-y-1">
-            <Label htmlFor="form-room" className="text-xs">
+        <div className="grid grid-cols-1 gap-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="form-room" className={LABEL}>
               Ruang Lab / Lokasi *
             </Label>
             <OptionSelect
               id="form-room"
+              size="lg"
               value={roomId}
               onChange={setRoomId}
               options={roomOptions}
             />
           </div>
-          <div className="space-y-1">
-            <Label htmlFor="form-date" className="text-xs">
+          <div className="space-y-1.5">
+            <Label htmlFor="form-date" className={LABEL}>
               Tanggal Kegiatan *
             </Label>
             <Input
@@ -888,22 +945,25 @@ export function PublicServiceRequestForm({
               value={scheduledDate}
               onChange={(e) => setScheduledDate(e.target.value)}
               required
+              className={FIELD}
             />
           </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Jam Kegiatan *</Label>
-            <div className="flex items-center gap-1">
+          <div className="space-y-1.5">
+            <Label className={LABEL}>Jam Kegiatan *</Label>
+            <div className="flex items-center gap-2">
               <Input
                 type="time"
                 value={scheduledStart}
                 onChange={(e) => setScheduledStart(e.target.value)}
                 aria-label="Jam mulai"
+                className={FIELD}
               />
               <Input
                 type="time"
                 value={scheduledEnd}
                 onChange={(e) => setScheduledEnd(e.target.value)}
                 aria-label="Jam selesai"
+                className={FIELD}
               />
             </div>
           </div>
@@ -926,19 +986,21 @@ export function PublicServiceRequestForm({
             </p>
           )}
           {items.map((row, index) => (
-            <div key={index} className="flex items-end gap-2">
+            <div key={index} className="flex flex-col gap-2 sm:flex-row sm:items-end">
               <div className="flex-1">
                 <OptionSelect
+                  size="lg"
                   value={row.asset_item_id}
                   onChange={(v) => handleAssetPick(v, index)}
                   options={assetOptions}
                   placeholder="Pilih alat dari inventaris"
                 />
               </div>
-              <div className="w-24 space-y-1">
+              <div className="w-full space-y-1.5 sm:w-32">
                 <Input
                   type="number"
                   min={1}
+                  className={FIELD}
                   value={row.quantity}
                   onChange={(e) =>
                     setItems((prev) =>
@@ -950,18 +1012,19 @@ export function PublicServiceRequestForm({
               </div>
               <Button
                 type="button"
-                size="icon-sm"
+                size="icon-lg"
+                className="size-11"
                 variant="ghost"
                 onClick={() => setItems((prev) => prev.filter((_, i) => i !== index))}
                 aria-label="Hapus alat"
               >
-                <Trash2 className="h-4 w-4" />
+                <Trash2 className="h-5 w-5" />
               </Button>
             </div>
           ))}
           <Button
             type="button"
-            size="sm"
+            size="lg"
             variant="outline"
             onClick={() =>
               setItems((prev) => [
@@ -976,8 +1039,8 @@ export function PublicServiceRequestForm({
         </div>
       )}
 
-      <div className="flex items-center justify-end gap-2.5 border-t pt-2">
-        <Button type="submit" disabled={submit.isPending || !serviceTypeId}>
+      <div className="flex items-center justify-end gap-2.5 border-t pt-4">
+        <Button type="submit" size="lg" className="h-11 px-6 text-base" disabled={submit.isPending || !serviceTypeId}>
           {submit.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
           Kirim Pengajuan &amp; Terbitkan Bukti
         </Button>

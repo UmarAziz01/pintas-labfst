@@ -15,7 +15,7 @@ export default function LabStructurePage() {
             to="/"
             className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 hover:bg-white/25 backdrop-blur-sm px-3 py-1.5 text-xs font-medium text-white transition-colors mb-5"
           >
-            <ArrowLeft className="h-3.5 w-3.5" /> Kembali ke Beranda
+            <ArrowLeft className="h-3.5 w-3.5" /> Kembali ke Halaman Utama
           </Link>
 
           <div className="max-w-3xl space-y-2">
