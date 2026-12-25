@@ -43,6 +43,7 @@ TYPE_STRING_LIST = "string_list"
 # --------------------------------------------------------------------------
 
 GROUP_APP = "Aplikasi"
+GROUP_LAB_SERVICES = "Layanan Laboratorium"
 GROUP_LOGIN = "Halaman Login"
 GROUP_SSO = "Single Sign-On"
 GROUP_LOGGING = "Logging"
@@ -53,6 +54,7 @@ GROUP_BACKEND_ENV = "Env Backend"
 
 GROUP_ORDER: tuple[str, ...] = (
     GROUP_APP,
+    GROUP_LAB_SERVICES,
     GROUP_LOGIN,
     GROUP_SSO,
     GROUP_LOGGING,
@@ -64,6 +66,7 @@ GROUP_ORDER: tuple[str, ...] = (
 
 GROUP_LABELS: dict[str, str] = {
     GROUP_APP: "Identitas Aplikasi",
+    GROUP_LAB_SERVICES: "Layanan Laboratorium",
     GROUP_LOGIN: "Halaman Login",
     GROUP_SSO: "Single Sign-On",
     GROUP_LOGGING: "Logging",
@@ -312,6 +315,103 @@ def _build_registry() -> dict[str, SettingSpec]:
             live=False,
             env="DEBUG",
             description="Mengaktifkan traceback & dokumentasi API. Perubahan butuh restart.",
+        )
+    )
+
+    # ----------------------------------------------- Layanan Laboratorium
+    add(
+        SettingSpec(
+            key="lab.additional.enabled",
+            label="Alur Tambahan Alat/Bahan",
+            group=GROUP_LAB_SERVICES,
+            type=TYPE_BOOL,
+            tenant_overridable=True,
+            live=True,
+            default=True,
+            description=(
+                "Mengaktifkan formulir penambahan alat/bahan pasca pengajuan disetujui. "
+                "Bila nonaktif, tautan tambahan tidak dikirim pada email persetujuan."
+            ),
+        )
+    )
+    add(
+        SettingSpec(
+            key="lab.additional.max_items",
+            label="Maks. Item Tambahan per Tiket",
+            group=GROUP_LAB_SERVICES,
+            type=TYPE_INT,
+            tenant_overridable=True,
+            live=True,
+            default=10,
+            description="Jumlah maksimum baris alat/bahan tambahan dalam satu pengajuan tambahan.",
+        )
+    )
+    add(
+        SettingSpec(
+            key="lab.additional.max_revisions",
+            label="Maks. Revisi Tambahan",
+            group=GROUP_LAB_SERVICES,
+            type=TYPE_INT,
+            tenant_overridable=True,
+            live=True,
+            default=5,
+            description="Jumlah maksimum kali penambahan alat/bahan pada satu tiket.",
+        )
+    )
+    add(
+        SettingSpec(
+            key="lab.additional.require_stock",
+            label="Periksa Stok",
+            group=GROUP_LAB_SERVICES,
+            type=TYPE_BOOL,
+            tenant_overridable=True,
+            live=True,
+            default=True,
+            description=(
+                "Bila aktif, penambahan yang stoknya habis ditolak otomatis dan tiket "
+                "tetap terbuka untuk konfirmasi ulang oleh staf."
+            ),
+        )
+    )
+    add(
+        SettingSpec(
+            key="lab.additional.notify_roles",
+            label="Peran yang Diberitahu",
+            group=GROUP_LAB_SERVICES,
+            type=TYPE_STRING_LIST,
+            tenant_overridable=True,
+            live=True,
+            default=["staff_lab", "aslab"],
+            description=(
+                "Peran yang menerima pemberitahuan saat penambahan ditolak karena stok habis."
+            ),
+        )
+    )
+    add(
+        SettingSpec(
+            key="lab.additional.deadline_hours",
+            label="Batas Waktu Tambahan (jam)",
+            group=GROUP_LAB_SERVICES,
+            type=TYPE_INT,
+            tenant_overridable=True,
+            live=True,
+            default=72,
+            description=(
+                "Penambahan alat/bahan hanya boleh diajukan paling lambat combien jam "
+                "sebelum jadwal penggunaan. 0 berarti tanpa batas."
+            ),
+        )
+    )
+    add(
+        SettingSpec(
+            key="lab.additional.max_upload_mb",
+            label="Maks. Lampiran Tambahan (MB)",
+            group=GROUP_LAB_SERVICES,
+            type=TYPE_INT,
+            tenant_overridable=True,
+            live=True,
+            default=10,
+            description="Batas ukuran berkas yang dilampirkan pada formulir tambahan.",
         )
     )
 
