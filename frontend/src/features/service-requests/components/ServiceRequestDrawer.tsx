@@ -41,6 +41,8 @@ import {
 } from "@/features/service-requests/lib/status"
 import { hasPermission } from "@/core/auth/navigation"
 import { useEffectivePermissions } from "@/core/auth/useEffectivePermissions"
+import { normalizeApiError } from "@/core/api/errorHandler"
+import { useFeedbackStore } from "@/core/feedback/feedbackStore"
 
 /** Alasan penolakan cepat sesuai rancangan di ref.html. */
 const REJECTION_QUICK_CHIPS = [
@@ -48,11 +50,6 @@ const REJECTION_QUICK_CHIPS = [
   "Alat / Bahan Tidak Tersedia",
   "Nomor / Format Surat Tidak Valid",
   "Judul / Proposal Perlu Revisi",
-]
-
-const RETURN_COMPLETENESS_OPTIONS = [
-  { value: "returned_complete", label: "Dikembalikan Lengkap" },
-  { value: "returned_incomplete", label: "Dikembalikan Belum Lengkap" },
 ]
 
 const RETURN_CONDITION_OPTIONS = [
@@ -91,15 +88,22 @@ export function ServiceRequestDrawer({
   const addItem = useAddServiceRequestItem()
   const completePracticum = useCompletePracticum()
   const addNote = useAddTimelineNote()
+  // Hook selalu dipanggil sebelum return awal supaya urutan hooks tetap sama
+  // saat detail tiket belum termuat.
+  const pushToast = useFeedbackStore((state) => state.pushToast)
 
   const [rejectOpen, setRejectOpen] = useState(false)
   const [rejectReason, setRejectReason] = useState("")
   const [cancelNote, setCancelNote] = useState("")
   const [extraMaterial, setExtraMaterial] = useState("")
-  const [returnCompleteness, setReturnCompleteness] = useState("returned_complete")
   const [returnCondition, setReturnCondition] = useState("good")
   const [returnNote, setReturnNote] = useState("")
   const [noteText, setNoteText] = useState("")
+  // Jumlah yang diserahkan / dikembalikan pada sesi ini, per item.
+  const [pickupQty, setPickupQty] = useState<Record<string, number>>({})
+  const [pickupNote, setPickupNote] = useState("")
+  const [returnQty, setReturnQty] = useState<Record<string, number>>({})
+  const [returnItemCondition, setReturnItemCondition] = useState<Record<string, string>>({})
 
   // Reset form setiap kali drawer dibuka atau tiket yang ditampilkan
   // berganti. Penyesuaian state dilakukan saat render (bukan di dalam efek)
@@ -115,10 +119,13 @@ export function ServiceRequestDrawer({
       setRejectReason("")
       setCancelNote("")
       setExtraMaterial("")
-      setReturnCompleteness("returned_complete")
       setReturnCondition("good")
       setReturnNote("")
       setNoteText("")
+      setPickupQty({})
+      setPickupNote("")
+      setReturnQty({})
+      setReturnItemCondition({})
     }
   }
 
@@ -168,14 +175,102 @@ export function ServiceRequestDrawer({
     setExtraMaterial("")
   }
 
+  /** Barang yang masih belum diserahkan ke pemohon. */
+  const pendingPickupItems = request.items.filter(
+    (item) => item.quantity - item.released_qty > 0,
+  )
+  /** Barang yang masih dipegang pemohon dan belum dikembalikan. */
+  const outstandingItems = request.items.filter(
+    (item) => item.released_qty - item.returned_qty > 0,
+  )
+
+  const handlePickup = async () => {
+    const entries = pendingPickupItems
+      .map((item) => ({ item_id: item.id, quantity: pickupQty[item.id] ?? 0 }))
+      .filter((entry) => entry.quantity > 0)
+    if (entries.length === 0) {
+      pushToast({
+        severity: "warning",
+        title: "Belum ada barang dipilih",
+        message: "Isi jumlah barang yang diserahkan terlebih dahulu.",
+      })
+      return
+    }
+    try {
+      await pickup.mutateAsync({
+        id: request.id,
+        note: pickupNote.trim() || null,
+        items: entries,
+      })
+      setPickupQty({})
+      setPickupNote("")
+      pushToast({
+        severity: "success",
+        title: "Serah terima dicatat",
+        message: `${entries.length} jenis barang diserahkan ke pemohon.`,
+      })
+    } catch (error) {
+      const normalized = normalizeApiError(error)
+      pushToast({
+        severity: "error",
+        title: "Serah terima gagal",
+        message: normalized.message,
+      })
+    }
+  }
+
   const handleReturn = async () => {
-    await doReturn.mutateAsync({
-      id: request.id,
-      completeness: returnCompleteness as "returned_complete" | "returned_incomplete",
-      condition: returnCondition as "good" | "light_damage" | "heavy_damage" | "lost",
-      note: returnNote.trim() || null,
-    })
-    setReturnNote("")
+    const entries = outstandingItems
+      .map((item) => ({
+        item_id: item.id,
+        returned_qty: returnQty[item.id] ?? 0,
+        condition: returnItemCondition[item.id] ?? returnCondition,
+      }))
+      .filter((entry) => entry.returned_qty > 0)
+    if (entries.length === 0) {
+      pushToast({
+        severity: "warning",
+        title: "Belum ada barang dikembalikan",
+        message: "Isi jumlah barang yang dikembalikan terlebih dahulu.",
+      })
+      return
+    }
+    // Kelengkapan dihitung dari sisa barang di tangan pemohon.
+    const remaining = outstandingItems.reduce(
+      (total, item) => total + Math.max(0, item.released_qty - item.returned_qty - (returnQty[item.id] ?? 0)),
+      0,
+    )
+    const completeness = remaining === 0 ? "returned_complete" : "returned_incomplete"
+    try {
+      await doReturn.mutateAsync({
+        id: request.id,
+        completeness,
+        condition: returnCondition as "good" | "light_damage" | "heavy_damage" | "lost",
+        note: returnNote.trim() || null,
+        items: entries.map((entry) => ({
+          ...entry,
+          condition: entry.condition as "good" | "light_damage" | "heavy_damage" | "lost",
+        })),
+      })
+      setReturnQty({})
+      setReturnItemCondition({})
+      setReturnNote("")
+      pushToast({
+        severity: "success",
+        title: "Pengembalian dicatat",
+        message:
+          completeness === "returned_complete"
+            ? "Seluruh alat sudah kembali dan tanggungan diselesaikan."
+            : "Pengembalian sebagian dicatat; sisa alat masih dipinjam.",
+      })
+    } catch (error) {
+      const normalized = normalizeApiError(error)
+      pushToast({
+        severity: "error",
+        title: "Pengembalian gagal",
+        message: normalized.message,
+      })
+    }
   }
 
   return (
@@ -375,6 +470,13 @@ export function ServiceRequestDrawer({
                           {item.unit_condition ?? "Belum dicek"}
                         </strong>
                       </div>
+                      <div className="mt-0.5 text-[11px] text-muted-foreground">
+                        Diserah: {item.released_qty} • Dikembalikan:{" "}
+                        {item.returned_qty}
+                        {(item.locked_units ?? []).length > 0
+                          ? ` • Unit terkunci: ${(item.locked_units ?? []).length}`
+                          : ""}
+                      </div>
                     </div>
                     <Badge variant="outline" className="shrink-0">
                       {item.status}
@@ -485,26 +587,104 @@ export function ServiceRequestDrawer({
               </div>
             )}
 
-            {isApproved && hasTools && request.pickup_status === "not_taken" && canHandover && (
-              <div className="space-y-2 rounded-xl border bg-muted/30 p-4">
+            {isApproved && hasTools && request.pickup_status !== "taken" && canHandover && (
+              <div className="space-y-3 rounded-xl border bg-muted/30 p-4">
                 <div className="text-xs font-semibold">Serah Terima Alat / Bahan (Aslab)</div>
                 <p className="text-[11px] text-muted-foreground">
-                  Ubah status menjadi <strong>Sudah Diambil</strong> saat pemohon menerima
-                  alat di lab (otomatis memperbarui kolom Sedang Dipinjam di Inventaris).
+                  Serahkan per barang: isi jumlah yang diterima pemohon. Barang bisa
+                  diambil satu per satu atau sekaligus. Unit inventaris yang sudah
+                  terkunci otomatis ditandai <strong>Sedang Dipinjam</strong>.
                 </p>
-                <Button
-                  size="sm"
-                  onClick={() => void pickup.mutateAsync({ id: request.id })}
-                  disabled={busy}
-                >
-                  <PackageCheck className="h-4 w-4" />
-                  Serahkan Alat → Sudah Diambil
-                </Button>
+                {pendingPickupItems.length === 0 ? (
+                  <p className="text-[11px] italic text-muted-foreground">
+                    Semua barang sudah diserahkan.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {pendingPickupItems.map((item) => {
+                      const remaining = item.quantity - item.released_qty
+                      const value = pickupQty[item.id] ?? 0
+                      return (
+                        <div
+                          key={item.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background p-2.5 text-xs"
+                        >
+                          <div className="min-w-[140px] flex-1">
+                            <div className="font-medium">{item.item_name}</div>
+                            <div className="text-[11px] text-muted-foreground">
+                              Diminta {item.quantity} • Sudah diserah {item.released_qty} •
+                              Sisa {remaining}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Input
+                              type="number"
+                              min={0}
+                              max={remaining}
+                              value={value}
+                              onChange={(e) =>
+                                setPickupQty((prev) => ({
+                                  ...prev,
+                                  [item.id]: Math.max(
+                                    0,
+                                    Math.min(remaining, Number(e.target.value) || 0),
+                                  ),
+                                }))
+                              }
+                              className="h-8 w-20 text-xs"
+                            />
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              type="button"
+                              className="h-8"
+                              onClick={() =>
+                                setPickupQty((prev) => ({
+                                  ...prev,
+                                  [item.id]: remaining,
+                                }))
+                              }
+                            >
+                              Semua
+                            </Button>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+                <Textarea
+                  rows={2}
+                  value={pickupNote}
+                  onChange={(e) => setPickupNote(e.target.value)}
+                  placeholder="Catatan serah terima (opsional)"
+                  className="text-xs"
+                />
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" onClick={() => void handlePickup()} disabled={busy}>
+                    <PackageCheck className="h-4 w-4" />
+                    Simpan Serah Terima
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => {
+                      const all: Record<string, number> = {}
+                      pendingPickupItems.forEach((item) => {
+                        all[item.id] = item.quantity - item.released_qty
+                      })
+                      setPickupQty(all)
+                    }}
+                  >
+                    Serahkan Semua
+                  </Button>
+                </div>
               </div>
             )}
 
             {isApproved &&
-              request.pickup_status === "taken" &&
+              request.pickup_status !== "taken" &&
               request.return_status !== "returned_complete" &&
               canRevise && (
                 <div className="space-y-2.5 rounded-xl border bg-muted/30 p-4">
@@ -531,30 +711,77 @@ export function ServiceRequestDrawer({
 
             {isApproved &&
               hasTools &&
-              request.pickup_status === "taken" &&
+              outstandingItems.length > 0 &&
               request.return_status !== "returned_complete" &&
               canHandover && (
                 <div className="space-y-3 rounded-xl border bg-background p-4">
                   <div className="text-xs font-semibold">
                     Pengecekan Pengembalian Alat &amp; Tanggungan
                   </div>
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    <div className="space-y-1">
-                      <Label className="text-[11px]">Kelengkapan Pengembalian</Label>
-                      <OptionSelect
-                        value={returnCompleteness}
-                        onChange={setReturnCompleteness}
-                        options={RETURN_COMPLETENESS_OPTIONS}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-[11px]">Kondisi Fisik Alat</Label>
-                      <OptionSelect
-                        value={returnCondition}
-                        onChange={setReturnCondition}
-                        options={RETURN_CONDITION_OPTIONS}
-                      />
-                    </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Catat jumlah alat yang kembali per barang dan kondisi fisiknya.
+                    Kelengkapan dihitung otomatis dari sisa alat yang masih dipinjam.
+                  </p>
+                  <div className="space-y-2">
+                    {outstandingItems.map((item) => {
+                      const outstanding = item.released_qty - item.returned_qty
+                      const value = returnQty[item.id] ?? 0
+                      const condition = returnItemCondition[item.id] ?? returnCondition
+                      return (
+                        <div
+                          key={item.id}
+                          className="space-y-2 rounded-lg border bg-muted/20 p-2.5 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-[140px] flex-1">
+                              <div className="font-medium">{item.item_name}</div>
+                              <div className="text-[11px] text-muted-foreground">
+                                Dipinjam {item.released_qty} • Sudah kembali{" "}
+                                {item.returned_qty} • Sisa {outstanding}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <Input
+                                type="number"
+                                min={0}
+                                max={outstanding}
+                                value={value}
+                                onChange={(e) =>
+                                  setReturnQty((prev) => ({
+                                    ...prev,
+                                    [item.id]: Math.max(
+                                      0,
+                                      Math.min(outstanding, Number(e.target.value) || 0),
+                                    ),
+                                  }))
+                                }
+                                className="h-8 w-20 text-xs"
+                              />
+                              <OptionSelect
+                                value={condition}
+                                onChange={(next) =>
+                                  setReturnItemCondition((prev) => ({
+                                    ...prev,
+                                    [item.id]: next,
+                                  }))
+                                }
+                                options={RETURN_CONDITION_OPTIONS}
+                                aria-label={`Kondisi ${item.item_name}`}
+                                className="h-8 text-xs"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px]">Kondisi Fisik Alat (default)</Label>
+                    <OptionSelect
+                      value={returnCondition}
+                      onChange={setReturnCondition}
+                      options={RETURN_CONDITION_OPTIONS}
+                    />
                   </div>
                   <Textarea
                     rows={2}

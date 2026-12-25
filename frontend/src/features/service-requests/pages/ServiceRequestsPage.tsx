@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
-import { Plus, RotateCcw, Search } from "lucide-react"
+import { Download, FileText, Plus, RefreshCw, RotateCcw, Search } from "lucide-react"
 import { PageHeader } from "@/components/PageHeader"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -22,6 +22,8 @@ import { ServiceRequestDrawer } from "@/features/service-requests/components/Ser
 import {
   TOOL_STATUS_OPTIONS,
   VIEW_TABS,
+  useRegenerateServiceRequestLetter,
+  useServiceRequestDetail,
   useServiceRequestSummary,
   useServiceRequests,
   useServiceTypes,
@@ -30,6 +32,9 @@ import {
   type ServiceRequest,
   type ToolStatusFilter,
 } from "@/features/service-requests/api/useServiceRequests"
+import { useLetterDownloadUrl } from "@/features/letters/api/useLetters"
+import { normalizeApiError } from "@/core/api/errorHandler"
+import { useFeedbackStore } from "@/core/feedback/feedbackStore"
 import { formatDate, formatTimeRange } from "@/features/service-requests/lib/format"
 import {
   approvalTone,
@@ -101,6 +106,7 @@ export default function ServiceRequestsPage() {
   const [serviceCode, setServiceCode] = useState("")
   const [search, setSearch] = useState("")
   const [activeRequestId, setActiveRequestId] = useState<string | null>(null)
+  const [letterRequestId, setLetterRequestId] = useState<string | null>(null)
   const [trackerOpen, setTrackerOpen] = useState(false)
 
   const debouncedSearch = useDebouncedValue(search, 350)
@@ -116,6 +122,45 @@ export default function ServiceRequestsPage() {
   })
   const summaryQ = useServiceRequestSummary(category)
   const typesQ = useServiceTypes(category)
+  const letterQ = useServiceRequestDetail(letterRequestId)
+  const regenerate = useRegenerateServiceRequestLetter()
+  const downloadPdf = useLetterDownloadUrl()
+  const pushToast = useFeedbackStore((state) => state.pushToast)
+
+  const letterRequest = letterQ.data
+  const letter = letterRequest?.letter ?? null
+  const letterItems = letterRequest?.items ?? []
+  const canRegenerate = letterRequest?.approval_status === "approved"
+
+  const handleRegenerate = async (requestId: string) => {
+    try {
+      const result = await regenerate.mutateAsync(requestId)
+      pushToast({
+        severity: "success",
+        title: "Surat diterbitkan ulang",
+        message: `Surat ${result.letter_no ?? ""} kini memuat data terbaru, termasuk daftar alat/bahan.`,
+      })
+    } catch (error) {
+      pushToast({
+        severity: "error",
+        title: "Gagal menerbitkan ulang surat",
+        message: normalizeApiError(error).message,
+      })
+    }
+  }
+
+  const handleDownloadPdf = async (objectId: string) => {
+    try {
+      const result = await downloadPdf.mutateAsync(objectId)
+      window.open(result.url, "_blank", "noopener,noreferrer")
+    } catch (error) {
+      pushToast({
+        severity: "error",
+        title: "Gagal mengunduh surat",
+        message: normalizeApiError(error).message,
+      })
+    }
+  }
 
   const rows = requestsQ.data?.items ?? []
   const byView = summaryQ.data?.by_view ?? ({} as Record<RequestView, number>)
@@ -448,16 +493,30 @@ export default function ServiceRequestsPage() {
         onRowClick={(request) => setActiveRequestId(request.id)}
         rowClassName={() => "group"}
         renderActions={(request) => (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={(e) => {
-              e.stopPropagation()
-              setActiveRequestId(request.id)
-            }}
-          >
-            Kelola
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={(e) => {
+                e.stopPropagation()
+                setLetterRequestId(request.id)
+              }}
+              title="Lihat & terbitkan ulang surat pengajuan"
+            >
+              <FileText className="mr-1.5 h-3.5 w-3.5" />
+              Surat
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={(e) => {
+                e.stopPropagation()
+                setActiveRequestId(request.id)
+              }}
+            >
+              Kelola
+            </Button>
+          </div>
         )}
       />
 
@@ -468,6 +527,128 @@ export default function ServiceRequestsPage() {
           if (!open) setActiveRequestId(null)
         }}
       />
+
+      <Dialog
+        open={Boolean(letterRequestId)}
+        onOpenChange={(open) => {
+          if (!open) setLetterRequestId(null)
+        }}
+      >
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <Badge
+              variant="outline"
+              className="w-fit border-teal-200 bg-teal-50 text-[11px] uppercase text-teal-800"
+            >
+              Surat Pengajuan
+            </Badge>
+            <DialogTitle className="mt-1">
+              {letterRequest
+                ? `${letterRequest.ticket_code} — ${letterRequest.service_label}`
+                : "Surat Pengajuan"}
+            </DialogTitle>
+            <DialogDescription>
+              Nomor surat dan token QR tetap sama; isi, lampiran, dan daftar
+              alat/bahan diperbarui dari data pengajuan terbaru.
+            </DialogDescription>
+          </DialogHeader>
+
+          {letterQ.isLoading ? (
+            <p className="text-sm text-muted-foreground">Memuat data surat...</p>
+          ) : !letterRequest ? (
+            <p className="text-sm text-muted-foreground">
+              Data pengajuan tidak ditemukan.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              <dl className="grid grid-cols-2 gap-3 text-sm">
+                <div>
+                  <dt className="text-xs text-muted-foreground">Pemohon</dt>
+                  <dd className="font-medium">{letterRequest.applicant_name}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Nomor Surat</dt>
+                  <dd className="font-mono text-xs font-semibold">
+                    {letter?.letter_no ?? letterRequest.letter_no}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Status Surat</dt>
+                  <dd>
+                    {letter ? (
+                      <Badge variant="outline" className="uppercase text-[10px]">
+                        {letter.status}
+                      </Badge>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">
+                        Belum dibuat
+                      </span>
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Walu Terbit</dt>
+                  <dd className="text-xs">
+                    {letter?.issued_at ? formatDate(letter.issued_at) : "-"}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="rounded-md border bg-muted/30 p-3">
+                <p className="text-xs font-medium text-muted-foreground">
+                  Alat/Bahan pada pengajuan ({letterItems.length})
+                </p>
+                {letterItems.length === 0 ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Pengajuan ini tidak mencantumkan alat/bahan.
+                  </p>
+                ) : (
+                  <ul className="mt-1 space-y-0.5 text-xs">
+                    {letterItems.map((item) => (
+                      <li key={item.id}>
+                        {item.item_name} — {item.quantity} {item.unit}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="flex flex-wrap justify-end gap-2">
+                {letter?.id && (
+                  <Button variant="outline" render={<Link to={`/letters/${letter.id}/edit`} />}>
+                    <FileText className="mr-1.5 h-4 w-4" />
+                    Detail Surat
+                  </Button>
+                )}
+                {letter?.pdf_object_id && (
+                  <Button
+                    variant="outline"
+                    onClick={() => void handleDownloadPdf(letter.pdf_object_id as string)}
+                    disabled={downloadPdf.isPending}
+                  >
+                    <Download className="mr-1.5 h-4 w-4" />
+                    Unduh PDF
+                  </Button>
+                )}
+                <Button
+                  onClick={() => void handleRegenerate(letterRequest.id)}
+                  disabled={!canRegenerate || regenerate.isPending}
+                  title={
+                    canRegenerate
+                      ? "Terbitkan ulang surat dengan data terbaru"
+                      : "Hanya pengajuan yang sudah disetujui yang bisa diterbitkan ulang"
+                  }
+                >
+                  <RefreshCw
+                    className={`mr-1.5 h-4 w-4 ${regenerate.isPending ? "animate-spin" : ""}`}
+                  />
+                  Terbitkan Ulang Surat
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={trackerOpen} onOpenChange={setTrackerOpen}>
         <DialogContent className="max-w-2xl">

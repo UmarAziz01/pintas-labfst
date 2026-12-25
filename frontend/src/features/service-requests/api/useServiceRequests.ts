@@ -131,6 +131,10 @@ export interface ServiceRequestItem {
   condition_required: string
   unit_condition: string | null
   status: string
+  origin?: string
+  revision_no?: number
+  /** Unit inventaris yang terkunci untuk item ini saat pengajuan disetujui. */
+  locked_units?: { unit_id: string | null; status: string }[]
 }
 
 export interface ServiceRequestAssignee {
@@ -187,6 +191,17 @@ export interface ApprovalStep {
   decided_at: string | null
 }
 
+/** Surat yang dibuat dari sebuah pengajuan layanan. */
+export interface ServiceRequestLetter {
+  id: string
+  letter_no: string | null
+  status: string
+  subject: string | null
+  doc_code: string | null
+  pdf_object_id: string | null
+  issued_at: string | null
+}
+
 export interface ServiceRequest {
   id: string
   tenant_id: string
@@ -237,6 +252,8 @@ export interface ServiceRequest {
   timeline: ServiceRequestTimeline[]
   approval_steps?: ApprovalStep[]
   approval_stage_label?: string
+  /** Surat pengikut pengajuan — null kalau surat belum pernah dibuat. */
+  letter?: ServiceRequestLetter | null
 }
 
 export interface ServiceRequestSummary {
@@ -448,6 +465,25 @@ export function useApproveServiceRequest() {
   })
 }
 
+/** Terbitkan ulang surat pengikut pengajuan dengan data terbaru. */
+export function useRegenerateServiceRequestLetter() {
+  const invalidate = useInvalidateRequests()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) =>
+      unwrap<{
+        letter: ServiceRequestLetter | null
+        letter_id: string | null
+        letter_no: string | null
+        pdf_object_id: string | null
+      }>(await apiClient.post(`/service-requests/${id}/letter/regenerate`)),
+    onSuccess: () => {
+      invalidate()
+      void qc.invalidateQueries({ queryKey: queryKeys.letters.list() })
+    },
+  })
+}
+
 /** Tolak tiket — alasan wajib diisi. */
 export function useRejectServiceRequest() {
   const invalidate = useInvalidateRequests()
@@ -479,9 +515,21 @@ export function useCancelServiceRequest() {
 export function usePickupServiceRequest() {
   const invalidate = useInvalidateRequests()
   return useMutation({
-    mutationFn: async ({ id, note }: { id: string; note?: string | null }) =>
+    mutationFn: async ({
+      id,
+      note,
+      items,
+    }: {
+      id: string
+      note?: string | null
+      /** Rincian barang yang diserahkan; kosong = serah terima seluruh alat. */
+      items?: { item_id: string; quantity: number }[]
+    }) =>
       unwrap<ServiceRequest>(
-        await apiClient.post(`/service-requests/${id}/pickup`, { note: note ?? null }),
+        await apiClient.post(`/service-requests/${id}/pickup`, {
+          note: note ?? null,
+          items: items ?? [],
+        }),
       ),
     onSuccess: invalidate,
   })
@@ -496,17 +544,21 @@ export function useReturnServiceRequest() {
       completeness,
       condition,
       note,
+      items,
     }: {
       id: string
       completeness: "returned_complete" | "returned_incomplete"
       condition: "good" | "light_damage" | "heavy_damage" | "lost"
       note?: string | null
+      /** Hasil pemeriksaan per item; kosong = seluruh sisa alat dianggap kembali. */
+      items?: { item_id: string; returned_qty: number; condition: string }[]
     }) =>
       unwrap<ServiceRequest>(
         await apiClient.post(`/service-requests/${id}/return`, {
           completeness,
           condition,
           note: note ?? null,
+          items: items ?? [],
         }),
       ),
     onSuccess: invalidate,
