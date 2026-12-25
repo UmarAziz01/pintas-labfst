@@ -148,6 +148,17 @@ async def _public_calendar_events(
                 "org_unit_name": unit.name if unit else None,
                 "org_unit_type": unit.type if unit else None,
                 "color_hex": unit.color_hex if unit else None,
+                # Data pemohon termasuk data publik sesuai kebijakan operasional
+                # FST (NIM, email, dan no. telp ditampilkan terbuka).
+                "applicant_name": req.applicant_name,
+                "applicant_id": req.applicant_id,
+                "applicant_email": req.applicant_email,
+                "applicant_phone": req.applicant_phone,
+                "applicant_org": req.applicant_org,
+                # Jenis peminjaman ruang, mis. "Praktikum", "Penelitian
+                # Mahasiswa (Individu)", "Izin Lembur Individu".
+                "service_label": req.service_label,
+                "service_code": req.service_code,
                 "start": _event_time(req.scheduled_date, req.scheduled_start, fallback="00:00"),
                 "end": _event_time(req.scheduled_date, req.scheduled_end, fallback="23:59"),
                 "date": req.scheduled_date.isoformat(),
@@ -181,6 +192,13 @@ async def _public_calendar_events(
                 "org_unit_name": unit.name if unit else None,
                 "org_unit_type": unit.type if unit else None,
                 "color_hex": unit.color_hex if unit else None,
+                "applicant_name": None,
+                "applicant_id": None,
+                "applicant_email": None,
+                "applicant_phone": None,
+                "applicant_org": None,
+                "service_label": None,
+                "service_code": None,
                 "start": block.starts_at.isoformat(),
                 "end": block.ends_at.isoformat(),
                 "date": block.starts_at.date().isoformat(),

@@ -44,6 +44,18 @@ export interface PublicCalendarEvent {
   date: string
   status: string
   notes?: string | null
+  /** Nama pemohon/peminjam ruang. `null` untuk event blokir. */
+  applicant_name?: string | null
+  /** NIM pemohon. */
+  applicant_id?: string | null
+  applicant_email?: string | null
+  applicant_phone?: string | null
+  /** Unit asal pemohon, mis. "Teknik Informatika". */
+  applicant_org?: string | null
+  /** Jenis peminjaman ruang, mis. "Praktikum", "Izin Lembur Individu". */
+  service_label?: string | null
+  /** Kode jenis layanan, mis. "P", "L", "PM". */
+  service_code?: string | null
 }
 
 export interface PublicCalendarFilters {
@@ -54,7 +66,10 @@ export interface PublicCalendarFilters {
   [key: string]: unknown
 }
 
-export function usePublicCalendar(filters?: PublicCalendarFilters) {
+export function usePublicCalendar(
+  filters?: PublicCalendarFilters,
+  options?: { enabled?: boolean },
+) {
   return useQuery({
     queryKey: queryKeys.public.calendar(undefined, filters),
     queryFn: async () => {
@@ -63,6 +78,7 @@ export function usePublicCalendar(filters?: PublicCalendarFilters) {
       }>("/public/calendar", { params: filters })
       return resp.data.data
     },
+    enabled: options?.enabled,
   })
 }
 
