@@ -164,9 +164,9 @@ export default function PublicCalendarPage() {
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <PageHeader
           title="Kalender Jadwal Laboratorium"
-          subtitle="Ketersediaan ruang laboratorium publik dengan kode warna per Program Studi."
+          subtitle="Ketersediaan ruang laboratorium Fakultas Sains dan Teknologi - UINSA."
         />
-        <Button variant="outline" size="sm" render={<Link to="/login" />}>
+        <Button variant="outline" size="sm" render={<Link to="/" />}>
           <ArrowLeft className="h-4 w-4 mr-1.5" /> Masuk ke Pintas
         </Button>
       </div>
