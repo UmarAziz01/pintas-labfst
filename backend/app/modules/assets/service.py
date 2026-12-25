@@ -605,6 +605,40 @@ class AssetService:
             for unit, item_name, location_name in rows
         ]
 
+    async def reserve_units_for_item(
+        self,
+        tenant_id: uuid.UUID,
+        item_id: uuid.UUID,
+        quantity: int,
+        *,
+        exclude_unit_ids: set[uuid.UUID] | None = None,
+    ) -> list[AssetUnit]:
+        """Kunci sejumlah unit fisik yang tersedia untuk satu barang katalog.
+
+        Dipakai pengajuan layanan: pengajuan yang menyebut "50 access point"
+        mengunci 50 unit yang benar-benar tersedia, sehingga inventaris
+        menampilkan barang tersebut terkunci selama pengajuan berjalan.
+        """
+        need = int(quantity)
+        if need <= 0:
+            return []
+        excluded = exclude_unit_ids or set()
+        rows = await self.repo.list_available_units(
+            tenant_id, item_id=item_id, limit=max(need + len(excluded), 100)
+        )
+        units = [unit for unit, _name, _loc in rows if unit.id not in excluded]
+        if len(units) < need:
+            item = await self.repo.get_item(tenant_id, item_id)
+            raise ConflictError(
+                f"Unit '{item.name if item else item_id}' tidak mencukupi: "
+                f"tersedia {len(units)}, dibutuhkan {need}."
+            )
+        selected = units[:need]
+        for unit in selected:
+            unit.lifecycle_status = LIFECYCLE_RESERVED
+        await self.db.flush()
+        return selected
+
     async def reserve_unit(self, tenant_id: uuid.UUID, unit_id: uuid.UUID) -> AssetUnit:
         """Kunci satu unit fisik untuk pengajuan yang disetujui."""
         unit = await self.repo.get_unit(tenant_id, unit_id)
@@ -659,7 +693,12 @@ class AssetService:
         elif condition == CONDITION_LIGHT_DAMAGE:
             if unit.lifecycle_status in (LIFECYCLE_BORROWED, LIFECYCLE_RESERVED):
                 unit.lifecycle_status = LIFECYCLE_AVAILABLE
-        elif condition == CONDITION_GOOD and unit.lifecycle_status == LIFECYCLE_IN_REPAIR:
+        elif condition == CONDITION_GOOD and unit.lifecycle_status in (
+            LIFECYCLE_BORROWED,
+            LIFECYCLE_RESERVED,
+            LIFECYCLE_IN_REPAIR,
+        ):
+            # Unit yang sudah kembali dengan kondisi baik kembali bisa dipinjam.
             unit.lifecycle_status = LIFECYCLE_AVAILABLE
         await self.db.flush()
         return unit

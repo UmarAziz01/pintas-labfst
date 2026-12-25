@@ -144,6 +144,25 @@ class LettersRepository:
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def list_letter_types_by_service_code(
+        self, tenant_id: uuid.UUID, service_code: str
+    ) -> list[LetterType]:
+        """Jenis surat yang terhubung ke sebuah kode layanan.
+
+        Dipakai sebagai cadangan saat kode jenis surat bawaan tidak ada
+        di tenant (mis. jenis surat sudah diganti/di-seed ulang).
+        """
+        stmt = (
+            select(LetterType)
+            .where(
+                LetterType.tenant_id == tenant_id,
+                LetterType.service_code == service_code,
+                LetterType.deleted_at.is_(None),
+            )
+            .order_by(LetterType.code)
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
+
     # ------------------------------------------------------------ versi
 
     async def list_versions(
@@ -303,6 +322,21 @@ class LettersRepository:
             .order_by(LetterAttachment.created_at)
         )
         return list((await self.db.execute(stmt)).scalars().all())
+
+    async def delete_attachments(
+        self, tenant_id: uuid.UUID, letter_id: uuid.UUID
+    ) -> list[LetterAttachment]:
+        """Hapus lampiran satu surat (dipakai saat surat direvisi).
+
+        Objek berkasnya di object storage dihapus terpisah oleh pemanggil;
+        di sini hanya baris lampiran yang dibersihkan.
+        """
+        rows = await self.list_attachments(tenant_id, letter_id)
+        for row in rows:
+            await self.db.delete(row)
+        if rows:
+            await self.db.flush()
+        return rows
 
     async def list_approval_logs(
         self, tenant_id: uuid.UUID, letter_id: uuid.UUID

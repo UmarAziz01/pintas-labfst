@@ -491,6 +491,38 @@ def _letter_context(
     return context
 
 
+def _revision_line(body_data: dict[str, Any] | None) -> str:
+    """Baris footer "Revisi ke-N" untuk revisi pengajuan.
+
+    Berbeda dari nomor Revisi pada header Dokumen Kontrol yang mewakili versi
+    template SOP, nilai ini menyatakan jumlah revisi pengajuan (mis. tambahan
+    alat/bahan) yang sudah masuk ke surat.
+    """
+    raw = (body_data or {}).get("revision_no")
+    if raw in (None, "", 0):
+        return ""
+    try:
+        number = int(raw)
+    except (TypeError, ValueError):
+        return ""
+    if number <= 0:
+        return ""
+    return f"Revisi ke-{number}"
+
+
+def _footer_stamps(
+    approved_at: datetime | None, printed_at: datetime | None
+) -> tuple[str, str]:
+    """Dua stempel waktu footer: saat disahkan dan saat dicetak.
+
+    "Disahkan pada" memakai waktu surat disahkan (terbit/disetujui), dengan
+    fallback ke waktu cetak bila surat belum punya waktu pengesahan sendiri.
+    """
+    approved = approved_at or printed_at or datetime.now()
+    printed = printed_at or datetime.now()
+    return format_datetime_id(approved), format_datetime_id(printed)
+
+
 def render_html(
     html_template: str,
     body_data: dict[str, Any],
@@ -502,6 +534,7 @@ def render_html(
     qr_data_url: str | None = None,
     verify_url: str | None = None,
     printed_at: datetime | None = None,
+    approved_at: datetime | None = None,
     background_data_uri: str | None = None,
     doc_control_html: str | None = None,
     tte_slots: list[Any] | None = None,
@@ -527,7 +560,7 @@ def render_html(
         letterhead_name=letterhead_name,
     )
 
-    stamp = format_datetime_id(printed_at or datetime.now())
+    approved_stamp, printed_stamp = _footer_stamps(approved_at, printed_at)
     parts = split_template(html_template)
     body = render_body_html(parts.body or html_template, context)
     tte = render_tte_region(
@@ -549,14 +582,16 @@ def render_html(
         else ""
     )
     disclaimer = TTE_DISCLAIMER.format(verify_url=verify_url or "-")
+    revision_line = _revision_line(body_data)
     footer = (
         '<table class="letter-footer" width="100%" cellspacing="0" cellpadding="0">'
         "<tr>"
         '<td class="letter-footer-meta">'
-        f"<div>Nomor Surat: {letter_no or '-'}</div>"
-        f"<div>tanggal cetak: {stamp}</div>"
+        f"<div>Disahkan pada: {approved_stamp}</div>"
+        f"<div>Dicetak pada: {printed_stamp}</div>"
         f"<div>Verifikasi: {verify_url or '-'}</div>"
-        f"{footer_region}"
+        + (f"<div>{revision_line}</div>" if revision_line else "")
+        + f"{footer_region}"
         "</td>"
         f'<td class="letter-footer-qr" align="right">{qr_tag}</td>'
         "</tr>"
@@ -823,6 +858,7 @@ def render_pdf(
     doc_code: str | None = None,
     verify_url: str,
     printed_at: datetime | None = None,
+    approved_at: datetime | None = None,
     background_data_uri: str | None = None,
     doc_control_html: str | None = None,
     tte_slots: list[Any] | None = None,
@@ -844,7 +880,7 @@ def render_pdf(
     """
     qr_png = qr_png_bytes(verify_url)
     qr_data_url = "data:image/png;base64," + base64.b64encode(qr_png).decode("ascii")
-    stamp = format_datetime_id(printed_at or datetime.now())
+    approved_stamp, printed_stamp = _footer_stamps(approved_at, printed_at)
 
     context = _letter_context(
         body_data,
@@ -865,6 +901,7 @@ def render_pdf(
         qr_data_url=qr_data_url,
         verify_url=verify_url,
         printed_at=printed_at,
+        approved_at=approved_at,
         background_data_uri=background_data_uri,
         doc_control_html=doc_control_html,
         tte_slots=tte_slots,
@@ -892,11 +929,14 @@ def render_pdf(
 
     disclaimer = TTE_DISCLAIMER.format(verify_url=verify_url or "-")
     footer_lines = [
-        f"Nomor Surat: {letter_no or '-'}",
-        f"tanggal cetak: {stamp}",
+        f"Disahkan pada: {approved_stamp}",
+        f"Dicetak pada: {printed_stamp}",
         f"Verifikasi: {_shorten(verify_url, 88)}",
         *_wrap_lines([disclaimer], width=88),
     ]
+    revision_line = _revision_line(body_data)
+    if revision_line:
+        footer_lines.insert(3, revision_line)
     pdf_bytes = _build_pdf(
         pages=pages,
         qr_png=qr_png,

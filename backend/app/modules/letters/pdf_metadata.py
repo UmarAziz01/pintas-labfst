@@ -89,8 +89,40 @@ def apply_pdf_metadata(pdf_bytes: bytes, metadata: dict[str, str]) -> bytes:
         return pdf_bytes
 
 
+def merge_pdf_documents(main: bytes, extra: list[bytes]) -> bytes:
+    """Gabungkan beberapa PDF menjadi satu berkas.
+
+    Digunakan untuk menyatukan surat beserta lampirannya, supaya pemohon
+    menerima satu berkas PDF, bukan berkas terpisah per lampiran.
+
+    Bila penggabungan gagal, berkas utama dikembalikan tanpa perubahan —
+    surat tetap terbit.
+    """
+    if not main or not extra:
+        return main
+    try:
+        from pypdf import PdfReader, PdfWriter
+    except Exception:  # noqa: BLE001 - pustaka penggabung tidak tersedia
+        logger.warning("Pustaka pypdf tidak tersedia; lampiran tidak digabung.")
+        return main
+    try:
+        writer = PdfWriter()
+        for chunk in [main, *extra]:
+            if not chunk:
+                continue
+            for page in PdfReader(BytesIO(chunk)).pages:
+                writer.add_page(page)
+        buffer = BytesIO()
+        writer.write(buffer)
+        return buffer.getvalue()
+    except Exception:  # noqa: BLE001 - lampiran tidak boleh menggagalkan surat
+        logger.warning("Gagal menggabungkan lampiran ke PDF surat; berkas utama dipakai.")
+        return main
+
+
 __all__ = [
     "APPLICATION_NAME",
     "apply_pdf_metadata",
     "build_metadata",
+    "merge_pdf_documents",
 ]

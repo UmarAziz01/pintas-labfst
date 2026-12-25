@@ -265,10 +265,13 @@ async def download_public_letter(
     await _enforce_rate_limit(
         request, "letter-download", limit=TRACK_LIMIT, window_seconds=TRACK_WINDOW_SECONDS
     )
-    data = await ServiceRequestService(db).letter_pdf_public(
+    service = ServiceRequestService(db)
+    data = await service.letter_pdf_public(
         _tenant_id(tenant), ticket_code=ticket_code, tracking_token=token
     )
-    filename = f"surat-{ticket_code}.pdf"
+    filename = await service.letter_filename_public(
+        _tenant_id(tenant), ticket_code=ticket_code, tracking_token=token
+    )
     return Response(
         content=data,
         media_type="application/pdf",

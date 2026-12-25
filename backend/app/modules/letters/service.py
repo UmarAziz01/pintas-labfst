@@ -17,6 +17,7 @@ dan penomoran variabel tidak pernah bentrok.
 from __future__ import annotations
 
 import hashlib
+import logging
 import uuid
 from dataclasses import dataclass
 from dataclasses import field as dataclasses_field
@@ -28,6 +29,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.common.utils import format_date_id, generate_qr_token
+
+logger = logging.getLogger(__name__)
 from app.core.config import settings
 from app.modules.approvals.models import serialize_flow, serialize_step
 from app.modules.lettering.service import LetteringService
@@ -36,6 +39,7 @@ from app.modules.letters.attachments import (
     build_attachment_body,
     build_attachment_signatures,
 )
+from app.modules.letters.filenames import build_letter_filename
 from app.modules.letters.letterhead_kop import (
     DEFAULT_KOP_HTML,
     build_letterhead_assets,
@@ -76,6 +80,12 @@ from app.modules.letters.numbering import (
     scope_key_for,
     validate_pattern,
 )
+from app.modules.letters.pdf_metadata import (
+    APPLICATION_NAME,
+    apply_pdf_metadata,
+    build_metadata,
+    merge_pdf_documents,
+)
 from app.modules.letters.pdf_renderer import (
     PdfRenderError,
     qr_png_bytes,
@@ -112,6 +122,7 @@ from app.modules.letters.tte import (
 from app.modules.letters.weasy_pdf import render_html_to_pdf
 from app.modules.service_requests.models import (
     CLEARANCE_SERVICE_CODES,
+    ITEM_REJECTED,
     LIABILITY_COMPLETE,
     STATUS_APPROVED,
     STATUS_CANCELLED,
@@ -1050,20 +1061,21 @@ class LettersService:
         ada.
         """
         rows = await self.repo.list_letters_by_service_request(tenant_id, request.id)
-        letter = rows[0] if rows else None
+        row = rows[0] if rows else None
 
-        if letter is None:
-            letter_type_code = letter_type_code_for_service(request.service_code)
-            if not letter_type_code:
-                return None
-            letter_type = await self.repo.get_letter_type_by_code(tenant_id, letter_type_code)
-            if letter_type is None:
-                return None
-            version = await self.repo.get_published_version(tenant_id, letter_type.id)
-            if version is None:
+        if row is None:
+            letter_type, version = await self._resolve_service_letter_type(
+                tenant_id, request.service_code
+            )
+            if letter_type is None or version is None:
+                logger.warning(
+                    "Tidak ada jenis surat terbit untuk layanan %s (pengajuan %s)",
+                    request.service_code,
+                    getattr(request, "ticket_code", None),
+                )
                 return None
             body_data = await self._service_request_body_data(request, room_name)
-            letter = await self.create_letter(
+            created = await self.create_letter(
                 tenant_id,
                 {
                     "letter_type_id": letter_type.id,
@@ -1074,23 +1086,22 @@ class LettersService:
                     "source_service_request_id": request.id,
                 },
             )
-        elif letter.get("status") == STATUS_ISSUED:
-            return letter
+            row = await self.repo.get_letter(tenant_id, uuid.UUID(str(created["id"])))
+            if row is None:
+                return None
+        elif row.status == STATUS_ISSUED:
+            return serialize_letter(row)
 
-        letter_id = uuid.UUID(str(letter["id"]))
-        version = await self.repo.get_version(tenant_id, letter["letter_type_version_id"])
-        body_data = dict(letter.get("body_data") or {})
+        version = await self.repo.get_version(tenant_id, row.letter_type_version_id)
+        body_data = dict(row.body_data or {})
         body_data.update(await self._service_request_body_data(request, room_name))
         if version is not None:
             body_data["signatures"] = self._signature_body_data(version, actors or [])
-        row = await self.repo.get_letter(tenant_id, letter_id)
-        if row is None:
-            return None
         row.body_data = body_data
         await self.db.flush()
         issued = await self.issue_letter(
             tenant_id,
-            letter_id,
+            row.id,
             {"body_data": body_data},
             tenant_slug=tenant_slug,
             current_user=current_user,
@@ -1098,11 +1109,53 @@ class LettersService:
         )
         return issued
 
+    async def _resolve_service_letter_type(
+        self, tenant_id: uuid.UUID, service_code: str | None
+    ) -> tuple[Any, Any]:
+        """Cari jenis surat (+ versi terbit) untuk sebuah kode layanan.
+
+        Urutan pencarian:
+
+        1. Kode jenis surat bawaan modul (mis. ``SURAT_PENELITIAN_MAHASISWA_FST``).
+        2. Jenis surat lain di tenant yang terhubung ke kode layanan yang sama —
+           dipakai bila kode bawaan tidak ada di tenant, mis. karena jenis
+           surat sudah diganti kodenya atau di-seed ulang.
+
+        Mengembalikan ``(None, None)`` bila tenant tidak punya jenis surat
+        terbit untuk layanan tersebut.
+        """
+        if not service_code:
+            return None, None
+
+        preferred_code = letter_type_code_for_service(service_code)
+        if preferred_code:
+            letter_type = await self.repo.get_letter_type_by_code(tenant_id, preferred_code)
+            if letter_type is not None:
+                version = await self.repo.get_published_version(tenant_id, letter_type.id)
+                if version is not None:
+                    return letter_type, version
+
+        for letter_type in await self.repo.list_letter_types_by_service_code(
+            tenant_id, service_code
+        ):
+            if letter_type.code == preferred_code:
+                continue
+            version = await self.repo.get_published_version(tenant_id, letter_type.id)
+            if version is not None:
+                logger.info(
+                    "Kode jenis surat bawaan %s tidak ada; memakai %s untuk layanan %s",
+                    preferred_code,
+                    letter_type.code,
+                    service_code,
+                )
+                return letter_type, version
+        return None, None
+
     async def _service_request_body_data(
         self, request: Any, room_name: str | None = None
     ) -> dict[str, Any]:
         """Data pengajuan yang mengisi placeholder surat."""
-        items = await self._service_request_items(request)
+        item_rows = await self._service_request_item_rows(request)
         scheduled_time = ""
         if request.scheduled_start and request.scheduled_end:
             scheduled_time = (
@@ -1128,23 +1181,64 @@ class LettersService:
                 request.scheduled_date.isoformat() if request.scheduled_date else None
             ),
             "scheduled_time": scheduled_time or None,
-            "items_summary": ", ".join(items) or None,
+            "items_summary": ", ".join(
+                f"{row['name']} x{row['quantity']}" for row in item_rows
+            )
+            or None,
+            #: Baris item siap dirender sebagai tabel pada template.
+            "items_rows": item_rows,
+            #: Jumlah revisi pengajuan yang sudah masuk ke surat.
+            "revision_no": getattr(request, "revision_no", 0) or 0,
             "verifier_name": request.verifier_name,
             "verifier_nip": request.verifier_nip,
+            #: Waktu pengajuan disetujui — dipakai footer "Disahkan pada".
+            "approved_at": (
+                request.approved_at.isoformat() if request.approved_at else None
+            ),
         }
 
-    async def _service_request_items(self, request: Any) -> list[str]:
-        """Ringkasan alat/bahan yang diminta pada sebuah pengajuan."""
+    async def _service_request_item_rows(self, request: Any) -> list[dict[str, Any]]:
+        """Baris alat/bahan pada sebuah pengajuan.
+
+        Item yang ditolak otomatis (stok pool habis) tidak masuk ke surat —
+        pemohon sudah diberi tahu lewat email dan timeline.
+        """
         from sqlalchemy import select
 
         from app.modules.service_requests.models import ServiceRequestItem
 
-        stmt = select(ServiceRequestItem.item_name, ServiceRequestItem.quantity).where(
-            ServiceRequestItem.tenant_id == request.tenant_id,
-            ServiceRequestItem.request_id == request.id,
+        stmt = (
+            select(
+                ServiceRequestItem.item_name,
+                ServiceRequestItem.quantity,
+                ServiceRequestItem.unit,
+                ServiceRequestItem.origin,
+                ServiceRequestItem.revision_no,
+                ServiceRequestItem.status,
+            )
+            .where(
+                ServiceRequestItem.tenant_id == request.tenant_id,
+                ServiceRequestItem.request_id == request.id,
+            )
+            .order_by(ServiceRequestItem.created_at)
         )
         rows = (await self.db.execute(stmt)).all()
-        return [f"{name} x{float(quantity):g}" for name, quantity in rows]
+        return [
+            {
+                "name": name,
+                "quantity": f"{float(quantity):g}",
+                "unit": unit or "",
+                "origin": origin or "initial",
+                "revision_no": revision_no or 0,
+            }
+            for name, quantity, unit, origin, revision_no, status in rows
+            if status != ITEM_REJECTED
+        ]
+
+    async def _service_request_items(self, request: Any) -> list[str]:
+        """Ringkasan alat/bahan yang diminta pada sebuah pengajuan."""
+        rows = await self._service_request_item_rows(request)
+        return [f"{row['name']} x{row['quantity']}" for row in rows]
 
     def _signature_body_data(
         self, version: Any, actors: list[dict[str, Any]]
@@ -1616,6 +1710,7 @@ class LettersService:
                 doc_code=doc_code,
                 verify_url=verify_url,
                 printed_at=issued_at,
+                approved_at=_parse_datetime(body_data.get("approved_at")) or issued_at,
                 tte_slots=tte_slots,
             )
             pdf_bytes = None
@@ -1632,6 +1727,7 @@ class LettersService:
                 service_code=await self._resolve_service_code(
                     tenant_id, row, letter_type
                 ),
+                applicant_name=str(body_data.get("applicant_name") or "") or None,
             )
             if pdf_object_id is not None:
                 row.pdf_object_id = pdf_object_id
@@ -1646,6 +1742,15 @@ class LettersService:
             service_code=await self._resolve_service_code(tenant_id, row, letter_type),
             tenant_slug=tenant_slug,
             current_user=current_user,
+            issued_at=issued_at,
+        )
+        await self._merge_attachments_into_letter(
+            tenant_id,
+            row,
+            tenant_slug=tenant_slug,
+            current_user=current_user,
+            service_code=await self._resolve_service_code(tenant_id, row, letter_type),
+            body_data=body_data,
             issued_at=issued_at,
         )
 
@@ -1675,6 +1780,302 @@ class LettersService:
         await self.db.flush()
         return serialize_letter(row)
 
+    async def revise_letter_for_service_request(
+        self,
+        tenant_id: uuid.UUID,
+        request: Any,
+        *,
+        revision_no: int,
+        actors: list[dict[str, Any]] | None = None,
+        tenant_slug: str | None = None,
+        room_name: str | None = None,
+        current_user: Any = None,
+    ) -> dict[str, Any] | None:
+        """Terbitkan ulang surat pengikut pengajuan sebagai revisi.
+
+        Nomor surat dan token QR tetap sama — yang berubah hanya isi surat,
+        lampiran, dan sidik jari SHA-256 berkasnya. Dipakai ketika pengajuan
+        mendapat tambahan alat/bahan sehingga surat harus mencantumkan daftar
+        yang terbaru.
+
+        Mengembalikan ``None`` bila pengajuan ini belum punya surat terbit.
+        """
+        rows = await self.repo.list_letters_by_service_request(tenant_id, request.id)
+        letter = rows[0] if rows else None
+        if letter is None or letter.status != STATUS_ISSUED:
+            return None
+
+        version = await self.repo.get_version(tenant_id, letter.letter_type_version_id)
+        if version is None:
+            return None
+
+        body_data = dict(letter.body_data or {})
+        body_data.update(await self._service_request_body_data(request, room_name))
+        body_data["revision_no"] = revision_no
+        if version is not None:
+            body_data["signatures"] = self._signature_body_data(version, actors or [])
+        letter.body_data = body_data
+
+        await self.db.flush()
+
+        issued = await self._render_and_store(
+            tenant_id,
+            letter,
+            version=version,
+            body_data=body_data,
+            tenant_slug=tenant_slug,
+            current_user=current_user,
+            replace_attachments=True,
+        )
+        if issued is None:
+            return None
+        return serialize_letter(issued)
+
+    async def regenerate_letter_for_service_request(
+        self,
+        tenant_id: uuid.UUID,
+        request: Any,
+        *,
+        actors: list[dict[str, Any]] | None = None,
+        tenant_slug: str | None = None,
+        room_name: str | None = None,
+        current_user: Any = None,
+    ) -> dict[str, Any] | None:
+        """Terbitkan ulang surat pengikut pengajuan memakai data terbaru.
+
+        Dipakai staff untuk memperbaiki surat yang isinya belum lengkap —
+        misalnya daftar alat/bahan yang baru direkam setelah surat terbit.
+        Nomor surat dan token QR tetap sama; isi, lampiran, dan sidik jari
+        berkasnya yang diperbarui.
+
+        Bila pengajuan belum punya surat sama sekali, surat baru diterbitkan
+        memakai nomor yang sudah dialokasikan pada pengajuan tersebut.
+        """
+        rows = await self.repo.list_letters_by_service_request(tenant_id, request.id)
+        row = rows[0] if rows else None
+        if row is None or row.status != STATUS_ISSUED:
+            return await self.issue_for_service_request(
+                tenant_id,
+                request,
+                actors=actors,
+                tenant_slug=tenant_slug,
+                room_name=room_name,
+                current_user=current_user,
+            )
+        return await self.revise_letter_for_service_request(
+            tenant_id,
+            request,
+            revision_no=int(getattr(request, "revision_no", 0) or 0),
+            actors=actors,
+            tenant_slug=tenant_slug,
+            room_name=room_name,
+            current_user=current_user,
+        )
+
+    async def _render_and_store(
+        self,
+        tenant_id: uuid.UUID,
+        row: Letter,
+        *,
+        version: LetterTypeVersion,
+        body_data: dict[str, Any],
+        tenant_slug: str | None,
+        current_user: Any,
+        replace_attachments: bool = False,
+    ) -> Letter | None:
+        """Render ulang PDF surat dan simpan replaces berkas sebelumnya.
+
+        Dipakai bersama oleh penerbitan awal dan revisi: nomor surat, token
+        QR, serta nomor tiket tidak berubah — hanya isi dan lampiran yang
+        diperbarui, berikut sidik jari SHA-256 berkas barunya.
+        """
+        letter_type = await self.repo.get_letter_type(tenant_id, row.letter_type_id)
+        if letter_type is None:
+            return None
+
+        doc_code = row.doc_code or letter_type.code
+        row.doc_code = doc_code
+        body_data["letter_no"] = row.letter_no
+        body_data.setdefault("issued_date", format_date_id(_now().date()))
+
+        letterhead = await self._resolve_letterhead(tenant_id, letter_type, row)
+        verify_url = self.build_verify_url(row.qr_token)
+
+        tte_slots = await self._build_tte_slots(
+            tenant_id,
+            version,
+            body_data,
+            row.id,
+            verify_url=verify_url,
+            issued_date=body_data.get("issued_date"),
+        )
+        row.body_data = body_data
+
+        pdf_bytes: bytes | None = None
+        try:
+            rendered = await self._render_letter(
+                html_template=version.html_template or "",
+                body_data=body_data,
+                letterhead=letterhead,
+                letter_no=row.letter_no,
+                doc_code=doc_code,
+                verify_url=verify_url,
+                printed_at=_now(),
+                tenant_name=await self.repo.get_tenant_name(tenant_id),
+                tte_slots=tte_slots,
+                version=version,
+            )
+            row.rendered_html = rendered.html
+            pdf_bytes = rendered.pdf_bytes
+        except PdfRenderError:
+            row.rendered_html = render_html(
+                version.html_template or "",
+                body_data,
+                letterhead_name=letterhead.name if letterhead else None,
+                letter_no=row.letter_no,
+                doc_code=doc_code,
+                verify_url=verify_url,
+                printed_at=_now(),
+                approved_at=_parse_datetime(body_data.get("approved_at")),
+                tte_slots=tte_slots,
+            )
+            pdf_bytes = None
+
+        if pdf_bytes is not None:
+            # TTE: sidik jari SHA-256 berkas PDF yang benar-benar terbit.
+            row.file_hash = sha256_hex(pdf_bytes)
+            previous_object_id = row.pdf_object_id
+            pdf_object_id = await self._store_pdf(
+                tenant_id=tenant_id,
+                tenant_slug=tenant_slug,
+                current_user=current_user,
+                letter_no=row.letter_no,
+                pdf_bytes=pdf_bytes,
+                service_code=await self._resolve_service_code(
+                    tenant_id, row, letter_type
+                ),
+                applicant_name=str(body_data.get("applicant_name") or "") or None,
+            )
+            if pdf_object_id is not None:
+                row.pdf_object_id = pdf_object_id
+                if previous_object_id is not None and previous_object_id != pdf_object_id:
+                    await self._delete_storage_object(tenant_id, previous_object_id)
+
+        await self._render_attachments(
+            tenant_id,
+            row,
+            version=version,
+            body_data=body_data,
+            letterhead=letterhead,
+            verify_url=verify_url,
+            service_code=await self._resolve_service_code(tenant_id, row, letter_type),
+            tenant_slug=tenant_slug,
+            current_user=current_user,
+            issued_at=_now(),
+            replace_existing=replace_attachments,
+        )
+        await self._merge_attachments_into_letter(
+            tenant_id,
+            row,
+            tenant_slug=tenant_slug,
+            current_user=current_user,
+            service_code=await self._resolve_service_code(tenant_id, row, letter_type),
+            body_data=body_data,
+            issued_at=_now(),
+        )
+
+        row.status = STATUS_ISSUED
+        await self.db.flush()
+        return row
+
+    async def _merge_attachments_into_letter(
+        self,
+        tenant_id: uuid.UUID,
+        row: Letter,
+        *,
+        tenant_slug: str | None,
+        current_user: Any,
+        service_code: str | None,
+        body_data: dict[str, Any],
+        issued_at: Any,
+    ) -> None:
+        """Satukan lampiran ke PDF surat jadi satu berkas.
+
+        Pemohon menerima satu berkas PDF yang memuat surat beserta
+        lampirannya (mis. daftar alat/bahan), bukan berkas terpisah per
+        lampiran. Berkas lampiran tetap tersimpan sendiri sebagai arsip
+        TTE, hanya salinan yang dikirim ke pemohon berupa satu berkas.
+        """
+        if row.pdf_object_id is None:
+            return
+        attachments = await self.repo.list_attachments(tenant_id, row.id)
+        if not attachments:
+            return
+        main_bytes = await self._read_object(tenant_id, row.pdf_object_id)
+        if not main_bytes:
+            logger.warning(
+                "Berkas PDF surat %s tidak terbaca; lampiran tidak digabung.", row.letter_no
+            )
+            return
+        extra: list[bytes] = []
+        for item in attachments:
+            if item.storage_object_id is None:
+                continue
+            data = await self._read_object(tenant_id, item.storage_object_id)
+            if data:
+                extra.append(data)
+        if not extra:
+            logger.warning(
+                "Lampiran surat %s tidak terbaca dari storage; PDF tidak digabung.",
+                row.letter_no,
+            )
+            return
+
+        merged = merge_pdf_documents(main_bytes, extra)
+        if merged == main_bytes:
+            logger.warning(
+                "Penggabungan lampiran surat %s gagal; berkas utama dipakai.", row.letter_no
+            )
+            return
+        merged = apply_pdf_metadata(
+            merged,
+            self._document_metadata(
+                body_data,
+                letter_no=row.letter_no,
+                doc_code=row.doc_code,
+                created_at=issued_at,
+            ),
+        )
+
+        previous_object_id = row.pdf_object_id
+        pdf_object_id = await self._store_pdf(
+            tenant_id=tenant_id,
+            tenant_slug=tenant_slug,
+            current_user=current_user,
+            letter_no=row.letter_no or "surat",
+            pdf_bytes=merged,
+            service_code=service_code,
+            applicant_name=str(body_data.get("applicant_name") or "") or None,
+        )
+        if pdf_object_id is None:
+            return
+        row.pdf_object_id = pdf_object_id
+        row.file_hash = sha256_hex(merged)
+        await self.db.flush()
+        if previous_object_id != pdf_object_id:
+            await self._delete_storage_object(tenant_id, previous_object_id)
+
+    async def _delete_storage_object(
+        self, tenant_id: uuid.UUID, object_id: uuid.UUID
+    ) -> None:
+        """Hapus berkas lama dari object storage (mis. PDF sebelum revisi)."""
+        try:
+            from app.modules.storage.service import StorageService
+
+            await StorageService(self.db).delete_object(tenant_id, object_id)
+        except Exception:  # noqa: BLE001 - berkas lama yang tertinggal tidak fatal
+            logger.warning("Gagal menghapus berkas surat lama %s", object_id)
+
     # -------------------------------------------------------- lampiran
 
     async def _render_attachments(
@@ -1690,24 +2091,34 @@ class LettersService:
         tenant_slug: str | None,
         current_user: Any,
         issued_at: Any,
+        replace_existing: bool = False,
     ) -> None:
         """Terbitkan lampiran wajib sebagai dokumen TTE tersendiri.
 
         Setiap lampiran dirender sebagai PDF sendiri dengan QR Code tanda
         tangan ber-anchor berbeda, disclaimer wajib, dan sidik jari SHA-256.
         Lampiran yang sudah ada dilewati agar penerbitan ulang tidak
-        menggandakan arsip.
+        menggandakan arsip — kecuali ``replace_existing`` aktif, yang dipakai
+        saat surat direvisi agar lampiran memuat daftar alat/bahan terbaru.
         """
         specs = attachments_for_service(service_code)
         if not specs:
             return
 
         existing = await self.repo.list_attachments(tenant_id, row.id)
-        existing_slugs = {
-            (item.filename or "").rsplit(".", 1)[0].rsplit("-", 1)[-1]
+        if replace_existing:
+            for item in existing:
+                if item.storage_object_id is not None:
+                    await self._delete_storage_object(tenant_id, item.storage_object_id)
+            await self.repo.delete_attachments(tenant_id, row.id)
+            existing = []
+        # Nama lampiran berakhiran ``-<slug>.pdf``; pencocokan memakai
+        # ``endswith`` supaya slug beranda (``daftar-alat``) tetap dikenali.
+        spec_slugs = {spec.slug for spec in specs}
+        if any(
+            (item.filename or "").endswith(f"-{slug}.pdf") for slug in spec_slugs
             for item in existing
-        }
-        if existing_slugs & {spec.slug for spec in specs}:
+        ):
             return
 
         items: list[dict[str, Any]] = []
@@ -1791,8 +2202,21 @@ class LettersService:
             pdf_bytes = await render_html_to_pdf(rendered.html) or rendered.pdf_bytes
             if not pdf_bytes:
                 continue
+            pdf_bytes = apply_pdf_metadata(
+                pdf_bytes,
+                self._document_metadata(
+                    body_data,
+                    letter_no=row.letter_no,
+                    doc_code=spec.doc_code,
+                    created_at=issued_at,
+                ),
+            )
 
-            filename = f"{row.letter_no or 'surat'}-{spec.slug}.pdf"
+            filename = build_letter_filename(
+                row.letter_no,
+                applicant_name=str(body_data.get("applicant_name") or "") or None,
+                slug=spec.slug,
+            )
             storage_object_id = await self._store_pdf(
                 tenant_id=tenant_id,
                 tenant_slug=tenant_slug,
@@ -1800,6 +2224,8 @@ class LettersService:
                 letter_no=row.letter_no or "surat",
                 pdf_bytes=pdf_bytes,
                 service_code=service_code,
+                applicant_name=str(body_data.get("applicant_name") or "") or None,
+                slug=spec.slug,
             )
             if storage_object_id is None:
                 # Lampiran tanpa berkas di object storage tidak bisa
@@ -1817,6 +2243,9 @@ class LettersService:
                     file_hash=sha256_hex(pdf_bytes),
                 )
             )
+        # Sesi memakai ``autoflush=False``, jadi lampiran baru harus
+        # difluskan agar ikut terbaca saat lampiran digabung ke PDF surat.
+        await self.db.flush()
 
     async def _attachment_source_data(
         self, tenant_id: uuid.UUID, request_id: uuid.UUID
@@ -2031,10 +2460,15 @@ class LettersService:
         doc_code: str,
         verify_url: str,
         printed_at=None,
+        approved_at=None,
         tenant_name: str | None = None,
         tte_slots: list[TteSlot] | None = None,
         version: Any = None,
     ):
+        if approved_at is None:
+            # Waktu "Disahkan pada" diambil dari pengajuan asal bila ada;
+            # fallback-nya waktu cetak.
+            approved_at = _parse_datetime(body_data.get("approved_at"))
         letterhead_html = ""
         background_data_uri = None
         if letterhead is not None:
@@ -2068,6 +2502,7 @@ class LettersService:
             doc_code=doc_code,
             verify_url=verify_url,
             printed_at=printed_at,
+            approved_at=approved_at,
             background_data_uri=background_data_uri,
             doc_control_html=doc_control_html,
             tte_slots=tte_slots,
@@ -2079,7 +2514,46 @@ class LettersService:
         pdf_bytes = await render_html_to_pdf(rendered.html)
         if pdf_bytes:
             rendered.pdf_bytes = pdf_bytes
+        rendered.pdf_bytes = apply_pdf_metadata(
+            rendered.pdf_bytes,
+            self._document_metadata(body_data, letter_no=letter_no, doc_code=doc_code),
+        )
         return rendered
+
+    @staticmethod
+    def _document_metadata(
+        body_data: dict[str, Any],
+        *,
+        letter_no: str | None,
+        doc_code: str | None,
+        created_at: Any = None,
+    ) -> dict[str, str]:
+        """Properti dokumen (judul, penulis, subjek, kata kunci) untuk PDF.
+
+        Nilai diambil dari isi surat supaya properties PDF sesuai dengan
+        suratnya — bukan sekadar nama berkas.
+        """
+        subject = str(body_data.get("title") or body_data.get("service_label") or "").strip()
+        title_parts = [part for part in (doc_code, letter_no, subject) if part]
+        title = " — ".join(title_parts) if title_parts else "Surat Laboratorium"
+        author = str(body_data.get("applicant_name") or "").strip()
+        keywords = ", ".join(
+            part
+            for part in (
+                str(body_data.get("service_label") or "").strip(),
+                str(body_data.get("ticket_code") or "").strip(),
+                str(body_data.get("letter_no") or letter_no or "").strip(),
+            )
+            if part
+        )
+        return build_metadata(
+            title=title,
+            author=author or None,
+            subject=subject or None,
+            keywords=keywords or None,
+            application=APPLICATION_NAME,
+            created_at=created_at or body_data.get("issued_at") or body_data.get("issued_date"),
+        )
 
     async def _store_pdf(
         self,
@@ -2090,11 +2564,14 @@ class LettersService:
         letter_no: str,
         pdf_bytes: bytes,
         service_code: str | None = None,
+        applicant_name: str | None = None,
+        slug: str | None = None,
     ) -> uuid.UUID | None:
         """Simpan PDF surat ke object storage.
 
         PDF ditaruh pada folder layanan asal surat; surat tanpa layanan yang
-        dikenali disimpan di folder ``Surat``.
+        dikenali disimpan di folder ``Surat``. Nama berkas mengikuti nomor
+        surat yang dicetak, mis. ``001.Lab-FST.PMK.XII.2026-Umar_Abdul_Aziz.pdf``.
         """
         if current_user is None:
             return None
@@ -2110,7 +2587,9 @@ class LettersService:
             uploaded = await storage.upload(
                 tenant_id,
                 tenant_slug,
-                filename=f"{letter_no}.pdf",
+                filename=build_letter_filename(
+                    letter_no, applicant_name=applicant_name, slug=slug
+                ),
                 content_type="application/pdf",
                 data=pdf_bytes,
                 folder_id=folder_id,
@@ -2123,6 +2602,9 @@ class LettersService:
         except Exception:  # noqa: BLE001 - penyimpanan PDF bersifat opsional
             # Penyimpanan PDF tidak boleh menggagalkan penerbitan surat; HTML dan
             # QR tetap tersedia sehingga surat tetap bisa diverifikasi.
+            logger.warning(
+                "Gagal menyimpan PDF surat %s ke object storage.", letter_no, exc_info=True
+            )
             return None
 
     async def _resolve_letter_folder(

@@ -39,6 +39,8 @@ from app.modules.service_requests.models import (
     APPROVAL_CANCELLED,
     APPROVAL_PENDING,
     APPROVAL_REJECTED,
+    ITEM_ORIGIN_ADDITIONAL,
+    ITEM_REJECTED,
     ITEM_RELEASED,
     ITEM_REQUESTED,
     ITEM_RETURNED,
@@ -61,9 +63,13 @@ from app.modules.service_requests.models import (
     STATUS_SUBMITTED,
     TIMELINE_INTERNAL,
     TIMELINE_PUBLIC,
+    UNIT_ALLOC_BORROWED,
+    UNIT_ALLOC_RESERVED,
+    UNIT_ALLOC_RETURNED,
     ServiceRequest,
     ServiceRequestAssignee,
     ServiceRequestItem,
+    ServiceRequestItemUnit,
     ServiceRequestMember,
     ServiceRequestTimeline,
     ServiceType,
@@ -355,6 +361,7 @@ TIMELINE_TITLE = {
     "liability_settled": "Tanggungan diselesaikan",
     "practicum_completed": "Praktikum selesai",
     "cancelled": "Tiket dibatalkan",
+    "letter_regenerated": "Surat dibuat ulang",
     "note": "Catatan",
 }
 
@@ -641,9 +648,11 @@ class ServiceRequestService:
         assignees = await self.repo.list_assignees(tenant_id, request.id)
         members = await self.repo.list_members(tenant_id, request.id)
         timeline = await self.repo.list_timeline(tenant_id, request.id)
+        item_rows = [serialize_request_item(item) for item in items]
+        await self._attach_locked_units(tenant_id, request, item_rows)
         data = serialize_request(
             request,
-            items=[serialize_request_item(item) for item in items],
+            items=item_rows,
             assignees=[serialize_assignee(item) for item in assignees],
             members=[serialize_member(item) for item in members],
             timeline=[serialize_timeline(item) for item in timeline],
@@ -653,7 +662,33 @@ class ServiceRequestService:
         data["approval_stage_label"] = approval_stage_label(
             request.approval_status, data["approval_steps"]
         )
+        data["letter"] = await self._letter_summary(tenant_id, request)
         return data
+
+    async def _attach_locked_units(
+        self,
+        tenant_id: uuid.UUID,
+        request: ServiceRequest,
+        item_rows: list[dict[str, Any]],
+    ) -> None:
+        """Tambahkan unit inventaris yang terkunci ke tiap baris item.
+
+        Staff perlu melihat unit mana yang sudah dikunci untuk pengajuan ini
+        supaya pencocokan barang di saat serah terima tidak keliru.
+        """
+        allocations = await self.repo.list_item_units(tenant_id, request.id)
+        if not allocations:
+            return
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for row in allocations:
+            grouped.setdefault(str(row.item_id), []).append(
+                {
+                    "unit_id": str(row.asset_unit_id) if row.asset_unit_id else None,
+                    "status": row.status,
+                }
+            )
+        for item_row in item_rows:
+            item_row["locked_units"] = grouped.get(str(item_row["id"]), [])
 
     async def _approval_steps(
         self, tenant_id: uuid.UUID, request: ServiceRequest
@@ -1539,9 +1574,16 @@ class ServiceRequestService:
         service_type = await self.repo.get_service_type(tenant_id, request.service_type_id)
         if service_type is not None:
             self._validate_item_pools(service_type, [item])
-        self.db.add(self._build_item(tenant_id, request.id, item))
+        item_row = self._build_item(tenant_id, request.id, item)
+        item_row.origin = ITEM_ORIGIN_ADDITIONAL
+        item_row.revision_no = request.revision_no
+        self.db.add(item_row)
         request.liability_status = LIABILITY_PENDING
         await self.db.flush()
+        if request.approval_status == APPROVAL_APPROVED:
+            # Tiket sudah disetujui — stok/unit langsung dikunci supaya isi
+            # inventaris tetap sinkron dengan barang susulan ini.
+            await self._reserve_request_assets(tenant_id, request, [item_row])
         return await self._serialize_detail(request, room_name)
 
     async def delete_item(
@@ -1581,20 +1623,60 @@ class ServiceRequestService:
             tracking_mode = await self.assets.get_item_tracking_mode(
                 tenant_id, item.asset_item_id
             )
-            if tracking_mode not in (TRACKING_QUANTITY, TRACKING_CONSUMABLE):
-                # Barang bertracking individual: yang dikunci adalah unit fisiknya.
+            if tracking_mode in (TRACKING_QUANTITY, TRACKING_CONSUMABLE):
+                stock_id = await self.assets.reserve_item_stock(
+                    tenant_id,
+                    item.asset_item_id,
+                    item.quantity,
+                    actor_id=actor_id,
+                    ref_id=request.id,
+                    notes=f"Reservasi tiket {request.ticket_code}",
+                )
+                item.asset_stock_id = stock_id
+                summary["stocks"] += 1
                 continue
-            stock_id = await self.assets.reserve_item_stock(
-                tenant_id,
-                item.asset_item_id,
-                item.quantity,
-                actor_id=actor_id,
-                ref_id=request.id,
-                notes=f"Reservasi tiket {request.ticket_code}",
-            )
-            item.asset_stock_id = stock_id
-            summary["stocks"] += 1
+            # Barang bertracking individual: yang dikunci adalah unit fisiknya,
+            # sebanyak jumlah yang diminta — jadi inventaris tampil terkunci
+            # sesuai nama barang dan jumlahnya.
+            summary["units"] += await self._allocate_item_units(tenant_id, request, item)
         return summary
+
+    async def _allocate_item_units(
+        self,
+        tenant_id: uuid.UUID,
+        request: ServiceRequest,
+        item: ServiceRequestItem,
+    ) -> int:
+        """Kunci unit fisik untuk satu item sesuai jumlah yang diminta."""
+        if not item.asset_item_id:
+            return 0
+        allocations = [
+            row
+            for row in await self.repo.list_item_units(tenant_id, request.id)
+            if row.item_id == item.id
+        ]
+        need = int(item.quantity) - len(allocations)
+        if need <= 0:
+            return 0
+        excluded = {row.asset_unit_id for row in allocations if row.asset_unit_id}
+        units = await self.assets.reserve_units_for_item(
+            tenant_id,
+            item.asset_item_id,
+            need,
+            exclude_unit_ids=excluded,
+        )
+        for unit in units:
+            self.db.add(
+                ServiceRequestItemUnit(
+                    tenant_id=tenant_id,
+                    request_id=request.id,
+                    item_id=item.id,
+                    asset_unit_id=unit.id,
+                    status=UNIT_ALLOC_RESERVED,
+                )
+            )
+        await self.db.flush()
+        return len(units)
 
     async def _release_request_assets(
         self,
@@ -1605,6 +1687,16 @@ class ServiceRequestService:
         """Lepas kunci unit & stok (tiket ditolak/dibatalkan)."""
         summary = {"units": 0, "stocks": 0}
         actor_id = request.requester_user_id or request.created_by
+        for allocation in await self.repo.list_item_units(tenant_id, request.id):
+            if allocation.asset_unit_id is None:
+                await self.db.delete(allocation)
+                continue
+            unit = await self.assets.get_unit(tenant_id, allocation.asset_unit_id)
+            if unit is not None and unit.lifecycle_status == LIFECYCLE_RESERVED:
+                await self.assets.release_unit(tenant_id, allocation.asset_unit_id)
+                summary["units"] += 1
+            await self.db.delete(allocation)
+        await self.db.flush()
         for item in items:
             if item.asset_unit_id:
                 unit = await self.assets.get_unit(tenant_id, item.asset_unit_id)
@@ -1833,31 +1925,145 @@ class ServiceRequestService:
             await self.db.flush()
             return await self._serialize_detail(request, room_name)
 
-        for item in items:
-            item.status = ITEM_RELEASED
-            item.released_qty = item.quantity
+        # Serah terima boleh per item: petugas menyerahkan sebagian alat dulu,
+        # sisanya menyusul. Tanpa rincian, seluruh alat diserahkan sekaligus.
+        plan = self._pickup_plan(items, payload.get("items") or [])
+        if not plan:
+            raise BadRequestError("Tidak ada alat yang perlu diserahkan.")
+
+        handed_over = 0
+        for item, quantity in plan:
+            item.released_qty = item.released_qty + quantity
+            item.status = (
+                ITEM_RELEASED if item.released_qty >= item.quantity else ITEM_REQUESTED
+            )
+            handed_over += 1
+            await self._borrow_allocated_units(tenant_id, request, item, quantity)
             if item.asset_unit_id:
                 await self.assets.mark_unit_borrowed(tenant_id, item.asset_unit_id)
 
-        request.pickup_status = PICKUP_TAKEN
-        request.picked_up_at = datetime.now(UTC)
-        request.pickup_note = payload.get("note") or None
-        request.liability_status = LIABILITY_PENDING
-        request.status = STATUS_PICKED_UP
-        self._add_timeline(
-            tenant_id,
-            request.id,
-            event_code="picked_up",
-            title=TIMELINE_TITLE["picked_up"],
-            description=payload.get("note")
-            or "Alat diserahkan ke pemohon (status: Sudah Diambil).",
-            from_status=STATUS_APPROVED,
-            to_status=STATUS_PICKED_UP,
-            visibility=TIMELINE_PUBLIC,
-            actor_name="Aslab",
+        complete = all(
+            item.released_qty >= item.quantity
+            for item in items
+            if item.status != ITEM_REJECTED
         )
+        request.pickup_note = payload.get("note") or None
+        if complete:
+            request.pickup_status = PICKUP_TAKEN
+            request.picked_up_at = datetime.now(UTC)
+            request.liability_status = LIABILITY_PENDING
+            request.status = STATUS_PICKED_UP
+            self._add_timeline(
+                tenant_id,
+                request.id,
+                event_code="picked_up",
+                title=TIMELINE_TITLE["picked_up"],
+                description=payload.get("note")
+                or "Alat diserahkan ke pemohon (status: Sudah Diambil).",
+                from_status=STATUS_APPROVED,
+                to_status=STATUS_PICKED_UP,
+                visibility=TIMELINE_PUBLIC,
+                actor_name="Aslab",
+            )
+        else:
+            # Sebagian alat keluar — tiket tetap terbuka untuk sisanya.
+            request.liability_status = LIABILITY_PENDING
+            self._add_timeline(
+                tenant_id,
+                request.id,
+                event_code="picked_up",
+                title=TIMELINE_TITLE["picked_up"],
+                description=(
+                    payload.get("note")
+                    or f"{handed_over} jenis alat diserahkan sebagian; sisanya menyusul."
+                ),
+                to_status=request.status,
+                visibility=TIMELINE_PUBLIC,
+                actor_name="Aslab",
+            )
         await self.db.flush()
         return await self._serialize_detail(request, room_name)
+
+    @staticmethod
+    def _pickup_plan(
+        items: list[ServiceRequestItem], payload_items: list[dict[str, Any]]
+    ) -> list[tuple[ServiceRequestItem, Decimal]]:
+        """Rencana serah terima per item.
+
+        ``payload_items`` berisi ``{item_id, quantity}``. Bila kosong, seluruh
+        alat yang belum diserahkan dianggap diserahkan sekaligus.
+        """
+        plan: list[tuple[ServiceRequestItem, Decimal]] = []
+        if payload_items:
+            entries = {str(entry.get("item_id")): entry for entry in payload_items}
+            for item in items:
+                entry = entries.get(str(item.id))
+                if entry is None:
+                    continue
+                quantity = Decimal(str(entry.get("quantity") or 0))
+                if quantity <= 0:
+                    continue
+                remaining = Decimal(str(item.quantity)) - Decimal(str(item.released_qty))
+                if quantity > remaining:
+                    raise BadRequestError(
+                        f"Jumlah '{item.item_name}' yang diserahkan melebihi sisa alat."
+                    )
+                plan.append((item, quantity))
+            return plan
+        for item in items:
+            remaining = Decimal(str(item.quantity)) - Decimal(str(item.released_qty))
+            if remaining > 0:
+                plan.append((item, remaining))
+        return plan
+
+    async def _borrow_allocated_units(
+        self,
+        tenant_id: uuid.UUID,
+        request: ServiceRequest,
+        item: ServiceRequestItem,
+        quantity: Decimal,
+    ) -> None:
+        """Tandai unit inventaris yang keluar sebagai sedang dipinjam."""
+        allocations = [
+            row
+            for row in await self.repo.list_item_units(tenant_id, request.id)
+            if row.item_id == item.id and row.status == UNIT_ALLOC_RESERVED
+        ]
+        remaining = int(quantity)
+        for allocation in allocations:
+            if remaining <= 0:
+                break
+            if allocation.asset_unit_id is not None:
+                await self.assets.mark_unit_borrowed(tenant_id, allocation.asset_unit_id)
+            allocation.status = UNIT_ALLOC_BORROWED
+            remaining -= 1
+        await self.db.flush()
+
+    async def _release_borrowed_units(
+        self,
+        tenant_id: uuid.UUID,
+        request: ServiceRequest,
+        item: ServiceRequestItem,
+        quantity: int,
+        condition: str,
+    ) -> None:
+        """Lepas unit inventaris yang sudah dikembalikan pemohon."""
+        allocations = [
+            row
+            for row in await self.repo.list_item_units(tenant_id, request.id)
+            if row.item_id == item.id and row.status == UNIT_ALLOC_BORROWED
+        ]
+        remaining = int(quantity)
+        for allocation in allocations:
+            if remaining <= 0:
+                break
+            if allocation.asset_unit_id is not None:
+                await self.assets.apply_returned_condition(
+                    tenant_id, allocation.asset_unit_id, condition
+                )
+            allocation.status = UNIT_ALLOC_RETURNED
+            remaining -= 1
+        await self.db.flush()
 
     async def return_request(
         self,
@@ -1869,12 +2075,12 @@ class ServiceRequestService:
         if row is None:
             raise NotFoundError("Tiket pengajuan tidak ditemukan.")
         request, room_name = row
-        if request.pickup_status != PICKUP_TAKEN:
-            raise BadRequestError("Alat belum diserahkan ke pemohon.")
 
         items = await self.repo.list_items(tenant_id, request.id)
         if not items:
             raise BadRequestError("Tiket ini tidak memiliki alat untuk dikembalikan.")
+        if not any(item.released_qty > 0 for item in items):
+            raise BadRequestError("Alat belum diserahkan ke pemohon.")
 
         fallback_condition = payload.get("condition") or "good"
         claimed_completeness = payload.get("completeness") or RETURN_COMPLETE
@@ -1884,25 +2090,29 @@ class ServiceRequestService:
         }
 
         # Rencana pengembalian dihitung lebih dulu supaya ketidaksesuaian
-        # jumlah tidak meninggalkan perubahan setengah jadi.
+        # jumlah tidak meninggalkan perubahan setengah jadi. ``returned_qty``
+        # adalah jumlah yang kembali pada sesi ini, bukan total kumulatif.
         plan: list[tuple[ServiceRequestItem, Decimal, str]] = []
         incomplete = False
         for item in items:
             entry = entries.get(str(item.id))
             quantity = Decimal(str(item.quantity))
+            already = Decimal(str(item.returned_qty))
             if entry is None:
-                # Tidak ada rincian per item: seluruh item dianggap kembali
+                # Tidak ada rincian per item: sisa alat dianggap kembali
                 # dengan kondisi pada level tiket (kompatibilitas lama).
-                returned_qty = Decimal("0") if payload_items else quantity
+                returned_qty = Decimal("0") if payload_items else quantity - already
                 condition = fallback_condition
             else:
                 returned_qty = Decimal(str(entry.get("returned_qty") or 0))
                 condition = entry.get("condition") or fallback_condition
-                if returned_qty > quantity:
-                    raise BadRequestError(
-                        "Jumlah yang dikembalikan melebihi jumlah alat yang dipinjam."
-                    )
-            if returned_qty < quantity:
+            if returned_qty < 0:
+                raise BadRequestError("Jumlah yang dikembalikan tidak boleh negatif.")
+            if returned_qty > quantity - already:
+                raise BadRequestError(
+                    "Jumlah yang dikembalikan melebihi jumlah alat yang dipinjam."
+                )
+            if already + returned_qty < quantity:
                 incomplete = True
             plan.append((item, returned_qty, condition))
 
@@ -1916,9 +2126,14 @@ class ServiceRequestService:
 
         all_good = all(condition == "good" for _, _, condition in plan)
         for item, returned_qty, condition in plan:
-            item.status = ITEM_RETURNED if returned_qty > 0 else ITEM_RELEASED
-            item.returned_qty = returned_qty
-            item.unit_condition = condition
+            if returned_qty > 0:
+                item.returned_qty = Decimal(str(item.returned_qty)) + returned_qty
+                item.status = ITEM_RETURNED
+                item.unit_condition = condition
+            elif item.released_qty > 0 and item.status != ITEM_RETURNED:
+                # Barang yang masih ada di tangan pemohon tetap berstatus
+                # "diserahkan"; barang yang belum keluar tidak diubah.
+                item.status = ITEM_RELEASED
             if item.asset_unit_id and returned_qty > 0:
                 await self.assets.apply_returned_condition(
                     tenant_id, item.asset_unit_id, condition
@@ -1932,6 +2147,10 @@ class ServiceRequestService:
                     ref_id=request.id,
                     notes=f"Pengembalian tiket {request.ticket_code}",
                 )
+            if returned_qty > 0:
+                await self._release_borrowed_units(
+                    tenant_id, request, item, int(returned_qty), condition
+                )
 
         request.return_status = completeness
         request.returned_at = datetime.now(UTC)
@@ -1941,7 +2160,7 @@ class ServiceRequestService:
             if completeness == RETURN_COMPLETE and all_good
             else LIABILITY_PENDING
         )
-        request.status = STATUS_RETURNED
+        request.status = STATUS_RETURNED if completeness == RETURN_COMPLETE else STATUS_PICKED_UP
         self._add_timeline(
             tenant_id,
             request.id,
@@ -1953,7 +2172,7 @@ class ServiceRequestService:
             ],
             description=payload.get("note") or RETURN_LABEL[completeness],
             from_status=STATUS_PICKED_UP,
-            to_status=STATUS_RETURNED,
+            to_status=request.status,
             visibility=TIMELINE_PUBLIC,
             actor_name="Aslab",
         )
@@ -1964,7 +2183,7 @@ class ServiceRequestService:
                 event_code="liability_settled",
                 title=TIMELINE_TITLE["liability_settled"],
                 description="Tanggungan pemohon dinyatakan komplit.",
-                to_status=STATUS_RETURNED,
+                to_status=request.status,
                 visibility=TIMELINE_PUBLIC,
                 actor_name="Aslab",
             )
@@ -1986,7 +2205,7 @@ class ServiceRequestService:
                     f"{detail} ({', '.join(sorted(set(damaged)))}). "
                     "Tanggungan pemohon belum komplit."
                 ),
-                to_status=STATUS_RETURNED,
+                to_status=request.status,
                 visibility=TIMELINE_PUBLIC,
                 actor_name="Aslab",
             )
@@ -2209,6 +2428,31 @@ class ServiceRequestService:
             raise NotFoundError("Surat belum tersedia untuk diunduh.")
         return data
 
+    async def letter_filename_public(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        ticket_code: str,
+        tracking_token: str,
+    ) -> str:
+        """Nama berkas PDF surat untuk unduhan publik.
+
+        Mengikuti nomor surat yang dicetak, mis.
+        ``001.Lab-FST.PMK.XII.2026-Umar_Abdul_Aziz.pdf``.
+        """
+        from app.modules.letters.filenames import build_letter_filename
+
+        request = await self.repo.get_request_by_ticket(tenant_id, ticket_code)
+        if request is None:
+            raise NotFoundError("Surat tidak ditemukan.")
+        if not secrets.compare_digest(
+            request.tracking_token or "", (tracking_token or "").strip()
+        ):
+            raise NotFoundError("Surat tidak ditemukan.")
+        return build_letter_filename(
+            request.letter_no, applicant_name=request.applicant_name
+        )
+
     async def sync_from_approval(
         self,
         tenant_id: uuid.UUID,
@@ -2341,6 +2585,93 @@ class ServiceRequestService:
             return None
         return CurrentUser(user_id=str(user_id), tenant_id=str(tenant_id))
 
+    async def regenerate_letter(
+        self, tenant_id: uuid.UUID, request_id: uuid.UUID
+    ) -> dict[str, Any]:
+        """Terbitkan ulang surat pengikut pengajuan yang sudah disetujui.
+
+        Isi surat dirender ulang dari data pengajuan terbaru (mis. daftar
+        alat/bahan yang baru direkam), sementara nomor surat dan token QR
+        tetap sama. Bila pengajuan belum punya surat, surat baru
+        diterbitkan memakai nomor yang sudah dialokasikan.
+        """
+        from app.modules.letters.service import LettersService
+
+        found = await self.repo.get_request(tenant_id, request_id)
+        if found is None:
+            raise NotFoundError("Tiket pengajuan tidak ditemukan.")
+        request, room_name = found
+        if request.approval_status != APPROVAL_APPROVED:
+            raise BadRequestError(
+                "Surat hanya bisa diterbitkan ulang untuk pengajuan yang sudah disetujui."
+            )
+
+        letters = LettersService(self.db)
+        try:
+            issued = await letters.regenerate_letter_for_service_request(
+                tenant_id,
+                request,
+                actors=await self._approval_actors(tenant_id, request),
+                tenant_slug=await letters.repo.get_tenant_slug(tenant_id),
+                room_name=room_name,
+                current_user=await self._letter_issuer(tenant_id, request),
+            )
+        except Exception as exc:  # noqa: BLE001 - staff perlu tahu penyebabnya
+            logger.warning(
+                "Gagal menerbitkan ulang surat untuk tiket %s",
+                request.ticket_code,
+                exc_info=exc,
+            )
+            raise BadRequestError("Surat gagal diterbitkan ulang.") from exc
+        if not issued:
+            raise BadRequestError(
+                "Surat belum bisa diterbitkan ulang: jenis surat untuk layanan ini belum tersedia."
+            )
+
+        self._add_timeline(
+            tenant_id,
+            request.id,
+            event_code="letter_regenerated",
+            title=TIMELINE_TITLE["letter_regenerated"],
+            description=(
+                f"Surat {issued.get('letter_no') or request.letter_no} "
+                "diterbitkan ulang dengan data terbaru."
+            ),
+            to_status=request.status,
+            visibility=TIMELINE_PUBLIC,
+            actor_name="Sistem",
+        )
+        await self.db.flush()
+
+        return {
+            "letter": await self._letter_summary(tenant_id, request),
+            "letter_id": issued.get("id"),
+            "letter_no": issued.get("letter_no") or request.letter_no,
+            "pdf_object_id": issued.get("pdf_object_id"),
+        }
+
+    async def _letter_summary(
+        self, tenant_id: uuid.UUID, request: ServiceRequest
+    ) -> dict[str, Any] | None:
+        """Ringkasan surat yang dibuat dari sebuah pengajuan."""
+        from app.modules.letters.service import LettersService
+
+        rows = await LettersService(self.db).repo.list_letters_by_service_request(
+            tenant_id, request.id
+        )
+        row = rows[0] if rows else None
+        if row is None:
+            return None
+        return {
+            "id": str(row.id),
+            "letter_no": row.letter_no,
+            "status": row.status,
+            "subject": row.subject,
+            "doc_code": row.doc_code,
+            "pdf_object_id": str(row.pdf_object_id) if row.pdf_object_id else None,
+            "issued_at": row.issued_at.isoformat() if row.issued_at else None,
+        }
+
     async def _issue_letter_for_request(
         self, tenant_id: uuid.UUID, request: ServiceRequest, room_name: str | None = None
     ) -> str | None:
@@ -2359,9 +2690,11 @@ class ServiceRequestService:
                 room_name=room_name,
                 current_user=await self._letter_issuer(tenant_id, request),
             )
-        except Exception:  # noqa: BLE001 - surat tidak boleh menggagalkan pengajuan
+        except Exception as exc:  # noqa: BLE001 - surat tidak boleh menggagalkan pengajuan
             logger.warning(
-                "Gagal menerbitkan surat untuk tiket %s", request.ticket_code
+                "Gagal menerbitkan surat untuk tiket %s",
+                request.ticket_code,
+                exc_info=exc,
             )
             return None
         if not issued or not issued.get("pdf_object_id"):

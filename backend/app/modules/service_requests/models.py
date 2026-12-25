@@ -112,7 +112,27 @@ LIABILITY_STATUSES = (LIABILITY_NONE, LIABILITY_PENDING, LIABILITY_COMPLETE)
 ITEM_REQUESTED = "requested"
 ITEM_RELEASED = "released"
 ITEM_RETURNED = "returned"
-ITEM_STATUSES = (ITEM_REQUESTED, ITEM_RELEASED, ITEM_RETURNED)
+#: Item tambahan yang ditolak otomatis karena stok pool habis.
+ITEM_REJECTED = "rejected"
+ITEM_STATUSES = (ITEM_REQUESTED, ITEM_RELEASED, ITEM_RETURNED, ITEM_REJECTED)
+
+#: Asal item pada tiket: bawaan pengajuan awal atau tambahan pasca-submit.
+ITEM_ORIGIN_INITIAL = "initial"
+ITEM_ORIGIN_ADDITIONAL = "additional"
+ITEM_ORIGINS = (ITEM_ORIGIN_INITIAL, ITEM_ORIGIN_ADDITIONAL)
+
+#: Status alur penambahan alat/bahan pada level tiket.
+ADDITIONAL_NONE = "none"
+ADDITIONAL_APPROVED = "approved"
+ADDITIONAL_REJECTED = "rejected"
+ADDITIONAL_STATUSES = (ADDITIONAL_NONE, ADDITIONAL_APPROVED, ADDITIONAL_REJECTED)
+
+#: Status alokasi unit fisik pada item alat: dikunci saat disetujui,
+#: dipinjam saat diserahkan, bebas lagi setelah dikembalikan.
+UNIT_ALLOC_RESERVED = "reserved"
+UNIT_ALLOC_BORROWED = "borrowed"
+UNIT_ALLOC_RETURNED = "returned"
+UNIT_ALLOC_STATUSES = (UNIT_ALLOC_RESERVED, UNIT_ALLOC_BORROWED, UNIT_ALLOC_RETURNED)
 
 #: Visibility event pada timeline.
 TIMELINE_PUBLIC = "public"
@@ -284,6 +304,16 @@ class ServiceRequest(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMix
         default=STATUS_SUBMITTED,
         server_default=text("'submitted'"),
     )
+    #: Jumlah revisi pengajuan yang sudah masuk ke surat. 0 berarti surat
+    #: masih versi awal; tiap penambahan alat/bahan yang disetujui menaikkan
+    #: angka ini dan memunculkan "Revisi ke-N" pada footer surat.
+    revision_no: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    #: Status terakhir alur penambahan alat/bahan pada tiket ini.
+    additional_status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default=ADDITIONAL_NONE, server_default=text("'none'")
+    )
     tracking_token: Mapped[str] = mapped_column(String(64), nullable=False)
     submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -342,6 +372,56 @@ class ServiceRequestItem(Base, UUIDMixin, TenantMixin, TimestampMixin):
     unit_condition: Mapped[str | None] = mapped_column(String(20), nullable=True)
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default=ITEM_REQUESTED, server_default=text("'requested'")
+    )
+    #: Asal item: bawaan pengajuan awal atau tambahan pasca-submit.
+    origin: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=ITEM_ORIGIN_INITIAL,
+        server_default=text("'initial'"),
+    )
+    #: Nomor revisi tempat item tambahan ini ditambahkan. 0 untuk item awal.
+    revision_no: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+
+
+class ServiceRequestItemUnit(Base, UUIDMixin, TenantMixin, TimestampMixin):
+    """Unit fisik yang dikunci untuk satu item alat pada sebuah pengajuan.
+
+    Satu baris item bisa meminta banyak unit (mis. 50 access point), jadi
+    pemetaan item ke unit fisik perlu tabel tersendiri. Baris ini yang
+    membuat unit di inventaris tampil terkunci selama pengajuan berjalan.
+    """
+
+    __tablename__ = "service_request_item_units"
+    __table_args__ = (
+        Index("ix_service_request_item_units_tenant_request", "tenant_id", "request_id"),
+        Index("ix_service_request_item_units_tenant_item", "tenant_id", "item_id"),
+        UniqueConstraint(
+            "tenant_id", "item_id", "asset_unit_id", name="uq_sri_units_item_unit"
+        ),
+    )
+
+    request_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("service_requests.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    item_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("service_request_items.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    asset_unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("asset_units.id", ondelete="SET NULL"), nullable=True
+    )
+    #: Status alokasi unit: ``reserved`` → ``borrowed`` → ``returned``.
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=UNIT_ALLOC_RESERVED,
+        server_default=text("'reserved'"),
     )
 
 
@@ -488,6 +568,8 @@ def serialize_request_item(row: ServiceRequestItem) -> dict[str, Any]:
         "condition_required": row.condition_required,
         "unit_condition": row.unit_condition,
         "status": row.status,
+        "origin": row.origin,
+        "revision_no": row.revision_no,
         "created_at": row.created_at.isoformat() if row.created_at else None,
     }
 
@@ -587,6 +669,8 @@ def serialize_request(
         "is_practicum": row.is_practicum,
         "practicum_completed": row.practicum_completed,
         "status": row.status,
+        "revision_no": row.revision_no,
+        "additional_status": row.additional_status,
         "submitted_at": row.submitted_at.isoformat() if row.submitted_at else None,
         "closed_at": row.closed_at.isoformat() if row.closed_at else None,
         "items": items or [],

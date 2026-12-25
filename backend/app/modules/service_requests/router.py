@@ -288,6 +288,19 @@ async def resend_approval_email(
     )
 
 
+@router.post("/service-requests/{request_id}/letter/regenerate")
+async def regenerate_service_request_letter(
+    request_id: uuid.UUID,
+    _: Annotated[CurrentUser, Depends(require_permission("request:review"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Terbitkan ulang surat pengikut pengajuan dengan data terbaru."""
+    data = await _service(db).regenerate_letter(_tenant_id(tenant_ctx), request_id)
+    await db.commit()
+    return success_response(data=data, message="Surat berhasil diterbitkan ulang.")
+
+
 @router.post("/service-requests/{request_id}/reject")
 async def reject_service_request(
     request_id: uuid.UUID,

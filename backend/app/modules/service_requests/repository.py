@@ -27,6 +27,7 @@ from app.modules.service_requests.models import (
     ServiceRequestApprovalToken,
     ServiceRequestAssignee,
     ServiceRequestItem,
+    ServiceRequestItemUnit,
     ServiceRequestMember,
     ServiceRequestTimeline,
     ServiceType,
@@ -492,6 +493,20 @@ class ServiceRequestRepository:
             ServiceRequestItem.request_id == request_id,
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def list_item_units(
+        self, tenant_id: uuid.UUID, request_id: uuid.UUID
+    ) -> list[ServiceRequestItemUnit]:
+        """Unit inventaris yang dikunci oleh sebuah pengajuan."""
+        stmt = (
+            select(ServiceRequestItemUnit)
+            .where(
+                ServiceRequestItemUnit.tenant_id == tenant_id,
+                ServiceRequestItemUnit.request_id == request_id,
+            )
+            .order_by(ServiceRequestItemUnit.created_at)
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
 
     # ------------------------------------------------------------ assignees
 

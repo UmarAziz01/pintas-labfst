@@ -154,11 +154,23 @@ class ServiceRequestRejectRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=2000)
 
 
+class ServiceRequestPickupItem(BaseModel):
+    """Satu barang yang diserahkan ke pemohon.
+
+    ``quantity`` dipakai untuk serah terima sebagian: pemohon bisa mengambil
+    satu per satu atau sekaligus.
+    """
+
+    item_id: uuid.UUID
+    quantity: float = Field(default=1, gt=0)
+
+
 class ServiceRequestPickupRequest(BaseModel):
     """Hand over tools to the applicant."""
 
     note: str | None = Field(default=None, max_length=2000)
-    items: list[RequestItemInput] = Field(default_factory=list)
+    #: Rincian barang yang diserahkan. Kosong = seluruh alat diserahkan.
+    items: list[ServiceRequestPickupItem] = Field(default_factory=list)
     #: Staff boleh menandai pengajuan ini sebagai "Tanpa Alat".
     pickup_status: PickupStatus | None = None
 
@@ -236,6 +248,22 @@ class PublicSelfActionRequest(BaseModel):
     ticket_code: str = Field(min_length=1, max_length=30)
     tracking_token: str = Field(min_length=8, max_length=64)
     applicant_id: str = Field(min_length=1, max_length=50)
+    reason: str | None = Field(default=None, max_length=2000)
+
+
+class PublicAdditionalItemsRequest(BaseModel):
+    """Penambahan alat/bahan pasca pengajuan disetujui (tanpa login).
+
+    Otorisasi memakai kombinasi ``ticket_code`` + ``tracking_token`` +
+    ``applicant_id``, sama seperti aksi mandiri lain. Item yang stoknya habis
+    ditolak otomatis, tetapi tiket tetap terbuka dan staf diberi tahu untuk
+    pengecekan fisik.
+    """
+
+    ticket_code: str = Field(min_length=1, max_length=30)
+    tracking_token: str = Field(min_length=8, max_length=64)
+    applicant_id: str = Field(min_length=1, max_length=50)
+    items: list[RequestItemInput] = Field(min_length=1)
     reason: str | None = Field(default=None, max_length=2000)
 
 
