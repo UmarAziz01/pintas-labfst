@@ -34,7 +34,6 @@ import {
 } from "@/features/service-requests/data/formFields"
 import {
   validateAnswer,
-  validateAnswers,
   type CustomAnswer,
 } from "@/features/service-requests/utils/answerValidation"
 import { apiClient } from "@/core/api/client"
@@ -130,8 +129,21 @@ function FieldLabel({
   )
 }
 
+/** Pesan galat yang muncul tepat di bawah isiannya. */
+function FieldError({ id, message }: { id: string; message?: string }) {
+  if (!message) return null
+  return (
+    <p id={`field-error-${id}`} className="text-xs font-medium text-destructive">
+      {message}
+    </p>
+  )
+}
+
 /** Field yang terisi otomatis diberi sorotan tipis agar jelas berbeda. */
 const FIELD_AUTO = "border-teal-300 bg-teal-50/50"
+
+/** Outline hijau — penanda isian yang jawabannya sudah benar. */
+const FIELD_VALID = "border-emerald-500 ring-2 ring-emerald-500/20"
 
 /**
  * Form pengajuan layanan tanpa login.
@@ -200,10 +212,14 @@ export function PublicServiceRequestForm({
   const [clearancePurpose, setClearancePurpose] = useState("")
   /** Jawaban pertanyaan tambahan yang dibuat admin untuk layanan ini. */
   const [customAnswers, setCustomAnswers] = useState<Record<string, CustomAnswer>>({})
-  /** Pesan galat per pertanyaan tambahan. */
-  const [customErrors, setCustomErrors] = useState<Record<string, string>>({})
-  /** Pesan galat untuk isian bawaan yang melanggar aturan validasi admin. */
-  const [builtinErrors, setBuiltinErrors] = useState<string[]>([])
+  /** Pesan galat per isian — kunci bawaan atau kunci pertanyaan tambahan. */
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  /** Isian yang sudah pernah diperiksa pemohon. */
+  const [touched, setTouched] = useState<Record<string, boolean>>({})
+  /** Isian yang jawabannya sudah dinyatakan benar. */
+  const [fieldValid, setFieldValid] = useState<Record<string, boolean>>({})
+  /** Timer penundaan validasi per isian. */
+  const validateTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
   /** Pesan error batas waktu pengajuan. */
   const [scheduleError, setScheduleError] = useState<string | null>(null)
   /** Pratinjau nomor surat, diikat ke kode layanan agar tidak tertinggal. */
@@ -266,6 +282,96 @@ export function PublicServiceRequestForm({
     () => Object.values(fieldMeta).filter((item) => item.custom && item.visible),
     [fieldMeta],
   )
+
+  /** Pesan galat sebuah isian — hanya tampil setelah isian diperiksa. */
+  const errorOf = (key: string): string | undefined =>
+    touched[key] ? fieldErrors[key] : undefined
+
+  /** Apakah isian sudah dinyatakan benar — dipakai untuk outline hijau. */
+  const validOf = (key: string): boolean => fieldValid[key] === true
+
+  /** Jeda sebelum validasi dijalankan ulang saat pemohon masih mengetik. */
+  const VALIDATE_DELAY = 400
+
+  /** Simpan atau hapus pesan galat sebuah isian. */
+  const setFieldError = (key: string, message: string | null) => {
+    setFieldErrors((prev) => {
+      const next = { ...prev }
+      if (message) next[key] = message
+      else delete next[key]
+      return next
+    })
+  }
+
+  /**
+   * Periksa satu pertanyaan lalu perbarui pesan galatnya.
+   *
+   * Validasi dijalankan saat isian selesai diisi (blur), bukan hanya saat
+   * tombol kirim ditekan, dan pesannya ditampilkan di bawah isian itu
+   * sendiri.
+   */
+  const validateField = (
+    key: string,
+    question: FieldMeta,
+    value: string | CustomAnswer | undefined,
+  ) => {
+    const message = validateAnswer(question, value)
+    setTouched((prev) => ({ ...prev, [key]: true }))
+    setFieldError(key, message)
+    const filled =
+      value !== undefined &&
+      value !== null &&
+      !(typeof value === "string" && value.trim() === "") &&
+      (!Array.isArray(value) || value.length > 0)
+    setFieldValid((prev) => ({ ...prev, [key]: message === null && filled }))
+    return message
+  }
+
+  /**
+   * Validasi dengan penundaan — dipakai saat pemohon masih mengetik agar
+   * pemeriksaan tidak dijalankan pada setiap ketikan.
+   */
+  const validateFieldDebounced = (
+    key: string,
+    question: FieldMeta,
+    value: string | CustomAnswer | undefined,
+  ) => {
+    const pending = validateTimers.current[key]
+    if (pending) clearTimeout(pending)
+    validateTimers.current[key] = setTimeout(() => {
+      delete validateTimers.current[key]
+      validateField(key, question, value)
+    }, VALIDATE_DELAY)
+  }
+
+  /**
+   * Periksa isian bawaan yang punya aturan validasi dari admin. Isian
+   * bawaan tanpa aturan khusus tidak diganggu — syarat wajibnya sudah
+   * ditangani modul.
+   */
+  const validateBuiltin = (
+    key: string,
+    value?: string,
+    immediate = false,
+  ) => {
+    const question = meta(key)
+    if (!show(key)) return
+    if (Object.keys(question.validation ?? {}).length === 0) return
+    // Syarat wajib isian bawaan sudah ditangani atribut `required` bawaan
+    // browser dan modul server — yang diperiksa di sini aturan tambahan
+    // yang ditetapkan admin (panjang, pola, nilai min/max).
+    const target = { ...question, type: "text", required: false } as FieldMeta
+    if (immediate) {
+      const pending = validateTimers.current[key]
+      if (pending) {
+        clearTimeout(pending)
+        delete validateTimers.current[key]
+      }
+      validateField(key, target, value ?? "")
+      return
+    }
+    validateFieldDebounced(key, target, value ?? "")
+  }
 
   // Ganti jenis layanan → jawaban pertanyaan tambahan direset karena
   // setiap layanan punya pertanyaannya sendiri.
@@ -692,28 +798,41 @@ export function PublicServiceRequestForm({
     }
     setScheduleError(null)
 
-    // Isian bawaan harus sesuai aturan validasi admin (panjang, pola).
-    const textErrors: string[] = []
+    // Periksa semua isian lalu fokus ke galat pertama yang ditemukan.
+    // Pesan galat ditampilkan di bawah isiannya masing-masing.
+    const nextErrors: Record<string, string> = {}
+    const nextTouched: Record<string, boolean> = {}
+
     for (const [key, value] of Object.entries(builtinTextValues)) {
       const rules = meta(key).validation
       if (!rules || Object.keys(rules).length === 0) continue
       if (!show(key)) continue
-      const message = validateAnswer({ ...meta(key), type: "text" }, value)
-      if (message) textErrors.push(message)
+      const message = validateAnswer(
+        { ...meta(key), type: "text", required: false },
+        value,
+      )
+      if (message) nextErrors[key] = message
+      nextTouched[key] = true
     }
-    if (textErrors.length > 0) {
-      setBuiltinErrors(textErrors)
-      return
-    }
-    setBuiltinErrors([])
 
-    // Jawaban pertanyaan tambahan harus sesuai aturan validasi admin.
-    const answerErrors = validateAnswers(customQuestions, customAnswers)
-    if (Object.keys(answerErrors).length > 0) {
-      setCustomErrors(answerErrors)
+    for (const question of customQuestions) {
+      const message = validateAnswer(question, customAnswers[question.key])
+      if (message) nextErrors[question.key] = message
+      nextTouched[question.key] = true
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors)
+      setTouched((prev) => ({ ...prev, ...nextTouched }))
+      setFieldValid((prev) => {
+        const updated = { ...prev }
+        for (const key of Object.keys(nextErrors)) updated[key] = false
+        return updated
+      })
+      const first = document.getElementById(`field-error-${Object.keys(nextErrors)[0]}`)
+      first?.scrollIntoView({ behavior: "smooth", block: "center" })
       return
     }
-    setCustomErrors({})
 
     const payloadItems: RequestItemInput[] = items
       .filter((row) => row.item_name.trim().length > 0)
@@ -871,11 +990,20 @@ export function PublicServiceRequestForm({
                 <Input
                   id="form-applicant-name"
                   value={applicantName}
-                  onChange={(e) => setManualName(e.target.value)}
+                  onChange={(e) => {
+                    setManualName(e.target.value)
+                    validateBuiltin("applicant_name", e.target.value)
+                  }}
+                  onBlur={() => validateBuiltin("applicant_name", applicantName, true)}
                   placeholder={meta("applicant_name").placeholder}
                   required={meta("applicant_name").required}
-                  className={cn(FIELD, autoFilled.name && FIELD_AUTO)}
+                  className={cn(
+                    FIELD,
+                    autoFilled.name && FIELD_AUTO,
+                    validOf("applicant_name") && FIELD_VALID,
+                  )}
                 />
+                <FieldError id="applicant_name" message={errorOf("applicant_name")} />
               </div>
 
 )}
@@ -888,11 +1016,20 @@ export function PublicServiceRequestForm({
                 <Input
                   id="form-applicant-batch"
                   value={applicantBatch}
-                  onChange={(e) => setManualBatch(e.target.value)}
+                  onChange={(e) => {
+                    setManualBatch(e.target.value)
+                    validateBuiltin("applicant_batch", e.target.value)
+                  }}
+                  onBlur={() => validateBuiltin("applicant_batch", applicantBatch, true)}
                   placeholder={meta("applicant_batch").placeholder}
                   required={meta("applicant_batch").required}
-                  className={cn(FIELD, autoFilled.batch && FIELD_AUTO)}
+                  className={cn(
+                    FIELD,
+                    autoFilled.batch && FIELD_AUTO,
+                    validOf("applicant_batch") && FIELD_VALID,
+                  )}
                 />
+                <FieldError id="applicant_batch" message={errorOf("applicant_batch")} />
               </div>
 
 )}
@@ -931,11 +1068,19 @@ export function PublicServiceRequestForm({
                     <Input
                       id="form-applicant-org"
                       value={applicantOrg}
-                      onChange={(e) => setApplicantOrg(e.target.value)}
+                      onChange={(e) => {
+                        setApplicantOrg(e.target.value)
+                        validateBuiltin("applicant_org", e.target.value)
+                      }}
+                      onBlur={() => validateBuiltin("applicant_org", applicantOrg, true)}
                       placeholder={meta("applicant_org").placeholder}
                       required={meta("applicant_org").required}
-                      className={FIELD}
+                      className={cn(
+                        FIELD,
+                        validOf("applicant_org") && FIELD_VALID,
+                      )}
                     />
+                    <FieldError id="applicant_org" message={errorOf("applicant_org")} />
                   </div>
                 )
               )}
@@ -950,10 +1095,19 @@ export function PublicServiceRequestForm({
                   id="form-applicant-email"
                   type="email"
                   value={applicantEmail}
-                  onChange={(e) => setManualEmail(e.target.value)}
+                  onChange={(e) => {
+                    setManualEmail(e.target.value)
+                    validateBuiltin("applicant_email", e.target.value)
+                  }}
+                  onBlur={() => validateBuiltin("applicant_email", applicantEmail, true)}
                   placeholder={meta("applicant_email").placeholder}
-                  className={cn(FIELD, autoFilled.email && FIELD_AUTO)}
+                  className={cn(
+                    FIELD,
+                    autoFilled.email && FIELD_AUTO,
+                    validOf("applicant_email") && FIELD_VALID,
+                  )}
                 />
+                <FieldError id="applicant_email" message={errorOf("applicant_email")} />
                 {meta("applicant_email").hint && (
                   <p className="text-xs text-muted-foreground">
                     {meta("applicant_email").hint}
@@ -971,10 +1125,19 @@ export function PublicServiceRequestForm({
                 <Input
                   id="form-applicant-phone"
                   value={applicantPhone}
-                  onChange={(e) => setManualPhone(e.target.value)}
+                  onChange={(e) => {
+                    setManualPhone(e.target.value)
+                    validateBuiltin("applicant_phone", e.target.value)
+                  }}
+                  onBlur={() => validateBuiltin("applicant_phone", applicantPhone, true)}
                   placeholder={meta("applicant_phone").placeholder}
-                  className={cn(FIELD, autoFilled.phone && FIELD_AUTO)}
+                  className={cn(
+                    FIELD,
+                    autoFilled.phone && FIELD_AUTO,
+                    validOf("applicant_phone") && FIELD_VALID,
+                  )}
                 />
+                <FieldError id="applicant_phone" message={errorOf("applicant_phone")} />
               </div>
 )}
           </div>
@@ -1122,10 +1285,15 @@ export function PublicServiceRequestForm({
               id="form-clearance-purpose"
               size="lg"
               value={clearancePurpose}
-              onChange={setClearancePurpose}
+              onChange={(v) => {
+                setClearancePurpose(v)
+                validateBuiltin("clearance_purpose", v, true)
+              }}
               options={CLEARANCE_PURPOSE_OPTIONS}
               placeholder="Pilih keperluan..."
+              className={validOf("clearance_purpose") ? FIELD_VALID : undefined}
             />
+            <FieldError id="clearance_purpose" message={errorOf("clearance_purpose")} />
           </div>
         )
       }
@@ -1141,11 +1309,16 @@ export function PublicServiceRequestForm({
                 <Input
                   id="form-title"
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  onChange={(e) => {
+                    setTitle(e.target.value)
+                    validateBuiltin("title", e.target.value)
+                  }}
+                  onBlur={() => validateBuiltin("title", title, true)}
                   placeholder={meta("title").placeholder}
                   required={meta("title").required}
-                  className={FIELD}
+                  className={cn(FIELD, validOf("title") && FIELD_VALID)}
                 />
+                <FieldError id="title" message={errorOf("title")} />
               </div>)}
 
 {show("verifier") && (
@@ -1334,7 +1507,8 @@ export function PublicServiceRequestForm({
                 key={item.key}
                 question={item}
                 value={customAnswers[item.key]}
-                error={customErrors[item.key]}
+                error={errorOf(item.key)}
+                valid={validOf(item.key)}
                 onChange={(next) => {
                   setCustomAnswers((prev) => {
                     const updated = { ...prev }
@@ -1342,12 +1516,14 @@ export function PublicServiceRequestForm({
                     else updated[item.key] = next
                     return updated
                   })
-                  setCustomErrors((prev) => {
-                    if (!(item.key in prev)) return prev
-                    const updated = { ...prev }
-                    delete updated[item.key]
-                    return updated
-                  })
+                }}
+                onValidate={(value) => {
+                  // Diperiksa dengan penundaan saat pemohon masih mengetik,
+                  // lalu langsung diperiksa begitu isian ditinggalkan.
+                  validateFieldDebounced(item.key, item, value)
+                }}
+                onCommit={(value) => {
+                  validateField(item.key, item, value)
                 }}
               />
             ))}
@@ -1375,19 +1551,6 @@ export function PublicServiceRequestForm({
         />
       </div>
 
-
-      {builtinErrors.length > 0 && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3">
-          <p className="text-sm font-medium text-destructive">
-            Some isian belum sesuai ketentuan layanan ini:
-          </p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-destructive">
-            {builtinErrors.map((message) => (
-              <li key={message}>{message}</li>
-            ))}
-          </ul>
-        </div>
-      )}
 
       {orderedKeys.map((key) => (
         <Fragment key={key}>{renderBlock(key)}</Fragment>

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react"
 import { Loader2, Paperclip, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { OptionSelect } from "@/components/ui/option-select"
@@ -16,11 +17,20 @@ import type {
 const FIELD = "h-11 text-base md:text-base"
 const LABEL = "text-sm font-medium"
 
+/** Outline hijau — penanda isian yang jawabannya sudah benar. */
+const FIELD_VALID = "border-emerald-500 ring-2 ring-emerald-500/20"
+
 interface CustomQuestionFieldProps {
   question: FieldMeta
   value: CustomAnswer | undefined
   onChange: (value: CustomAnswer | undefined) => void
+  /** Dipanggil saat isian berubah — untuk validasi dengan penundaan. */
+  onValidate?: (value: CustomAnswer | undefined) => void
+  /** Dipanggil saat isian ditinggalkan — validasi langsung tanpa jeda. */
+  onCommit?: (value: CustomAnswer | undefined) => void
   error?: string | null
+  /** Isian sudah dinyatakan benar — tampilkan outline hijau. */
+  valid?: boolean
 }
 
 /**
@@ -34,7 +44,10 @@ export function CustomQuestionField({
   question,
   value,
   onChange,
+  onValidate,
+  onCommit,
   error,
+  valid,
 }: CustomQuestionFieldProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
@@ -82,6 +95,8 @@ export function CustomQuestionField({
         },
       ]
       onChange(next)
+      onValidate?.(next)
+      onCommit?.(next)
     } catch (err) {
       setUploadError(
         err instanceof Error && err.message
@@ -111,22 +126,39 @@ export function CustomQuestionField({
         <textarea
           id={`form-${question.key}`}
           value={textValue}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => {
+            onChange(event.target.value)
+            onValidate?.(event.target.value)
+          }}
+          onBlur={(event) => onCommit?.(event.target.value)}
           placeholder={question.placeholder}
           rows={3}
-          className="flex min-h-20 w-full rounded-lg border border-input bg-background px-3 py-2 text-base shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+          className={cn(
+            "flex min-h-20 w-full rounded-lg border border-input bg-background px-3 py-2 text-base shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
+            valid && FIELD_VALID,
+          )}
         />
       ) : question.type === "choice" ? (
         <OptionSelect
           id={`form-${question.key}`}
           size="lg"
           value={textValue}
-          onChange={(next) => onChange(next)}
+          onChange={(next) => {
+            onChange(next)
+            onValidate?.(next)
+            onCommit?.(next)
+          }}
           options={options.map((option) => ({ value: option, label: option }))}
           placeholder={question.placeholder || "Pilih..."}
+          className={valid ? FIELD_VALID : undefined}
         />
       ) : question.type === "multi" ? (
-        <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
+        <div
+          className={cn(
+            "space-y-2 rounded-lg border bg-muted/20 p-3",
+            valid && FIELD_VALID,
+          )}
+        >
           {options.length === 0 && (
             <p className="text-xs text-muted-foreground">
               Belum ada pilihan yang tersedia untuk pertanyaan ini.
@@ -147,6 +179,8 @@ export function CustomQuestionField({
                       ? [...multiValue, option]
                       : multiValue.filter((item) => item !== option)
                     onChange(next)
+                    onValidate?.(next)
+                    onCommit?.(next)
                   }}
                   className="size-4 accent-primary"
                 />
@@ -161,7 +195,7 @@ export function CustomQuestionField({
           )}
         </div>
       ) : question.type === "file" ? (
-        <div className="space-y-2">
+        <div className={cn("space-y-2", valid && FIELD_VALID, "rounded-lg p-1 -m-1")}>
           <input
             ref={fileInputRef}
             id={`form-${question.key}`}
@@ -202,9 +236,12 @@ export function CustomQuestionField({
                     variant="ghost"
                     className="size-7 text-destructive"
                     aria-label={`Hapus berkas ${file.filename}`}
-                    onClick={() =>
-                      onChange(fileValue.filter((_, i) => i !== index))
-                    }
+                    onClick={() => {
+                      const next = fileValue.filter((_, i) => i !== index)
+                      onChange(next)
+                      onValidate?.(next)
+                      onCommit?.(next)
+                    }}
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>
@@ -227,9 +264,13 @@ export function CustomQuestionField({
                 : "text"
           }
           value={textValue}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => {
+            onChange(event.target.value)
+            onValidate?.(event.target.value)
+          }}
+          onBlur={(event) => onCommit?.(event.target.value)}
           placeholder={question.placeholder}
-          className={FIELD}
+          className={cn(FIELD, valid && FIELD_VALID)}
         />
       )}
 
@@ -237,7 +278,11 @@ export function CustomQuestionField({
         <p className="text-xs text-muted-foreground">{question.hint}</p>
       )}
 
-      {error && <p className="text-xs text-destructive">{error}</p>}
+      {error && (
+        <p id={`field-error-${question.key}`} className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
     </div>
   )
 }
