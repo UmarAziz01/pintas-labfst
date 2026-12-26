@@ -45,6 +45,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.common.base_model import Base, SoftDeleteMixin, TenantMixin, TimestampMixin, UUIDMixin
+from app.modules.service_requests.form_fields import DEFAULT_FIELD_ORDER
 
 # --------------------------------------------------------------- kategori
 
@@ -178,6 +179,30 @@ class ServiceType(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixin)
     #: Surat keterangan bebas tanggungan, misalnya, tidak punya jadwal.
     requires_schedule: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    #: Minimal jarak hari pengajuan terhadap tanggal kegiatan. ``1`` berarti
+    #: pengajuan baru boleh masuk paling cepat H-1 (tidak bisa H-0).
+    min_days_before: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    #: Maksimal jarak hari pengajuan terhadap tanggal kegiatan. ``None`` berarti
+    #: tidak ada batas atas (boleh jauh-jauh hari).
+    max_days_before: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: Urutan blok isian form pengajuan untuk layanan ini.
+    field_order: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=lambda: list(DEFAULT_FIELD_ORDER),
+        server_default=text("'[]'::jsonb"),
+    )
+    #: Metadata per pertanyaan: kalimat pertanyaan, contoh jawaban, panduan
+    #: jawaban, deskripsi singkat, dan penanda wajib/opsional. Hanya nilai
+    #: yang berbeda dari bawaan yang disimpan.
+    field_settings: Mapped[list[dict]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
     )
     #: Alur persetujuan berjenjang yang dipakai layanan ini.
     #: Bila diisi, pengajuan berjalan mengikuti tahap-tahap alur tersebut
@@ -542,6 +567,10 @@ def serialize_service_type(row: ServiceType) -> dict[str, Any]:
         "requires_room": row.requires_room,
         "requires_members": row.requires_members,
         "requires_schedule": row.requires_schedule,
+        "min_days_before": row.min_days_before,
+        "max_days_before": row.max_days_before,
+        "field_order": list(row.field_order or []),
+        "field_settings": list(row.field_settings or []),
         "is_active": row.is_active,
         "approval_flow_id": str(row.approval_flow_id) if row.approval_flow_id else None,
         "created_at": row.created_at.isoformat() if row.created_at else None,

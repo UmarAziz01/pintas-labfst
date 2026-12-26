@@ -80,6 +80,16 @@ from app.modules.service_requests.models import (
     serialize_service_type,
     serialize_timeline,
 )
+from app.modules.service_requests.form_fields import (
+    InvalidAnswersError,
+    InvalidFieldOrderError,
+    InvalidFieldSettingsError,
+    required_payload_paths,
+    required_custom_fields,
+    validate_custom_answers,
+    validate_field_order,
+    validate_field_settings,
+)
 from app.modules.service_requests.repository import ServiceRequestRepository
 from app.modules.users.service import MemberService
 from app.modules.users.verifiers import resolve_verifier
@@ -101,6 +111,8 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_room": True,
         "requires_members": False,
         "requires_schedule": True,
+        'min_days_before': 1,
+        'max_days_before': 30,
     },
     {
         "category": "internal",
@@ -113,6 +125,8 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_room": True,
         "requires_members": False,
         "requires_schedule": True,
+        'min_days_before': 1,
+        'max_days_before': 30,
     },
     {
         "category": "internal",
@@ -125,6 +139,8 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_room": True,
         "requires_members": True,
         "requires_schedule": True,
+        'min_days_before': 1,
+        'max_days_before': 30,
     },
     {
         "category": "internal",
@@ -137,6 +153,8 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_room": True,
         "requires_members": False,
         "requires_schedule": True,
+        'min_days_before': 1,
+        'max_days_before': 30,
     },
     {
         "category": "internal",
@@ -149,6 +167,8 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_room": True,
         "requires_members": False,
         "requires_schedule": True,
+        'min_days_before': 1,
+        'max_days_before': 14,
     },
     {
         "category": "internal",
@@ -161,6 +181,8 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_room": True,
         "requires_members": False,
         "requires_schedule": True,
+        'min_days_before': 1,
+        'max_days_before': 30,
     },
     {
         "category": "internal",
@@ -173,6 +195,8 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_room": True,
         "requires_members": False,
         "requires_schedule": True,
+        'min_days_before': 0,
+        'max_days_before': 30,
     },
     {
         "category": "internal",
@@ -185,6 +209,8 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_room": True,
         "requires_members": True,
         "requires_schedule": True,
+        'min_days_before': 0,
+        'max_days_before': 30,
     },
     {
         "category": "internal",
@@ -197,6 +223,8 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_room": False,
         "requires_members": False,
         "requires_schedule": False,
+        'min_days_before': 0,
+        'max_days_before': None,
     },
     {
         "category": "external",
@@ -209,6 +237,8 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_room": True,
         "requires_members": False,
         "requires_schedule": True,
+        'min_days_before': 2,
+        'max_days_before': 60,
     },
     {
         "category": "external",
@@ -221,6 +251,8 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_room": True,
         "requires_members": False,
         "requires_schedule": True,
+        'min_days_before': 2,
+        'max_days_before': 60,
     },
     {
         "category": "external",
@@ -233,6 +265,8 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_room": True,
         "requires_members": False,
         "requires_schedule": True,
+        'min_days_before': 2,
+        'max_days_before': 60,
     },
     {
         "category": "external",
@@ -245,6 +279,8 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_room": True,
         "requires_members": False,
         "requires_schedule": True,
+        'min_days_before': 2,
+        'max_days_before': 60,
     },
 ]
 
@@ -492,6 +528,10 @@ class ServiceRequestService:
             requires_room=payload.get("requires_room", True),
             requires_members=payload.get("requires_members", False),
             requires_schedule=payload.get("requires_schedule", True),
+            min_days_before=payload.get("min_days_before") or 0,
+            max_days_before=payload.get("max_days_before"),
+            field_order=self._validated_field_order(payload.get("field_order")),
+            field_settings=self._validated_field_settings(payload.get("field_settings")),
             is_active=payload.get("is_active", True),
             approval_flow_id=self._parse_flow_id(payload.get("approval_flow_id")),
         )
@@ -507,6 +547,13 @@ class ServiceRequestService:
             raise NotFoundError("Jenis layanan tidak ditemukan.")
         if "approval_flow_id" in payload:
             row.approval_flow_id = self._parse_flow_id(payload["approval_flow_id"])
+        if "max_days_before" in payload:
+            # Nilai None berarti menghapus batas atas, jadi boleh kosong.
+            row.max_days_before = payload["max_days_before"]
+        if "field_order" in payload and payload["field_order"] is not None:
+            row.field_order = self._validated_field_order(payload["field_order"])
+        if "field_settings" in payload and payload["field_settings"] is not None:
+            row.field_settings = self._validated_field_settings(payload["field_settings"])
         for field in (
             "category",
             "code",
@@ -518,6 +565,7 @@ class ServiceRequestService:
             "requires_room",
             "requires_members",
             "requires_schedule",
+            "min_days_before",
             "is_active",
         ):
             if field in payload and payload[field] is not None:
@@ -906,6 +954,17 @@ class ServiceRequestService:
         if service_type.requires_schedule and scheduled_date is None:
             raise BadRequestError("Tanggal penggunaan wajib diisi untuk layanan ini.")
 
+        # Batas waktu pengajuan tiap layanan (mis. minimal H-1).
+        if scheduled_date is not None:
+            self._assert_schedule_window(service_type, scheduled_date)
+
+        # Isian wajib/opsional mengikuti konfigurasi jenis layanan.
+        self._assert_required_fields(service_type, payload)
+
+        # Jawaban pertanyaan tambahan harus sesuai tipe, daftar nilai yang
+        # tersedia, dan aturan validasi yang ditetapkan admin.
+        await self._assert_custom_answers(tenant_id, service_type, payload)
+
         # Anti-bentrok: ruang lab tidak boleh dipakai dua tiket pada jam sama.
         await self._assert_room_available(
             tenant_id,
@@ -1069,6 +1128,115 @@ class ServiceRequestService:
         return data
 
     # -------------------------------------------------------- validation
+
+    @staticmethod
+    def _validated_field_order(order: list[str] | None) -> list[str]:
+        """Validasi urutan blok isian form pengajuan."""
+        try:
+            return validate_field_order(order)
+        except InvalidFieldOrderError as exc:
+            raise BadRequestError(str(exc)) from exc
+
+    @staticmethod
+    def _validated_field_settings(settings: list[dict] | None) -> list[dict]:
+        """Validasi metadata per pertanyaan form pengajuan."""
+        try:
+            return validate_field_settings(settings)
+        except InvalidFieldSettingsError as exc:
+            raise BadRequestError(str(exc)) from exc
+
+    async def _assert_custom_answers(
+        self, tenant_id: uuid.UUID, service_type: ServiceType, payload: dict[str, Any]
+    ) -> None:
+        """Tegakkan aturan validasi jawaban pertanyaan tambahan."""
+        answers = (payload.get("form_data") or {}).get("custom_answers") or {}
+        try:
+            validate_custom_answers(service_type.field_settings, answers)
+        except InvalidAnswersError as exc:
+            raise BadRequestError(str(exc)) from exc
+        await self._assert_uploaded_files(tenant_id, answers)
+
+    async def _assert_uploaded_files(
+        self, tenant_id: uuid.UUID, answers: dict[str, Any]
+    ) -> None:
+        """Pastikan berkas yang dirujuk benar-benar ada di tenant ini."""
+        from sqlalchemy import select
+
+        from app.modules.storage.models import StorageObject
+
+        object_ids: list[str] = []
+        for value in answers.values():
+            items = value if isinstance(value, list) else [value]
+            for item in items:
+                if isinstance(item, dict) and item.get("object_id"):
+                    object_ids.append(str(item["object_id"]))
+        if not object_ids:
+            return
+        found = (
+            await self.db.execute(
+                select(StorageObject.id).where(
+                    StorageObject.tenant_id == tenant_id,
+                    StorageObject.id.in_([uuid.UUID(oid) for oid in object_ids]),
+                )
+            )
+        ).scalars().all()
+        if len(found) != len(set(object_ids)):
+            raise BadRequestError("Lampiran yang dilampirkan tidak ditemukan.")
+
+    @staticmethod
+    def _assert_required_fields(service_type: ServiceType, payload: dict[str, Any]) -> None:
+        """Tegakkan aturan wajib/opsional sesuai konfigurasi jenis layanan.
+
+        Aturan bawaan modul (kolom ``NOT NULL``, jadwal wajib) tetap berlaku
+        apa pun konfigurasi admin.
+        """
+        missing: list[str] = []
+        for path, label in required_payload_paths(service_type.field_settings).items():
+            value = payload.get(path)
+            if value is None or (isinstance(value, str) and not value.strip()):
+                missing.append(label)
+
+        # Pertanyaan tambahan milik layanan ini: jawaban disimpan pada
+        # ``form_data.custom_answers``.
+        custom_answers = (payload.get("form_data") or {}).get("custom_answers") or {}
+        for definition in required_custom_fields(service_type.field_settings):
+            value = custom_answers.get(definition["key"])
+            if value is None or (isinstance(value, str) and not value.strip()):
+                missing.append(definition["label"])
+
+        if missing:
+            raise BadRequestError(
+                "Isian berikut wajib diisi: " + ", ".join(missing) + "."
+            )
+
+    @staticmethod
+    def _assert_schedule_window(service_type: ServiceType, scheduled_date: date) -> None:
+        """Periksa batas waktu pengajuan tiap jenis layanan.
+
+        ``min_days_before`` adalah jarak minimum (mis. 1 = minimal H-1) dan
+        ``max_days_before`` batas atas jarak hari (None = tanpa batas atas).
+        """
+        today = datetime.now(UTC).date()
+        distance = (scheduled_date - today).days
+        min_days = service_type.min_days_before or 0
+        max_days = service_type.max_days_before
+
+        if distance < min_days:
+            if min_days <= 1:
+                raise BadRequestError(
+                    f"Pengajuan '{service_type.label}' harus diajukan paling lambat "
+                    f"H-{min_days} sebelum tanggal kegiatan."
+                )
+            raise BadRequestError(
+                f"Pengajuan '{service_type.label}' harus diajukan minimal "
+                f"{min_days} hari sebelum tanggal kegiatan."
+            )
+
+        if max_days is not None and distance > max_days:
+            raise BadRequestError(
+                f"Pengajuan '{service_type.label}' hanya bisa diajukan paling jauh "
+                f"{max_days} hari sebelum tanggal kegiatan."
+            )
 
     @staticmethod
     def _validate_members(

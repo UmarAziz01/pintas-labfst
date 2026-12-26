@@ -41,6 +41,14 @@ class ServiceTypeCreateRequest(BaseModel):
     requires_room: bool = True
     requires_members: bool = False
     requires_schedule: bool = True
+    #: Minimal jarak hari pengajuan terhadap tanggal kegiatan (1 = minimal H-1).
+    min_days_before: int = Field(default=0, ge=0, le=365)
+    #: Maksimal jarak hari pengajuan terhadap tanggal kegiatan (None = tanpa batas).
+    max_days_before: int | None = Field(default=None, ge=1, le=365)
+    #: Urutan blok isian form pengajuan (lihat ``form_fields.py``).
+    field_order: list[str] | None = None
+    #: Metadata per pertanyaan (kalimat, contoh, panduan, deskripsi, wajib).
+    field_settings: list[dict[str, Any]] | None = None
     is_active: bool = True
     #: Alur persetujuan berjenjang yang dipakai layanan ini.
     approval_flow_id: uuid.UUID | None = None
@@ -59,6 +67,14 @@ class ServiceTypeUpdateRequest(BaseModel):
     requires_room: bool | None = None
     requires_members: bool | None = None
     requires_schedule: bool | None = None
+    #: Minimal jarak hari pengajuan terhadap tanggal kegiatan (1 = minimal H-1).
+    min_days_before: int | None = Field(default=None, ge=0, le=365)
+    #: Maksimal jarak hari pengajuan terhadap tanggal kegiatan (None = tanpa batas).
+    max_days_before: int | None = Field(default=None, ge=1, le=365)
+    #: Urutan blok isian form pengajuan (lihat ``form_fields.py``).
+    field_order: list[str] | None = None
+    #: Metadata per pertanyaan (kalimat, contoh, panduan, deskripsi, wajib).
+    field_settings: list[dict[str, Any]] | None = None
     is_active: bool | None = None
     #: Alur persetujuan berjenjang yang dipakai layanan ini.
     approval_flow_id: uuid.UUID | None = None

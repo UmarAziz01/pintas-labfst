@@ -98,6 +98,36 @@ export const TOOL_STATUS_OPTIONS: { value: ToolStatusFilter; label: string }[] =
   { value: "no_tools", label: "Tanpa Alat" },
 ]
 
+/** Aturan validasi jawaban per pertanyaan. */
+export interface ValidationRules {
+  min_length?: number
+  max_length?: number
+  min?: number
+  max?: number
+  pattern?: string
+  max_files?: number
+  max_choices?: number
+  allowed_mime?: string[]
+}
+
+/** Pengaturan satu pertanyaan form pengajuan per jenis layanan. */
+export interface ServiceTypeFieldSetting {
+  key: string
+  label?: string
+  placeholder?: string
+  hint?: string
+  description?: string
+  required?: boolean
+  /** Tampilkan pertanyaan ini di form layanan tersebut. */
+  visible?: boolean
+  /** Tipe jawaban untuk pertanyaan tambahan. */
+  type?: "text" | "longtext" | "number" | "date" | "choice" | "multi" | "file"
+  /** Daftar nilai yang tersedia untuk jawaban pertanyaan. */
+  options?: string[]
+  /** Aturan validasi jawaban. */
+  validation?: ValidationRules
+}
+
 export interface ServiceType {
   id: string
   tenant_id: string
@@ -111,6 +141,14 @@ export interface ServiceType {
   requires_room: boolean
   requires_members: boolean
   requires_schedule: boolean
+  /** Minimal jarak hari pengajuan terhadap tanggal kegiatan (1 = minimal H-1). */
+  min_days_before: number
+  /** Maksimal jarak hari pengajuan terhadap tanggal kegiatan (null = tanpa batas). */
+  max_days_before: number | null
+  /** Urutan blok isian form pengajuan untuk layanan ini. */
+  field_order: string[] | null
+  /** Metadata per pertanyaan: kalimat, contoh, panduan, deskripsi, wajib. */
+  field_settings: ServiceTypeFieldSetting[] | null
   is_active: boolean
   /** Alur persetujuan berjenjang yang dipakai layanan ini (null = verifikator tunggal). */
   approval_flow_id: string | null
@@ -396,6 +434,28 @@ export function useServiceTypes(category?: ServiceCategory | null) {
           params: category ? { category } : undefined,
         }),
       ),
+  })
+}
+
+/** Simpan pengaturan jenis layanan (batas waktu & urutan blok isian). */
+export function useUpdateServiceType() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      id,
+      payload,
+    }: {
+      id: string
+      payload: {
+        min_days_before?: number
+        max_days_before?: number | null
+        field_order?: string[]
+        field_settings?: ServiceTypeFieldSetting[]
+      }
+    }) => unwrap<ServiceType>(await apiClient.patch(`/service-types/${id}`, payload)),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["serviceRequests"] })
+    },
   })
 }
 

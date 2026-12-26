@@ -14,7 +14,8 @@ sengaja dibuat generik agar tidak membocorkan apakah suatu nomor tiket ada.
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -24,7 +25,12 @@ from app.api.deps import (
     optional_current_user,
     resolve_public_tenant,
 )
-from app.common.exceptions import NotFoundError, RateLimitExceeded, TenantNotFound
+from app.common.exceptions import (
+    BadRequestError,
+    NotFoundError,
+    RateLimitExceeded,
+    TenantNotFound,
+)
 from app.common.responses import success_response
 from app.core.redis import check_rate_limit
 from app.modules.service_requests.schemas import (
@@ -32,6 +38,7 @@ from app.modules.service_requests.schemas import (
     PublicSelfActionRequest,
     PublicServiceRequestCreate,
 )
+from app.modules.service_requests.form_fields import ALLOWED_UPLOAD_EXTENSIONS
 from app.modules.service_requests.service import ServiceRequestService
 
 public_router = APIRouter(tags=["Public Service Requests"])
@@ -43,6 +50,8 @@ TRACK_LIMIT = 30
 TRACK_WINDOW_SECONDS = 60
 PREFILL_LIMIT = 10
 PREFILL_WINDOW_SECONDS = 600
+UPLOAD_LIMIT = 20
+UPLOAD_WINDOW_SECONDS = 600
 
 
 def _client_key(request: Request, scope: str) -> str:
@@ -86,6 +95,109 @@ async def list_public_service_types(
     )
     await db.commit()
     return success_response(data=data, message="Service types retrieved.")
+
+
+async def _tenant_slug(db: AsyncSession, tenant_id: uuid.UUID) -> str:
+    """Slug tenant — dipakai sebagai prefix object storage."""
+    from app.modules.tenants.models import Tenant
+
+    slug = (
+        await db.execute(select(Tenant.slug).where(Tenant.id == tenant_id))
+    ).scalar_one_or_none()
+    if not slug:
+        raise TenantNotFound("Tenant tidak dapat dikenali.")
+    return str(slug)
+
+
+async def _upload_folder_id(
+    db: AsyncSession, tenant_id: uuid.UUID, tenant_slug: str
+) -> uuid.UUID:
+    """Folder object storage untuk berkas lampiran pengajuan."""
+    from app.modules.storage.models import StorageFolder
+    from app.modules.storage.seed import ensure_tenant_storage
+
+    await ensure_tenant_storage(db, tenant_id, tenant_slug)
+    folder_id = (
+        await db.execute(
+            select(StorageFolder.id).where(
+                StorageFolder.tenant_id == tenant_id,
+                StorageFolder.slug == "service-request-uploads",
+                StorageFolder.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if folder_id is None:
+        raise BadRequestError("Folder unggahan belum siap. Silakan coba lagi.")
+    return uuid.UUID(str(folder_id))
+
+
+@public_router.post("/public/service-requests/uploads")
+async def upload_public_service_request_file(
+    request: Request,
+    file: Annotated[UploadFile, File()],
+    tenant: Annotated[TenantContext, Depends(resolve_public_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Unggah lampiran untuk pertanyaan bertipe berkas pada form pengajuan.
+
+    Endpoint ini terbuka untuk pengunjung tanpa login, jadi batasnya diperketat:
+    tipe berkas dibatasi ke daftar dokumen umum, ukuran dibatasi, dan jumlah
+    unggahan per jendela waktu dibatasi.
+    """
+    await _enforce_rate_limit(
+        request, "upload", limit=UPLOAD_LIMIT, window_seconds=UPLOAD_WINDOW_SECONDS
+    )
+
+    from app.modules.storage.policy import is_allowed_mime, max_file_bytes
+    from app.modules.storage.service import StorageService
+
+    filename = (file.filename or "berkas").strip()
+    extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if extension not in ALLOWED_UPLOAD_EXTENSIONS:
+        raise BadRequestError(
+            "Format berkas tidak didukung. Gunakan: "
+            + ", ".join(ALLOWED_UPLOAD_EXTENSIONS)
+            + "."
+        )
+
+    content_type = (file.content_type or "application/octet-stream").split(";")[0].strip()
+    if not is_allowed_mime(content_type):
+        raise BadRequestError(f"Tipe berkas '{content_type}' tidak diizinkan.")
+
+    data = await file.read()
+    if not data:
+        raise BadRequestError("Berkas kosong.")
+    if len(data) > max_file_bytes():
+        raise BadRequestError(
+            f"Ukuran berkas melebihi batas {max_file_bytes() // (1024 * 1024)} MB."
+        )
+
+    tenant_id = _tenant_id(tenant)
+    tenant_slug = tenant.tenant_slug or await _tenant_slug(db, tenant_id)
+    folder_id = await _upload_folder_id(db, tenant_id, tenant_slug)
+
+    uploaded = await StorageService(db).upload(
+        tenant_id,
+        tenant_slug,
+        filename=filename,
+        content_type=content_type,
+        data=data,
+        folder_id=folder_id,
+        visibility="private",
+        is_web_asset=False,
+        asset_category="service_request_uploads",
+        current_user=None,
+    )
+    await db.commit()
+    return success_response(
+        data={
+            "object_id": uploaded["id"],
+            "filename": uploaded["filename"],
+            "content_type": content_type,
+            "size_bytes": uploaded.get("size_bytes", len(data)),
+        },
+        message="Berkas berhasil diunggah.",
+    )
 
 
 @public_router.post("/public/service-requests", status_code=status.HTTP_201_CREATED)

@@ -373,7 +373,7 @@ class StorageService:
         visibility: str | None,
         is_web_asset: bool,
         asset_category: str | None,
-        current_user: CurrentUser,
+        current_user: CurrentUser | None = None,
     ) -> dict[str, Any]:
         if len(data) > max_file_bytes():
             raise BadRequestError(
@@ -391,7 +391,10 @@ class StorageService:
             object_key,
             data,
             content_type=content_type,
-            metadata={"tenant": tenant_slug, "uploaded-by": current_user.user_id},
+            metadata={
+                "tenant": tenant_slug,
+                "uploaded-by": current_user.user_id if current_user else "public",
+            },
         )
 
         resolved_visibility = visibility or folder.default_visibility or VISIBILITY_PRIVATE
@@ -410,7 +413,7 @@ class StorageService:
             sha256=upload_result.get("sha256"),
             is_web_asset=is_web_asset or folder.is_web_asset,
             asset_category=asset_category,
-            uploaded_by=uuid.UUID(current_user.user_id),
+            uploaded_by=uuid.UUID(current_user.user_id) if current_user else None,
         )
         self.db.add(obj)
         await self.db.flush()

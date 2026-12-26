@@ -79,6 +79,9 @@ const InventoryCatalogPage = lazy(
 const ServiceRequestsPage = lazy(
   () => import("@/features/service-requests/pages/ServiceRequestsPage"),
 )
+const ServiceTypesSettingsPage = lazy(
+  () => import("@/features/service-requests/pages/ServiceTypesSettingsPage"),
+)
 const PublicServiceRequestPage = lazy(
   () => import("@/features/service-requests/pages/PublicServiceRequestPage"),
 )
@@ -196,6 +199,7 @@ export function AppRouter() {
               <Route path="/practicums/programs" element={<StudyProgramsPage />} />
               <Route path="/inventory" element={<InventoryCatalogPage />} />
               <Route path="/services" element={<ServiceRequestsPage />} />
+              <Route path="/services/settings" element={<ServiceTypesSettingsPage />} />
               <Route path="/storage" element={<StorageBrowserPage />} />
               <Route path="/storage/assets" element={<StorageAssetsPage />} />
               <Route path="/org-units" element={<OrgUnitsPage />} />

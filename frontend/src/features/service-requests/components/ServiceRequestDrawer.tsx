@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label"
 import { OptionSelect } from "@/components/ui/option-select"
 import { Textarea } from "@/components/ui/textarea"
 import { ApprovalStepsList } from "@/features/service-requests/components/ApprovalStepsList"
+import { CustomAnswersSummary } from "@/features/service-requests/components/CustomAnswersSummary"
 import {
   useAddServiceRequestItem,
   useAddTimelineNote,
@@ -385,11 +386,22 @@ export function ServiceRequestDrawer({
                   </span>
                 </div>
               )}
-              {Object.keys(request.form_data ?? {}).length > 0 && (
+              <CustomAnswersSummary
+                serviceTypeId={request.service_type_id}
+                answers={
+                  (request.form_data ?? {}).custom_answers as
+                    | Record<string, string | string[]>
+                    | undefined
+                }
+              />
+              {Object.entries(request.form_data ?? {})
+                .filter(([key]) => key !== "custom_answers")
+                .length > 0 && (
                 <div className="sm:col-span-2">
                   <span className="block text-muted-foreground">Isian Tambahan</span>
                   <span className="font-medium">
                     {Object.entries(request.form_data ?? {})
+                      .filter(([key]) => key !== "custom_answers")
                       .map(([key, value]) => `${key}: ${String(value)}`)
                       .join(" • ")}
                   </span>

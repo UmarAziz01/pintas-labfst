@@ -162,6 +162,13 @@ export const NAV_GROUPS: NavGroup[] = [
         badgeKey: "requests.external",
         hint: "Praktikum, penelitian, pengujian, dan peminjaman alat eksternal",
       },
+      {
+        label: "Pengaturan Jenis Layanan",
+        path: "/services/settings",
+        icon: SlidersHorizontal,
+        permission: ["request:admin"],
+        hint: "Batas waktu pengajuan dan urutan isian form per jenis layanan",
+      },
     ],
   },
   {

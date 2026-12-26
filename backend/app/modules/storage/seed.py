@@ -32,6 +32,7 @@ SYSTEM_FOLDER_SPECS: tuple[tuple[str, str, str], ...] = (
     ("practicums", "Praktikum", "practicums"),
     ("practicums/items", "Alat & Modul Praktikum", "practicums"),
     ("research-outputs", "Luaran Penelitian", "research_outputs"),
+    ("service-request-uploads", "Unggahan Pengajuan", "service_requests"),
     ("samples", "Sampel", "samples"),
     ("imports", "Import", "imports"),
     ("exports", "Export", "exports"),
