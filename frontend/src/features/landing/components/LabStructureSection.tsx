@@ -2,11 +2,13 @@ import { useMemo, useState } from "react"
 import { Link } from "react-router-dom"
 import { Building2, Mail, Network, Search, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { getColorClass, getInitials, labData, type LabPerson } from "@/features/landing/data/labStructure"
+import { getColorClass, getInitials, type LabPerson } from "@/features/landing/data/labStructure"
+import { useLabStructure } from "@/features/landing/api/useLabStructure"
 
 type MainTab = "unit" | "macro"
 
 export function LabStructureSection() {
+  const labData = useLabStructure()
   const [mainTab, setMainTab] = useState<MainTab>("unit")
   const [prodiFilter, setProdiFilter] = useState<string>("all")
   const [searchQuery, setSearchQuery] = useState("")
@@ -14,7 +16,7 @@ export function LabStructureSection() {
 
   const totalAslabAll = useMemo(
     () => labData.labUnits.reduce((sum, u) => sum + u.subLabs.reduce((s, l) => s + l.aslab.length, 0), 0),
-    [],
+    [labData],
   )
 
   const filteredHomeUnits = useMemo(() => {
@@ -34,7 +36,7 @@ export function LabStructureSection() {
         )
       )
     })
-  }, [prodiFilter, searchQuery])
+  }, [labData, prodiFilter, searchQuery])
 
   const nipLine = (name?: string) => {
     const n = name ? labData.nipByName?.[name] : undefined

@@ -29,6 +29,23 @@ class FolderUpdateRequest(BaseModel):
     parent_id: uuid.UUID | None = None
     move_to_root: bool = False
     default_visibility: Visibility | None = None
+    sync_to_drive: bool | None = None
+
+
+class DriveConnectRequest(BaseModel):
+    """Hubungkan akun Google Drive tenant memakai token API."""
+
+    token: str = Field(default="", max_length=4000)
+    refresh_token: str | None = Field(default=None, max_length=4000)
+    root_folder_id: str | None = Field(default=None, max_length=150)
+
+
+class DriveSyncRequest(BaseModel):
+    """Jalankan sinkronisasi folder bertanda ``sync_to_drive`` ke Google Drive."""
+
+    folder_ids: list[uuid.UUID] | None = None
+    force: bool = False
+
 
 class DownloadUrlRequest(BaseModel):
     """Options when generating an access URL."""

@@ -25,17 +25,15 @@ import { VisionMissionSection } from "@/features/landing/components/VisionMissio
 import { PartnersSection } from "@/features/landing/components/PartnersSection"
 import { ContactSection } from "@/features/landing/components/ContactSection"
 import { LabStructureSection } from "@/features/landing/components/LabStructureSection"
-import {
-  EXTERNAL_SERVICES,
-  INTERNAL_SERVICES,
-  getApplyLink,
-} from "@/features/landing/data/pintasLandingData"
+import { useLandingServices } from "@/features/landing/api/useLandingServices"
+import { getApplyLink } from "@/features/landing/data/pintasLandingData"
 
 type Audience = "all" | "internal" | "external"
 
 const SERVICE_ICONS: Record<string, typeof FlaskConical> = {
   praktikum: FlaskConical,
   "penelitian-mahasiswa": Microscope,
+  "penelitian-mahasiswa-kolektif": Microscope,
   "penelitian-dosen": Users,
   "peminjaman-alat-lapangan": PackageOpen,
   "peminjaman-ruang": CalendarCheck,
@@ -62,7 +60,11 @@ export default function HomePage() {
   const [showTop, setShowTop] = useState(false)
 
   const servicesRef = useReveal<HTMLDivElement>()
-  const totalCount = INTERNAL_SERVICES.length + EXTERNAL_SERVICES.length
+  const { services: allServices } = useLandingServices()
+
+  const internalCount = allServices.filter((s) => s.category === "Internal").length
+  const externalCount = allServices.length - internalCount
+  const totalCount = allServices.length
 
   // Tampilkan tombol kembali ke atas setelah scroll lebih dari 300px
   useEffect(() => {
@@ -89,14 +91,12 @@ export default function HomePage() {
   }, [isInitialLoading])
 
   const services = useMemo(() => {
-    const internal = INTERNAL_SERVICES.map((s) => ({ ...s, category: "Internal" as const }))
-    const external = EXTERNAL_SERVICES.map((s) => ({ ...s, category: "Eksternal" as const }))
     const combined =
       audience === "internal"
-        ? internal
+        ? allServices.filter((s) => s.category === "Internal")
         : audience === "external"
-          ? external
-          : [...internal, ...external]
+          ? allServices.filter((s) => s.category === "Eksternal")
+          : allServices
 
     const q = query.trim().toLowerCase()
     if (!q) return combined
@@ -106,12 +106,12 @@ export default function HomePage() {
         s.desc.toLowerCase().includes(q) ||
         s.sop.toLowerCase().includes(q),
     )
-  }, [audience, query])
+  }, [allServices, audience, query])
 
   const audienceTabs: { key: Audience; label: string }[] = [
     { key: "all", label: `Semua (${totalCount})` },
-    { key: "internal", label: `Internal (${INTERNAL_SERVICES.length})` },
-    { key: "external", label: `Eksternal (${EXTERNAL_SERVICES.length})` },
+    { key: "internal", label: `Internal (${internalCount})` },
+    { key: "external", label: `Eksternal (${externalCount})` },
   ]
 
   return (
@@ -175,7 +175,7 @@ export default function HomePage() {
                   const Icon = SERVICE_ICONS[srv.slug] ?? FlaskConical
                   return (
                     <Card
-                      key={srv.title}
+                      key={srv.slug}
                       className="group flex flex-col h-full bg-card transition duration-300 hover:-translate-y-1 hover:border-blue-500/40 hover:shadow-lg"
                     >
                       <CardContent className="flex flex-1 flex-col gap-3 p-5">
@@ -196,14 +196,18 @@ export default function HomePage() {
 
                         <div>
                           <h3 className="text-sm font-bold leading-snug break-words">{srv.title}</h3>
-                          <p className="mt-1 text-xs leading-relaxed text-muted-foreground break-words">
-                            {srv.desc}
-                          </p>
+                          {srv.desc && (
+                            <p className="mt-1 text-xs leading-relaxed text-muted-foreground break-words">
+                              {srv.desc}
+                            </p>
+                          )}
                         </div>
 
-                        <div className="rounded-md bg-muted/50 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground break-words">
-                          <strong className="text-foreground">Ketentuan / SOP:</strong> {srv.sop}
-                        </div>
+                        {srv.sop && (
+                          <div className="rounded-md bg-muted/50 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground break-words">
+                            <strong className="text-foreground">Ketentuan / SOP:</strong> {srv.sop}
+                          </div>
+                        )}
 
                         <Link
                           to={getApplyLink(srv.slug)}

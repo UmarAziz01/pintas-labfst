@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="id" class="h-full">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Object Storage · SIMLAB FST UINSA</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = { theme: { extend: {
+  fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+  colors: {
+    border: 'hsl(var(--border))', input: 'hsl(var(--input))', ring: 'hsl(var(--ring))',
+    background: 'hsl(var(--background))', foreground: 'hsl(var(--foreground))',
+    card: { DEFAULT: 'hsl(var(--card))', foreground: 'hsl(var(--card-foreground))' },
+    primary: { DEFAULT: 'hsl(var(--primary))', foreground: 'hsl(var(--primary-foreground))' },
+    secondary: { DEFAULT: 'hsl(var(--secondary))', foreground: 'hsl(var(--secondary-foreground))' },
+    muted: { DEFAULT: 'hsl(var(--muted))', foreground: 'hsl(var(--muted-foreground))' },
+    accent: { DEFAULT: 'hsl(var(--accent))', foreground: 'hsl(var(--accent-foreground))' },
+  },
+  borderRadius: { lg: 'var(--radius)', md: 'calc(var(--radius) - 2px)', sm: 'calc(var(--radius) - 4px)' },
+} } };
+</script>
+<style>
+  /* Token gaya shadcn/ui (tema zinc) */
+  :root {
+    --background: 0 0% 98%; --foreground: 240 10% 3.9%;
+    --card: 0 0% 100%; --card-foreground: 240 10% 3.9%;
+    --primary: 240 5.9% 10%; --primary-foreground: 0 0% 98%;
+    --secondary: 240 4.8% 95.9%; --secondary-foreground: 240 5.9% 10%;
+    --muted: 240 4.8% 95.9%; --muted-foreground: 240 3.8% 46.1%;
+    --accent: 240 4.8% 95.9%; --accent-foreground: 240 5.9% 10%;
+    --border: 240 5.9% 90%; --input: 240 5.9% 90%; --ring: 240 5% 64.9%;
+    --radius: 0.5rem;
+  }
+  body { font-family: Inter, system-ui, sans-serif; background: hsl(var(--background)); color: hsl(var(--foreground)); -webkit-font-smoothing: antialiased; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-thumb { background: #d4d4d8; border-radius: 9999px; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.development.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.development.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.25.6/babel.min.js"></script>
+</head>
+<body class="h-full overflow-hidden">
+<div id="root" class="h-full"></div>
+
+<script type="text/babel">
+const { useState, useMemo, useEffect, useRef } = React;
+
+/* ---------- DATA CONTOH (ganti dengan API SIMLAB) ---------- */
+const INITIAL_TREE = [
+  { id: 'aset-web', name: 'Aset Web', children: [] },
+  { id: 'avatar', name: 'Avatar', children: [] },
+  { id: 'branding', name: 'Branding', children: [] },
+  { id: 'export', name: 'Export', children: [] },
+  { id: 'import', name: 'Import', children: [] },
+  { id: 'kop-surat', name: 'Kop Surat', children: [] },
+  { id: 'luaran-penelitian', name: 'Luaran Penelitian', children: [] },
+  { id: 'media', name: 'Media', children: [] },
+  { id: 'praktikum', name: 'Praktikum', children: [
+    { id: 'modul-praktikum', name: 'Modul Praktikum', children: [] },
+    { id: 'laporan-akhir', name: 'Laporan Akhir', children: [] } ] },
+  { id: 'sampel', name: 'Sampel', children: [] },
+  { id: 'surat', name: 'Surat', children: [
+    { id: 'izin-lembur', name: 'Izin Lembur', children: [] },
+    { id: 'izin-lembur-kolektif', name: 'Izin Lembur Kolektif', children: [] } ] },
+];
+const INITIAL_FILES = [
+  { id: 1, name: '3c72b66f-4b98-433a-b1bd-17f165c0e82f.pdf', ext: 'PDF', size: '270 KB', date: '26 Des 2026, 10.08', category: 'service_request_uploads', folderId: 'surat', vis: 'Privat' },
+  { id: 2, name: 'Screenshot-2026-12-25-171423.png', ext: 'PNG', size: '173 KB', date: '25 Des 2026, 17.14', category: 'Aset Web', folderId: 'aset-web', vis: 'Publik' },
+  { id: 3, name: '025.Lab-FST.PM.XII.2026-Umar_Abdul_Aziz-daftar-alat.pdf', ext: 'PDF', size: '295 KB', date: '25 Des 2026, 16.41', category: 'letters', folderId: 'izin-lembur', vis: 'Privat' },
+  { id: 4, name: '025.Lab-FST.PM.XII.2026-Umar_Abdul_Aziz.pdf', ext: 'PDF', size: '583 KB', date: '25 Des 2026, 16.41', category: 'letters', folderId: 'izin-lembur', vis: 'Privat' },
+  { id: 5, name: '001.Lab-FST.BL.XII.2026-Umar_Abdul_Aziz.pdf', ext: 'PDF', size: '509 KB', date: '25 Des 2026, 10.18', category: 'letters', folderId: 'surat', vis: 'Privat' },
+  { id: 6, name: '001.Lab-FST.BL.XII.2026-Umar_Abdul_Aziz-surat-pernyataan.pdf', ext: 'PDF', size: '256 KB', date: '25 Des 2026, 10.18', category: 'letters', folderId: 'izin-lembur-kolektif', vis: 'Privat' },
+  { id: 7, name: '6c2bed14-Tanda-Tangan-Digital.png', ext: 'PNG', size: '16.0 KB', date: '25 Des 2026, 10.17', category: 'signatures', folderId: 'media', vis: 'Privat' },
+  { id: 8, name: 'Panduan-Keselamatan-Kerja-Lab-Kimia-2026.pdf', ext: 'PDF', size: '1.2 MB', date: '20 Des 2026, 09.15', category: 'luaran_penelitian', folderId: 'luaran-penelitian', vis: 'Publik' },
+];
+const INITIAL_SYNC = ['export', 'luaran-penelitian', 'surat', 'izin-lembur'];
+
+/* ---------- HELPER ---------- */
+const buildIndex = (tree) => {
+  const idx = {};
+  const walk = (nodes, parent, trail) => nodes.forEach(n => {
+    const path = [...trail, n.name];
+    idx[n.id] = { node: n, parent, path };
+    walk(n.children, n.id, path);
+  });
+  walk(tree, null, []);
+  return idx;
+};
+const descIds = (id, idx) => { const out = []; const rec = n => { out.push(n.id); n.children.forEach(rec); }; rec(idx[id].node); return out; };
+const chainIds = (id, idx) => { const out = []; let c = id; while (c) { out.push(c); c = idx[c].parent; } return out; };
+const addChild = (nodes, parentId, node) => parentId
+  ? nodes.map(n => n.id === parentId ? { ...n, children: [...n.children, node] } : { ...n, children: addChild(n.children, parentId, node) })
+  : [...nodes, node];
+const nowLabel = () => `Hari ini, ${new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB`;
+
+/* ---------- ICON ---------- */
+const ICON = {
+  folder: 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z',
+  grid: 'M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z',
+  list: 'M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01',
+  upload: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12',
+  drive: 'M12 2L2 19h20L12 2z M2 19l5.5-9.5 M22 19l-5.5-9.5 M7.5 9.5h9',
+  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M21 21l-4.3-4.3',
+  x: 'M18 6 6 18 M6 6l12 12',
+  check: 'M20 6 9 17l-5-5',
+  refresh: 'M21 12a9 9 0 1 1-3-6.7L21 8 M21 3v5h-5',
+  file: 'M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4',
+  lock: 'M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4',
+  globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M2 12h20 M12 2a15 15 0 0 1 0 20 M12 2a15 15 0 0 0 0 20',
+  download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3',
+  plus: 'M12 5v14 M5 12h14',
+  alert: 'M12 9v4 M12 17h.01 M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+  home: 'M3 12l9-9 9 9 M5 10v10h14V10',
+};
+const Icon = ({ name, className = 'w-4 h-4' }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICON[name]} /></svg>
+);
+
+/* ---------- UI PRIMITIF (gaya shadcn/ui) ---------- */
+const BTN = {
+  default: 'bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm',
+  outline: 'border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground',
+  secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
+  ghost: 'hover:bg-accent hover:text-accent-foreground',
+};
+const Button = ({ variant = 'default', size = 'default', className = '', ...p }) => {
+  const sz = { default: 'h-9 px-4 text-sm', sm: 'h-8 px-3 text-xs', icon: 'h-8 w-8' }[size];
+  return <button className={`inline-flex items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${BTN[variant]} ${sz} ${className}`} {...p} />;
+};
+const BADGE = {
+  default: 'bg-primary text-primary-foreground',
+  secondary: 'bg-secondary text-secondary-foreground',
+  outline: 'border-border text-foreground border',
+  success: 'bg-emerald-50 text-emerald-700 border-emerald-200 border',
+  warning: 'bg-amber-50 text-amber-700 border-amber-200 border',
+  danger: 'bg-red-50 text-red-700 border-red-200 border',
+  muted: 'bg-muted text-muted-foreground border-border border',
+};
+const Badge = ({ variant = 'outline', className = '', ...p }) => (
+  <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ${BADGE[variant]} ${className}`} {...p} />
+);
+const Card = ({ className = '', ...p }) => <div className={`rounded-lg border border-border bg-card text-card-foreground shadow-sm ${className}`} {...p} />;
+const Checkbox = ({ checked, indeterminate, onChange, label, disabled }) => {
+  const ref = useRef();
+  useEffect(() => { if (ref.current) ref.current.indeterminate = !!indeterminate; });
+  return <input ref={ref} type="checkbox" aria-label={label} checked={!!checked} disabled={disabled}
+    onChange={e => onChange(e.target.checked)} onClick={e => e.stopPropagation()}
+    className="h-4 w-4 cursor-pointer rounded border-input accent-zinc-900 disabled:cursor-not-allowed disabled:opacity-50" />;
+};
+const Switch = ({ checked, onChange, label }) => (
+  <button role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)}
+    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${checked ? 'bg-primary' : 'bg-input'}`}>
+    <span className={`block h-4 w-4 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
+  </button>
+);
+const Progress = ({ value }) => (
+  <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary" role="progressbar" aria-valuenow={value}>
+    <div className="h-full rounded-full bg-primary transition-all duration-300" style={{ width: `${value}%` }} />
+  </div>
+);
+const Dialog = ({ open, onClose, title, desc, wide, children, footer }) => {
+  useEffect(() => {
+    if (!open) return;
+    const k = e => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [open]);
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label={title} className={`flex max-h-[90vh] w-full flex-col overflow-hidden rounded-lg border border-border bg-card shadow-lg ${wide ? 'max-w-4xl' : 'max-w-md'}`}>
+        <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-4">
+          <div className="min-w-0"><h2 className="truncate text-base font-semibold">{title}</h2>{desc && <p className="mt-1 text-sm text-muted-foreground">{desc}</p>}</div>
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Tutup"><Icon name="x" /></Button>
+        </div>
+        <div className="min-h-0 overflow-y-auto">{children}</div>
+        {footer && <div className="flex justify-end gap-2 border-t border-border bg-muted/40 px-6 py-3">{footer}</div>}
+      </div>
+    </div>
+  );
+};
+
+/* ---------- STATUS SINKRON (diperbaiki) ---------- */
+const SyncCard = ({ connected, status, progress, last, activeCount, onRun, onManage }) => {
+  const state = !connected ? { v: 'danger', t: 'Terputus', d: 'Hubungkan ulang akun Google' }
+    : status === 'syncing' ? { v: 'warning', t: 'Menyinkronkan', d: `${progress}% selesai` }
+    : status === 'done' ? { v: 'success', t: 'Tersinkron', d: `Terakhir ${last}` }
+    : { v: 'secondary', t: 'Siap', d: `${activeCount} folder aktif` };
+  return (
+    <Card className="flex flex-1 min-w-[280px] items-center gap-4 p-4">
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-background"><Icon name="drive" className="h-4 w-4" /></div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <p className="text-sm font-semibold">Google Drive</p>
+          <Badge variant={state.v}>{state.t}</Badge>
+        </div>
+        <p className="mt-0.5 truncate text-xs text-muted-foreground" aria-live="polite">{state.d}</p>
+        {status === 'syncing' && <div className="mt-2"><Progress value={progress} /></div>}
+      </div>
+      <div className="flex shrink-0 gap-2">
+        <Button variant="outline" size="sm" onClick={onManage}>Kelola</Button>
+        <Button size="sm" onClick={onRun} disabled={!connected || status === 'syncing'}>
+          <Icon name="refresh" className={`h-3.5 w-3.5 ${status === 'syncing' ? 'animate-spin' : ''}`} />
+          Sinkronkan
+        </Button>
+      </div>
+    </Card>
+  );
+};
+
+/* ---------- KOMPONEN BERKAS ---------- */
+const FileGlyph = ({ ext, className = '' }) => (
+  <div className={`flex items-center justify-center rounded border border-border bg-background text-[10px] font-semibold text-muted-foreground ${className}`}>{ext}</div>
+);
+const VisBadge = ({ vis }) => vis === 'Publik'
+  ? <Badge variant="default"><Icon name="globe" className="h-3 w-3" />Publik</Badge>
+  : <Badge variant="outline"><Icon name="lock" className="h-3 w-3" />Privat</Badge>;
+const SyncBadge = ({ on }) => on
+  ? <Badge variant="success"><Icon name="check" className="h-3 w-3" />Drive</Badge>
+  : <Badge variant="muted">Lokal</Badge>;
+
+const InfoList = ({ file, path, on }) => (
+  <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-3 text-sm">
+    {[
+      ['Jenis', file.ext], ['Ukuran', file.size], ['Diunggah', file.date],
+      ['Kategori', file.category], ['Lokasi', path],
+    ].map(([k, v]) => (
+      <React.Fragment key={k}>
+        <dt className="text-muted-foreground">{k}</dt>
+        <dd className="min-w-0 break-words font-medium">{v}</dd>
+      </React.Fragment>
+    ))}
+    <dt className="text-muted-foreground">Visibilitas</dt><dd><VisBadge vis={file.vis} /></dd>
+    <dt className="text-muted-foreground">Google Drive</dt><dd><SyncBadge on={on} /></dd>
+  </dl>
+);
+
+/* ---------- DIALOG ---------- */
+const DriveDialog = ({ open, onClose, ctx, onRun, status }) => {
+  const { idx, synced, setSyncFor, connected, setConnected, autoUpload, setAutoUpload, keepStructure, setKeepStructure, last } = ctx;
+  const top = [...synced].filter(id => !chainIds(id, idx).slice(1).some(a => synced.has(a)));
+  return (
+    <Dialog open={open} onClose={onClose} title="Integrasi Google Drive" desc="Atur folder SIMLAB yang disinkronkan ke Drive"
+      footer={<>
+        <Button variant="outline" onClick={onClose}>Tutup</Button>
+        <Button onClick={() => { onRun(); onClose(); }} disabled={!connected || !top.length || status === 'syncing'}>Sinkronkan sekarang</Button>
+      </>}>
+      <div className="space-y-5 p-6">
+        <div className="flex items-center justify-between rounded-md border border-border bg-muted/40 p-3.5">
+          <div className="flex items-center gap-3">
+            <span className={`h-2.5 w-2.5 rounded-full ${connected ? 'bg-emerald-500' : 'bg-red-500'}`} />
+            <div>
+              <p className="text-sm font-medium">{connected ? 'Terhubung ke Google Drive' : 'Belum terhubung'}</p>
+              <p className="text-xs text-muted-foreground">{connected ? 'lab.fst@uinsa.ac.id · OAuth2' : 'Masuk dengan akun Google lab'}</p>
+            </div>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => setConnected(!connected)}>{connected ? 'Putuskan' : 'Hubungkan'}</Button>
+        </div>
+
+        <div>
+          <p className="mb-2 text-sm font-medium">Folder aktif ({top.length})</p>
+          <div className="space-y-1.5">
+            {top.length ? top.map(id => (
+              <div key={id} className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-sm">
+                <span className="truncate font-mono text-xs">{idx[id].path.join(' / ')}</span>
+                <button onClick={() => setSyncFor(id, false)} aria-label="Hapus dari sinkronisasi" className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><Icon name="x" className="h-3.5 w-3.5" /></button>
+              </div>
+            )) : <p className="text-xs text-muted-foreground">Belum ada folder. Centang folder di panel kiri.</p>}
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          {[
+            ['Sinkronkan berkas baru otomatis', 'Berkas yang diunggah ke folder aktif langsung disalin ke Drive.', autoUpload, setAutoUpload],
+            ['Pertahankan struktur sub-folder', 'Struktur Drive mengikuti hierarki folder SIMLAB.', keepStructure, setKeepStructure],
+          ].map(([t, d, v, s]) => (
+            <div key={t} className="flex items-start justify-between gap-4">
+              <div><p className="text-sm font-medium">{t}</p><p className="text-xs text-muted-foreground">{d}</p></div>
+              <Switch checked={v} onChange={s} label={t} />
+            </div>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">Sinkronisasi terakhir: <span className="font-medium text-foreground">{last}</span></p>
+      </div>
+    </Dialog>
+  );
+};
+
+const UploadDialog = ({ open, onClose, flat, defaultFolder, onAdd }) => {
+  const [folder, setFolder] = useState(defaultFolder);
+  const [vis, setVis] = useState('Privat');
+  useEffect(() => { if (open) setFolder(defaultFolder); }, [open, defaultFolder]);
+  return (
+    <Dialog open={open} onClose={onClose} title="Unggah berkas" desc="PDF, PNG, JPG, DOCX hingga 25 MB per berkas"
+      footer={<><Button variant="outline" onClick={onClose}>Batal</Button>
+        <Button onClick={() => onAdd(folder, vis)}>Unggah</Button></>}>
+      <div className="space-y-4 p-6">
+        <button className="flex w-full flex-col items-center rounded-lg border border-dashed border-border p-8 text-center hover:bg-muted/40">
+          <Icon name="upload" className="mb-2 h-5 w-5 text-muted-foreground" />
+          <span className="text-sm font-medium">Pilih berkas atau seret ke sini</span>
+        </button>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="space-y-1.5 text-xs font-medium">Folder tujuan
+            <select value={folder} onChange={e => setFolder(e.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm font-normal">
+              {flat.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+            </select></label>
+          <label className="space-y-1.5 text-xs font-medium">Visibilitas
+            <select value={vis} onChange={e => setVis(e.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm font-normal">
+              <option>Privat</option><option>Publik</option>
+            </select></label>
+        </div>
+      </div>
+    </Dialog>
+  );
+};
+
+const FolderDialog = ({ open, onClose, flat, defaultParent, onCreate }) => {
+  const [name, setName] = useState('');
+  const [parent, setParent] = useState('');
+  const [sync, setSync] = useState(true);
+  useEffect(() => { if (open) { setName(''); setParent(defaultParent || ''); } }, [open, defaultParent]);
+  const submit = e => { e.preventDefault(); if (name.trim()) { onCreate(name.trim(), parent, sync); onClose(); } };
+  return (
+    <Dialog open={open} onClose={onClose} title="Folder baru"
+      footer={<><Button variant="outline" onClick={onClose}>Batal</Button><Button type="submit" form="folder-form">Buat folder</Button></>}>
+      <form id="folder-form" onSubmit={submit} className="space-y-4 p-6">
+        <label className="block space-y-1.5 text-xs font-medium">Nama folder
+          <input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="Contoh: Laporan Semester Gasal" className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm font-normal focus:outline-none focus:ring-2 focus:ring-ring" /></label>
+        <label className="block space-y-1.5 text-xs font-medium">Di dalam folder
+          <select value={parent} onChange={e => setParent(e.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm font-normal">
+            <option value="">Folder utama</option>
+            {flat.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+          </select></label>
+        <div className="flex items-center justify-between"><span className="text-sm">Langsung sinkronkan ke Drive</span><Switch checked={sync} onChange={setSync} label="Sinkronkan ke Drive" /></div>
+      </form>
+    </Dialog>
+  );
+};
+
+const PreviewDialog = ({ file, path, on, onClose, onDownload }) => {
+  const [info, setInfo] = useState(false);
+  useEffect(() => { setInfo(false); }, [file && file.id]);
+  useEffect(() => {
+    if (!file) return;
+    const k = e => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [file, onClose]);
+  if (!file) return null;
+  return (
+    <div role="dialog" aria-modal="true" aria-label={file.name} className="fixed inset-0 z-50 flex flex-col bg-zinc-950/95 text-white">
+      <div className="flex items-center gap-2 border-b border-white/10 px-4 py-2.5">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium">{file.name}</p>
+          <p className="truncate text-[11px] text-white/50">{path}</p>
+        </div>
+        <button onClick={onDownload} className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-white/90 hover:bg-white/10">
+          <Icon name="download" className="h-3.5 w-3.5" />Unduh
+        </button>
+        <button onClick={() => setInfo(v => !v)} aria-pressed={info} aria-label="Informasi berkas"
+          className={`flex h-8 w-8 items-center justify-center rounded-md hover:bg-white/10 ${info ? 'bg-white/15' : ''}`}>
+          <Icon name="info" className="h-4 w-4" />
+        </button>
+        <button onClick={onClose} aria-label="Tutup pratinjau" className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-white/10">
+          <Icon name="x" className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 items-center justify-center p-4 md:p-10" onClick={onClose}>
+          <div onClick={e => e.stopPropagation()} className="flex h-full max-h-full w-full items-center justify-center">
+            {file.ext === 'PDF' ? (
+              <div className="h-full w-full max-w-[680px] overflow-hidden rounded-sm bg-white p-12 text-zinc-800 shadow-2xl">
+                {Array.from({ length: 22 }).map((_, i) => <div key={i} className="mb-3 h-2.5 rounded bg-zinc-200" style={{ width: `${62 + ((i * 37) % 35)}%` }} />)}
+              </div>
+            ) : (
+              <div className="flex aspect-[4/3] max-h-full w-full max-w-[900px] items-center justify-center rounded bg-gradient-to-br from-zinc-600 to-zinc-800 text-zinc-300 shadow-2xl">
+                <Icon name="file" className="h-16 w-16" />
+              </div>
+            )}
+          </div>
+        </div>
+        {info && (
+          <aside className="w-80 shrink-0 overflow-y-auto bg-card p-5 text-foreground">
+            <p className="mb-4 text-sm font-semibold">Informasi berkas</p>
+            <InfoList file={file} path={path} on={on} />
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/* ---------- FOLDER TREE ---------- */
+const FolderNode = ({ node, depth, ctx }) => {
+  const { idx, expanded, setExpanded, synced, activeFolder, setActiveFolder, setSyncFor, fileCount } = ctx;
+  const open = expanded.has(node.id);
+  const inherited = chainIds(node.id, idx).slice(1).some(a => synced.has(a));
+  const on = synced.has(node.id) || inherited;
+  const active = activeFolder === node.id;
+  const toggleOpen = () => setExpanded(p => { const n = new Set(p); n.has(node.id) ? n.delete(node.id) : n.add(node.id); return n; });
+  return (
+    <>
+      <div className={`group flex items-center gap-1 rounded-md py-1.5 pr-2 text-sm ${active ? 'bg-accent font-medium' : 'hover:bg-muted/60'}`} style={{ paddingLeft: 6 + depth * 14 }}>
+        {node.children.length
+          ? <button aria-label={open ? 'Tutup folder' : 'Buka folder'} onClick={toggleOpen} className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted">
+              <span className={`text-[9px] transition-transform ${open ? 'rotate-90' : ''}`}>▶</span></button>
+          : <span className="w-5 shrink-0" />}
+        <button onClick={() => setActiveFolder(node.id)} className="min-w-0 flex-1 truncate text-left">{node.name}</button>
+        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{fileCount(node.id)}</span>
+        <Checkbox label={`Sinkronkan ${node.name}`} checked={on} disabled={inherited} onChange={v => setSyncFor(node.id, v)} />
+      </div>
+      {open && node.children.map(c => <FolderNode key={c.id} node={c} depth={depth + 1} ctx={ctx} />)}
+    </>
+  );
+};
+
+/* ---------- APLIKASI ---------- */
+function App() {
+  const [tree, setTree] = useState(INITIAL_TREE);
+  const [files, setFiles] = useState(INITIAL_FILES);
+  const [synced, setSynced] = useState(new Set(INITIAL_SYNC));
+  const [expanded, setExpanded] = useState(new Set(['surat', 'praktikum']));
+  const [activeFolder, setActiveFolder] = useState('all');
+  const [view, setView] = useState('grid');
+  const [query, setQuery] = useState('');
+  const [vis, setVis] = useState('all');
+  const [syncFilter, setSyncFilter] = useState('all');
+  const [selectedId, setSelectedId] = useState(null);
+  const [picked, setPicked] = useState(new Set());
+  const [previewId, setPreviewId] = useState(null);
+  const [dialog, setDialog] = useState(null);
+  const [connected, setConnected] = useState(true);
+  const [autoUpload, setAutoUpload] = useState(true);
+  const [keepStructure, setKeepStructure] = useState(true);
+  const [sync, setSync] = useState({ status: 'idle', progress: 0, last: 'Hari ini, 17:10 WIB' });
+  const [toasts, setToasts] = useState([]);
+
+  const idx = useMemo(() => buildIndex(tree), [tree]);
+  const flat = useMemo(() => Object.keys(idx).map(id => ({ id, label: idx[id].path.join(' / ') })).sort((a, b) => a.label.localeCompare(b.label)), [idx]);
+  const isSynced = id => chainIds(id, idx).some(a => synced.has(a));
+  const fileCount = id => { const ids = descIds(id, idx); return files.filter(f => ids.includes(f.folderId)).length; };
+  const topActive = [...synced].filter(id => !chainIds(id, idx).slice(1).some(a => synced.has(a))).length;
+
+  const toast = (msg, type = 'success') => {
+    const id = Date.now() + Math.random();
+    setToasts(t => [...t, { id, msg, type }]);
+    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 3000);
+  };
+  const setSyncFor = (id, on) => setSynced(prev => {
+    const n = new Set(prev);
+    descIds(id, idx).forEach(x => on ? n.add(x) : n.delete(x));
+    return n;
+  });
+  const runSync = () => {
+    if (!synced.size) return toast('Pilih minimal satu folder untuk disinkronkan.', 'error');
+    setSync({ status: 'syncing', progress: 0, last: sync.last });
+    let p = 0;
+    const iv = setInterval(() => {
+      p += 12;
+      if (p >= 100) {
+        clearInterval(iv);
+        setSync({ status: 'done', progress: 100, last: nowLabel() });
+        toast('Semua folder aktif berhasil disinkronkan.');
+      } else setSync(s => ({ ...s, progress: p }));
+    }, 200);
+  };
+  const addUpload = (folderId, v) => {
+    setFiles(f => [{ id: Date.now(), name: 'Berkas-baru.pdf', ext: 'PDF', size: '0 KB', date: 'Baru saja', category: 'antrean', folderId, vis: v }, ...f]);
+    setDialog(null);
+    toast('Berkas ditambahkan ke antrean unggah.');
+  };
+  const addFolder = (name, parentId, sy) => {
+    const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + Date.now().toString(36).slice(-4);
+    setTree(t => addChild(t, parentId || null, { id, name, children: [] }));
+    if (sy) setSyncFor(id, true);
+    if (parentId) setExpanded(p => new Set([...p, parentId]));
+    toast(`Folder "${name}" berhasil dibuat.`);
+  };
+
+  const scope = activeFolder === 'all' ? null : new Set(descIds(activeFolder, idx));
+  const list = files.filter(f =>
+    (!scope || scope.has(f.folderId)) &&
+    (vis === 'all' || f.vis === vis) &&
+    f.name.toLowerCase().includes(query.toLowerCase()) &&
+    (syncFilter === 'all' || (syncFilter === 'synced') === isSynced(f.folderId)));
+  const selected = files.find(f => f.id === selectedId);
+  const previewFile = files.find(f => f.id === previewId);
+  const togglePick = id => setPicked(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const allPicked = list.length > 0 && list.every(f => picked.has(f.id));
+  const pathOfFile = f => idx[f.folderId] ? idx[f.folderId].path.join(' / ') : '-';
+
+  const ctx = { idx, expanded, setExpanded, synced, activeFolder, setActiveFolder: id => { setActiveFolder(id); setSelectedId(null); }, setSyncFor, fileCount,
+    connected, setConnected, autoUpload, setAutoUpload, keepStructure, setKeepStructure, last: sync.last };
+
+  const usedMB = (files.length * 0.0 + 33.4).toFixed(1);
+  const activeName = activeFolder === 'all' ? 'Semua berkas' : idx[activeFolder].node.name;
+
+  return (
+    <div className="flex h-full">
+      {/* Sidebar ikon */}
+      <aside className="flex w-16 shrink-0 flex-col items-center justify-between border-r border-border bg-card py-4">
+        <div className="flex flex-col items-center gap-5">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-primary-foreground" title="SIMLAB FST UINSA"><Icon name="home" className="h-5 w-5" /></div>
+          <nav className="flex flex-col gap-1.5">
+            {['grid', 'file', 'folder'].map(n => <button key={n} className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"><Icon name={n} className="h-[18px] w-[18px]" /></button>)}
+            <button aria-current="page" title="Object Storage" className="flex h-9 w-9 items-center justify-center rounded-md bg-accent text-foreground ring-1 ring-border"><Icon name="drive" className="h-[18px] w-[18px]" /></button>
+          </nav>
+        </div>
+        <div className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-muted text-xs font-semibold" title="Admin Laboratorium">YR</div>
+      </aside>
+
+      <main className="flex min-w-0 flex-1 flex-col">
+        {/* Header */}
+        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border bg-card px-6 py-4">
+          <div>
+            <p className="mb-1 text-xs text-muted-foreground">SIMLAB / FST UINSA / <span className="font-medium text-foreground">Object Storage</span></p>
+            <h1 className="text-xl font-semibold tracking-tight">Object Storage</h1>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={() => setDialog('drive')}><Icon name="drive" className="h-3.5 w-3.5" />Integrasi Google Drive</Button>
+            <Button variant="outline" size="sm" onClick={() => setDialog('folder')}><Icon name="plus" className="h-3.5 w-3.5" />Folder baru</Button>
+            <Button size="sm" onClick={() => setDialog('upload')}><Icon name="upload" className="h-3.5 w-3.5" />Unggah</Button>
+          </div>
+        </header>
+
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
+          {/* Ringkasan */}
+          <div className="flex flex-wrap gap-4">
+            <Card className="flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-3.5">
+              {[['Terpakai', `${usedMB} MB`], ['Kuota', '1.0 GB'], ['Jumlah berkas', files.length]].map(([k, v]) => (
+                <div key={k}><p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{k}</p><p className="text-sm font-semibold">{v}</p></div>
+              ))}
+              <Badge variant="secondary" className="ml-auto">Paket FREE</Badge>
+            </Card>
+            <SyncCard connected={connected} status={sync.status} progress={sync.progress} last={sync.last} activeCount={topActive}
+              onRun={runSync} onManage={() => setDialog('drive')} />
+          </div>
+
+          <div className="grid min-h-[480px] flex-1 grid-cols-1 gap-4 lg:grid-cols-12">
+            {/* Folder */}
+            <Card className="flex min-h-0 flex-col overflow-hidden lg:col-span-3">
+              <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                <h2 className="text-sm font-semibold">Folder</h2>
+                <button onClick={() => setActiveFolder('all')} className={`text-xs ${activeFolder === 'all' ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'}`}>Semua berkas</button>
+              </div>
+              <p className="border-b border-border bg-muted/30 px-4 py-2 text-[11px] text-muted-foreground">Centang untuk sinkronisasi ke Drive. Sub folder ikut otomatis.</p>
+              <div className="flex-1 overflow-y-auto p-2">
+                {tree.map(n => <FolderNode key={n.id} node={n} depth={0} ctx={ctx} />)}
+              </div>
+            </Card>
+
+            {/* Berkas */}
+            <Card className="flex min-h-0 flex-col overflow-hidden lg:col-span-6">
+              <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
+                <h2 className="mr-auto text-sm font-semibold">{activeName} <span className="font-normal text-muted-foreground">· {list.length} berkas</span></h2>
+                <div className="relative">
+                  <Icon name="search" className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                  <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Cari nama berkas" aria-label="Cari berkas" className="h-8 w-44 rounded-md border border-input bg-background pl-8 pr-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring" />
+                </div>
+                <select value={vis} onChange={e => setVis(e.target.value)} aria-label="Filter visibilitas" className="h-8 rounded-md border border-input bg-background px-2 text-xs">
+                  <option value="all">Semua visibilitas</option><option value="Privat">Privat</option><option value="Publik">Publik</option>
+                </select>
+                <select value={syncFilter} onChange={e => setSyncFilter(e.target.value)} aria-label="Filter sinkron" className="h-8 rounded-md border border-input bg-background px-2 text-xs">
+                  <option value="all">Semua status</option><option value="synced">Tersinkron Drive</option><option value="local">Lokal saja</option>
+                </select>
+                <div className="inline-flex rounded-md border border-input p-0.5" role="group" aria-label="Tampilan">
+                  {[['grid', 'Tampilan grid'], ['list', 'Tampilan daftar']].map(([v, label]) => (
+                    <button key={v} aria-label={label} aria-pressed={view === v} onClick={() => setView(v)}
+                      className={`flex h-7 w-7 items-center justify-center rounded ${view === v ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground'}`}>
+                      <Icon name={v} className="h-3.5 w-3.5" /></button>
+                  ))}
+                </div>
+              </div>
+
+              {picked.size > 0 && (
+                <div className="flex items-center justify-between bg-accent px-4 py-2 text-xs">
+                  <span>{picked.size} berkas dipilih</span>
+                  <button onClick={() => setPicked(new Set())} className="font-medium underline underline-offset-2">Batalkan pilihan</button>
+                </div>
+              )}
+
+              <div className="flex-1 overflow-y-auto">
+                {list.length === 0 ? (
+                  <div className="flex flex-col items-center py-20 text-center">
+                    <Icon name="file" className="mb-3 h-8 w-8 text-muted-foreground" />
+                    <p className="text-sm font-medium">Tidak ada berkas di sini</p>
+                    <p className="mt-1 text-xs text-muted-foreground">Ubah pencarian atau filter, atau unggah berkas baru.</p>
+                  </div>
+                ) : view === 'grid' ? (
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3 p-4">
+                    {list.map(f => {
+                      const sel = selectedId === f.id;
+                      return (
+                        <div key={f.id} role="button" tabIndex={0}
+                          onClick={() => setSelectedId(f.id)} onDoubleClick={() => setPreviewId(f.id)}
+                          onKeyDown={e => e.key === 'Enter' && setPreviewId(f.id)}
+                          className={`group relative cursor-pointer rounded-lg border bg-card p-3 transition-colors hover:bg-muted/40 ${sel ? 'border-foreground ring-1 ring-foreground' : 'border-border'}`}>
+                          <div className="relative">
+                            <FileGlyph ext={f.ext} className="h-24 w-full bg-muted/50" />
+                            <div className={`absolute left-1.5 top-1.5 rounded bg-card ${picked.has(f.id) ? '' : 'opacity-0 group-hover:opacity-100'}`}>
+                              <Checkbox label={`Pilih ${f.name}`} checked={picked.has(f.id)} onChange={() => togglePick(f.id)} />
+                            </div>
+                          </div>
+                          <p className="mt-2.5 truncate text-xs font-medium" title={f.name}>{f.name}</p>
+                          <p className="text-[11px] text-muted-foreground">{f.size}</p>
+                          <div className="mt-2 flex items-center gap-1.5"><VisBadge vis={f.vis} /><SyncBadge on={isSynced(f.folderId)} /></div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div>
+                    <div className="sticky top-0 z-10 grid grid-cols-[20px_1fr_80px_140px] items-center gap-3 border-b border-border bg-card px-4 py-2 text-[11px] font-medium text-muted-foreground">
+                      <Checkbox label="Pilih semua" checked={allPicked} onChange={v => setPicked(v ? new Set(list.map(f => f.id)) : new Set())} />
+                      <span>Nama</span><span>Ukuran</span><span>Status</span>
+                    </div>
+                    {list.map(f => {
+                      const sel = selectedId === f.id;
+                      return (
+                        <div key={f.id} role="button" tabIndex={0}
+                          onClick={() => setSelectedId(f.id)} onDoubleClick={() => setPreviewId(f.id)}
+                          onKeyDown={e => e.key === 'Enter' && setPreviewId(f.id)}
+                          className={`grid cursor-pointer grid-cols-[20px_1fr_80px_140px] items-center gap-3 border-b border-border px-4 py-2.5 text-xs hover:bg-muted/40 ${sel ? 'bg-accent' : ''}`}>
+                          <Checkbox label={`Pilih ${f.name}`} checked={picked.has(f.id)} onChange={() => togglePick(f.id)} />
+                          <div className="flex min-w-0 items-center gap-3">
+                            <FileGlyph ext={f.ext} className="h-8 w-8 shrink-0 text-[9px]" />
+                            <div className="min-w-0"><p className="truncate font-medium">{f.name}</p><p className="truncate text-[11px] text-muted-foreground">{f.date} · {f.category}</p></div>
+                          </div>
+                          <span className="text-muted-foreground">{f.size}</span>
+                          <div className="flex gap-1.5"><VisBadge vis={f.vis} /><SyncBadge on={isSynced(f.folderId)} /></div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </Card>
+
+            {/* Informasi */}
+            <Card className="flex min-h-0 flex-col overflow-hidden lg:col-span-3">
+              <div className="border-b border-border px-4 py-3"><h2 className="text-sm font-semibold">Informasi</h2></div>
+              {selected ? (
+                <div className="flex-1 space-y-5 overflow-y-auto p-4">
+                  <FileGlyph ext={selected.ext} className="h-32 w-full bg-muted/50" />
+                  <div><p className="break-words text-sm font-semibold">{selected.name}</p><p className="mt-0.5 text-xs text-muted-foreground">{pathOfFile(selected)}</p></div>
+                  <InfoList file={selected} path={pathOfFile(selected)} on={isSynced(selected.folderId)} />
+                  <div className="flex gap-2">
+                    <Button size="sm" className="flex-1" onClick={() => setPreviewId(selected.id)}>Pratinjau</Button>
+                    <Button size="sm" variant="outline" className="flex-1" onClick={() => toast('Berkas diunduh.')}><Icon name="download" className="h-3.5 w-3.5" />Unduh</Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
+                  <p className="text-sm font-medium">Tidak ada berkas dipilih</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Klik sekali untuk melihat informasi. Klik dua kali untuk pratinjau.</p>
+                </div>
+              )}
+            </Card>
+          </div>
+        </div>
+      </main>
+
+      <DriveDialog open={dialog === 'drive'} onClose={() => setDialog(null)} ctx={ctx} status={sync.status}
+        onRun={runSync} />
+      <UploadDialog open={dialog === 'upload'} onClose={() => setDialog(null)} flat={flat}
+        defaultFolder={activeFolder === 'all' ? (flat[0] ? flat[0].id : '') : activeFolder} onAdd={addUpload} />
+      <FolderDialog open={dialog === 'folder'} onClose={() => setDialog(null)} flat={flat}
+        defaultParent={activeFolder === 'all' ? '' : activeFolder} onCreate={addFolder} />
+      <PreviewDialog file={previewFile} path={previewFile ? pathOfFile(previewFile) : ''} on={previewFile ? isSynced(previewFile.folderId) : false} onClose={() => setPreviewId(null)} onDownload={() => toast('Berkas diunduh.')} />
+
+      <div className="pointer-events-none fixed bottom-5 right-5 z-[60] flex flex-col gap-2" aria-live="polite">
+        {toasts.map(t => (
+          <div key={t.id} className={`rounded-md border px-4 py-2.5 text-xs font-medium shadow-lg ${t.type === 'error' ? 'border-red-200 bg-red-50 text-red-700' : 'border-border bg-card text-foreground'}`}>{t.msg}</div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>

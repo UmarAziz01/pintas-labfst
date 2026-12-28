@@ -9,7 +9,7 @@ import {
 } from "lucide-react"
 import { useReveal } from "@/hooks/useReveal"
 import { INFO_ITEMS } from "@/features/landing/data/pintasLandingData"
-import { MAPS, SOCIAL_LINKS } from "@/features/landing/data/siteContent"
+import { useLandingContent } from "@/features/landing/api/useLandingContent"
 
 const SOCIAL_ICONS = {
   whatsapp: MessageCircle,
@@ -19,6 +19,9 @@ const SOCIAL_ICONS = {
 
 export function ContactSection() {
   const ref = useReveal<HTMLDivElement>()
+  const { content } = useLandingContent()
+  const { contact, socialLinks } = content
+  const phoneDigits = contact.phone.replace(/[^0-9]/g, "")
 
   return (
     <section id="informasi" className="scroll-mt-24">
@@ -51,35 +54,33 @@ export function ContactSection() {
             <div className="mt-4 space-y-3 text-xs leading-relaxed">
               <div className="flex items-start gap-2.5">
                 <MapPin className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
-                <span className="break-words min-w-0">
-                  Gedung Terpadu Fakultas Sains dan Teknologi, Lt. 5, UIN Sunan Ampel Surabaya
-                </span>
+                <span className="break-words min-w-0">{contact.address}</span>
               </div>
               <div className="flex items-start gap-2.5">
                 <Mail className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
                 <div className="flex flex-col break-all min-w-0">
-                  <a href="mailto:labfst@uinsa.ac.id" 
+                  <a href={`mailto:${contact.email}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="hover:text-blue-600 hover:underline">
-                    labfst@uinsa.ac.id
+                    {contact.email}
                   </a>
                 </div>
               </div>
               <div className="flex items-start gap-2.5">
                 <Phone className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
-                <a href="https://api.whatsapp.com/send?phone=6282140762545&text=Halo%20admin"
+                <a href={`https://api.whatsapp.com/send?phone=${phoneDigits}&text=Halo%20admin`}
                   target="_blank"
-                  rel="noopener noreferrer" 
+                  rel="noopener noreferrer"
                   className="hover:text-blue-600 hover:underline">
-                  62 821 4076 2545
+                  {contact.phone}
                 </a>
               </div>
             </div>
 
             <div className="mt-4 flex flex-wrap gap-2 border-t pt-4">
-              {SOCIAL_LINKS.map((s) => {
-                const Icon = SOCIAL_ICONS[s.key]
+              {socialLinks.map((s) => {
+                const Icon = SOCIAL_ICONS[s.key as keyof typeof SOCIAL_ICONS] ?? AtSign
                 return (
                   <a
                     key={s.key}
@@ -98,7 +99,7 @@ export function ContactSection() {
           {/* Peta lokasi */}
           <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
             <iframe
-              src={MAPS.embed}
+              src={contact.mapEmbed}
               title="LokasiLaboratorium Fakultas Sains dan Teknologi"
               loading="lazy"
               referrerPolicy="no-referrer-when-downgrade"
@@ -109,7 +110,7 @@ export function ContactSection() {
                 Lokasi Fakultas Sains dan Teknologi
               </div>
               <a
-                href={MAPS.link}
+                href={contact.mapLink}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"

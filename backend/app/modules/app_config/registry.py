@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any, get_origin
 
 from app.core.config import Settings, settings
+from app.modules.landing.defaults import DEFAULT_LANDING
 
 # --------------------------------------------------------------------------
 # Tipe field yang dipahami frontend
@@ -32,6 +33,7 @@ TYPE_TEXT = "text"
 TYPE_BOOL = "bool"
 TYPE_INT = "int"
 TYPE_URL = "url"
+TYPE_ASSET = "asset"
 TYPE_COLOR = "color"
 TYPE_PASSWORD = "password"
 TYPE_SELECT = "select"
@@ -43,6 +45,7 @@ TYPE_STRING_LIST = "string_list"
 # --------------------------------------------------------------------------
 
 GROUP_APP = "Aplikasi"
+GROUP_LANDING = "Halaman Landing"
 GROUP_LAB_SERVICES = "Layanan Laboratorium"
 GROUP_LOGIN = "Halaman Login"
 GROUP_SSO = "Single Sign-On"
@@ -54,6 +57,7 @@ GROUP_BACKEND_ENV = "Env Backend"
 
 GROUP_ORDER: tuple[str, ...] = (
     GROUP_APP,
+    GROUP_LANDING,
     GROUP_LAB_SERVICES,
     GROUP_LOGIN,
     GROUP_SSO,
@@ -66,6 +70,7 @@ GROUP_ORDER: tuple[str, ...] = (
 
 GROUP_LABELS: dict[str, str] = {
     GROUP_APP: "Identitas Aplikasi",
+    GROUP_LANDING: "Konten Halaman Landing",
     GROUP_LAB_SERVICES: "Layanan Laboratorium",
     GROUP_LOGIN: "Halaman Login",
     GROUP_SSO: "Single Sign-On",
@@ -318,6 +323,356 @@ def _build_registry() -> dict[str, SettingSpec]:
         )
     )
 
+    # ------------------------------------------------- Halaman Landing
+    add(
+        SettingSpec(
+            key="landing.brand.name",
+            label="Brand - Nama",
+            group=GROUP_LANDING,
+            type=TYPE_STRING,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.brand.name"],
+            description="Nama portal yang tampil di header.",
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.brand.subtitle",
+            label="Brand - Subjudul",
+            group=GROUP_LANDING,
+            type=TYPE_STRING,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.brand.subtitle"],
+            description="Kalimat kecil di bawah nama portal.",
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.brand.logo",
+            label="Brand - Logo",
+            group=GROUP_LANDING,
+            type=TYPE_ASSET,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.brand.logo"],
+            description="URL logo publik dari folder Aset Web.",
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.hero.eyebrow",
+            label="Hero - Label",
+            group=GROUP_LANDING,
+            type=TYPE_STRING,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.hero.eyebrow"],
+            description="Label kecil di atas judul hero.",
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.hero.title",
+            label="Hero - Judul",
+            group=GROUP_LANDING,
+            type=TYPE_TEXT,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.hero.title"],
+            description="Judul besar pada section hero.",
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.hero.highlight",
+            label="Hero - Kata Disorot",
+            group=GROUP_LANDING,
+            type=TYPE_STRING,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.hero.highlight"],
+            description="Potongan kata pada judul hero yang diberi warna gradien.",
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.hero.subtitle",
+            label="Hero - Deskripsi",
+            group=GROUP_LANDING,
+            type=TYPE_TEXT,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.hero.subtitle"],
+            description="Paragraf pendukung di bawah judul hero.",
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.hero.cta_label",
+            label="Hero - Label Tombol",
+            group=GROUP_LANDING,
+            type=TYPE_STRING,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.hero.cta_label"],
+            description="Teks tombol utama pada hero.",
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.hero.cta_url",
+            label="Hero - Tautan Tombol",
+            group=GROUP_LANDING,
+            type=TYPE_STRING,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.hero.cta_url"],
+            description="Tujuan tombol utama (path internal seperti /forms).",
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.vision.title",
+            label="Visi - Judul",
+            group=GROUP_LANDING,
+            type=TYPE_STRING,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.vision.title"],
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.vision.text",
+            label="Visi - Teks",
+            group=GROUP_LANDING,
+            type=TYPE_TEXT,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.vision.text"],
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.mission.title",
+            label="Misi - Judul",
+            group=GROUP_LANDING,
+            type=TYPE_STRING,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.mission.title"],
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.mission.items",
+            label="Misi - Butir",
+            group=GROUP_LANDING,
+            type=TYPE_STRING_LIST,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.mission.items"],
+            description="Daftar butir misi laboratorium.",
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.kalab.name",
+            label="Kalab - Nama",
+            group=GROUP_LANDING,
+            type=TYPE_STRING,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.kalab.name"],
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.kalab.role",
+            label="Kalab - Jabatan",
+            group=GROUP_LANDING,
+            type=TYPE_STRING,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.kalab.role"],
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.kalab.faculty",
+            label="Kalab - Fakultas",
+            group=GROUP_LANDING,
+            type=TYPE_STRING,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.kalab.faculty"],
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.kalab.photo",
+            label="Kalab - Foto",
+            group=GROUP_LANDING,
+            type=TYPE_ASSET,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.kalab.photo"],
+            description="URL foto publik dari folder Aset Web.",
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.kalab.greeting",
+            label="Kalab - Sapaan",
+            group=GROUP_LANDING,
+            type=TYPE_STRING_LIST,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.kalab.greeting"],
+            description="Paragraf sapaan kepala laboratorium.",
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.stats.items",
+            label="Statistik - Butir",
+            group=GROUP_LANDING,
+            type=TYPE_LIST,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.stats.items"],
+            item_fields=(
+                ItemField(key="label", label="Label", required=True),
+                ItemField(key="value", label="Nilai", required=True),
+            ),
+            description="Kartu statistik pada hero (label + nilai).",
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.partners.title",
+            label="Mitra - Judul",
+            group=GROUP_LANDING,
+            type=TYPE_STRING,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.partners.title"],
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.partners.items",
+            label="Mitra - Daftar",
+            group=GROUP_LANDING,
+            type=TYPE_LIST,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.partners.items"],
+            item_fields=(
+                ItemField(key="name", label="Nama Mitra", required=True),
+                ItemField(key="logo", label="Logo", type=TYPE_ASSET),
+            ),
+            description="Mitra kerja sama; logo dipilih dari folder Aset Web.",
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.facilities.title",
+            label="Struktur Lab - Judul",
+            group=GROUP_LANDING,
+            type=TYPE_STRING,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.facilities.title"],
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.facilities.subtitle",
+            label="Struktur Lab - Deskripsi",
+            group=GROUP_LANDING,
+            type=TYPE_TEXT,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.facilities.subtitle"],
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.contact.address",
+            label="Kontak - Alamat",
+            group=GROUP_LANDING,
+            type=TYPE_TEXT,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.contact.address"],
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.contact.phone",
+            label="Kontak - Telepon",
+            group=GROUP_LANDING,
+            type=TYPE_STRING,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.contact.phone"],
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.contact.email",
+            label="Kontak - Email",
+            group=GROUP_LANDING,
+            type=TYPE_STRING,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.contact.email"],
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.contact.map_embed",
+            label="Kontak - Peta Embed",
+            group=GROUP_LANDING,
+            type=TYPE_URL,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.contact.map_embed"],
+            description="URL embed Google Maps untuk section kontak.",
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.contact.map_link",
+            label="Kontak - Tautan Peta",
+            group=GROUP_LANDING,
+            type=TYPE_URL,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.contact.map_link"],
+        )
+    )
+    add(
+        SettingSpec(
+            key="landing.social_links",
+            label="Tautan Sosial",
+            group=GROUP_LANDING,
+            type=TYPE_LIST,
+            tenant_overridable=True,
+            live=True,
+            default=DEFAULT_LANDING["landing.social_links"],
+            item_fields=(
+                ItemField(key="key", label="Kode", required=True),
+                ItemField(key="label", label="Label", required=True),
+                ItemField(key="href", label="Tautan", required=True),
+                ItemField(key="handle", label="Handle"),
+            ),
+        )
+    )
+
     # ----------------------------------------------- Layanan Laboratorium
     add(
         SettingSpec(
@@ -426,7 +781,7 @@ def _build_registry() -> dict[str, SettingSpec]:
             live=True,
             default=DEFAULT_GALLERY_SLIDES,
             item_fields=(
-                ItemField("src", "URL Gambar", TYPE_URL, required=True),
+                ItemField("src", "URL Gambar", TYPE_ASSET, required=True),
                 ItemField("alt", "Teks Alternatif", TYPE_STRING),
                 ItemField("caption", "Caption", TYPE_STRING),
             ),
@@ -443,7 +798,7 @@ def _build_registry() -> dict[str, SettingSpec]:
             live=True,
             default=DEFAULT_LOGO_MARQUEE,
             item_fields=(
-                ItemField("src", "URL Logo", TYPE_URL, required=True),
+                ItemField("src", "URL Logo", TYPE_ASSET, required=True),
                 ItemField("alt", "Nama Logo", TYPE_STRING),
             ),
             description="Logo mitra yang berjalan di bawah form login.",

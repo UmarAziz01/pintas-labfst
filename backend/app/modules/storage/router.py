@@ -24,11 +24,14 @@ from app.common.pagination import PaginationMeta, PaginationParams
 from app.common.responses import success_response
 from app.modules.storage.schemas import (
     DownloadUrlRequest,
+    DriveConnectRequest,
+    DriveSyncRequest,
     FolderCreateRequest,
     FolderUpdateRequest,
     ObjectUpdateRequest,
     ShareCreateRequest,
 )
+from app.modules.storage.drive_service import DriveService
 from app.modules.storage.service import StorageService
 
 router = APIRouter()
@@ -100,6 +103,7 @@ async def update_folder(
         parent_id=payload.parent_id,
         move_to_root=payload.move_to_root,
         default_visibility=payload.default_visibility,
+        sync_to_drive=payload.sync_to_drive,
     )
     await db.commit()
     return success_response(data=folder, message="Folder updated.")
@@ -128,6 +132,7 @@ async def list_objects(
     db: Annotated[AsyncSession, Depends(get_db)],
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     folder_id: Annotated[uuid.UUID | None, Query()] = None,
+    include_descendants: Annotated[bool, Query()] = False,
     visibility: Annotated[str | None, Query()] = None,
     category: Annotated[str | None, Query()] = None,
     asset_category: Annotated[str | None, Query()] = None,
@@ -140,6 +145,7 @@ async def list_objects(
     rows, total = await _service(db).list_objects(
         _require_tenant_id(tenant_ctx),
         folder_id=folder_id,
+        include_descendants=include_descendants,
         published_only=published_only,
         unpublished_only=unpublished_only,
         visibility=visibility,
@@ -369,3 +375,79 @@ async def usage(
     """Return the tenant's storage quota meter."""
     stats = await _service(db).usage(_require_tenant_id(tenant_ctx))
     return success_response(data=stats, message="Usage retrieved.")
+
+
+# ------------------------------------------------------------- Google Drive
+
+
+@router.get("/drive/status")
+async def drive_status(
+    _: Annotated[CurrentUser, Depends(require_permission("storage:browse"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Return the tenant's Google Drive connection and sync counters."""
+    stats = await DriveService(db).status(_require_tenant_id(tenant_ctx))
+    return success_response(data=stats, message="Drive status retrieved.")
+
+
+@router.post("/drive/connect")
+async def drive_connect(
+    payload: DriveConnectRequest,
+    _: Annotated[CurrentUser, Depends(require_permission("storage:manage"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Connect the tenant's Google account using an API token."""
+    result = await DriveService(db).connect(
+        _require_tenant_id(tenant_ctx),
+        token=payload.token,
+        refresh_token=payload.refresh_token,
+        root_folder_id=payload.root_folder_id,
+    )
+    await db.commit()
+    return success_response(data=result, message="Google Drive connected.")
+
+
+@router.post("/drive/disconnect")
+async def drive_disconnect(
+    _: Annotated[CurrentUser, Depends(require_permission("storage:manage"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Disconnect the tenant's Google account (files in Drive are kept)."""
+    result = await DriveService(db).disconnect(_require_tenant_id(tenant_ctx))
+    await db.commit()
+    return success_response(data=result, message="Google Drive disconnected.")
+
+
+@router.post("/drive/sync")
+async def drive_sync(
+    payload: DriveSyncRequest,
+    _: Annotated[CurrentUser, Depends(require_permission("storage:manage"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Copy the tenant's folders marked for sync into Google Drive."""
+    result = await DriveService(db).sync(
+        _require_tenant_id(tenant_ctx),
+        folder_ids=payload.folder_ids,
+        force=payload.force,
+    )
+    await db.commit()
+    return success_response(data=result, message="Drive sync finished.")
+
+
+@router.delete("/objects/{object_id}/drive-link")
+async def drive_unlink_object(
+    object_id: uuid.UUID,
+    _: Annotated[CurrentUser, Depends(require_permission("storage:manage"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Remove the Drive copy of an object and clear its mapping."""
+    result = await DriveService(db).unlink_object(
+        _require_tenant_id(tenant_ctx), object_id
+    )
+    await db.commit()
+    return success_response(data=result, message="Object unlinked from Drive.")

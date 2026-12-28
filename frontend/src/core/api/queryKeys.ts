@@ -31,6 +31,8 @@ export const queryKeys = {
     ) => ["public", tenantSlug, "practicumCourses", studyProgramId ?? "all"] as const,
     practicumModules: (courseId: string | null, tenantSlug = getActiveTenantSlug()) =>
       ["public", tenantSlug, "practicumModules", courseId] as const,
+    landing: (tenantSlug = getActiveTenantSlug()) =>
+      ["public", tenantSlug, "landing"] as const,
   },
   approvals: {
     inbox: (tenantSlug = getActiveTenantSlug()) => ["approvals", tenantSlug, "inbox"] as const,
@@ -149,6 +151,7 @@ export const queryKeys = {
     usage: () => ["storage", getActiveTenantSlug(), "usage"] as const,
     previewUrl: (objectId: string | null) =>
       ["storage", getActiveTenantSlug(), "previewUrl", objectId] as const,
+    drive: () => ["storage", getActiveTenantSlug(), "drive"] as const,
   },
   settings: {
     general: (tenantSlug = getActiveTenantSlug()) => ["settings", tenantSlug, "general"] as const,

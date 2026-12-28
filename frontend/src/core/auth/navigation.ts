@@ -259,7 +259,7 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: HardDrive,
     items: [
       {
-        label: "Object Storage",
+        label: "Penyimpanan Berkas",
         path: "/storage",
         icon: HardDrive,
         permission: ["storage:browse"],

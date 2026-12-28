@@ -1,11 +1,11 @@
 import { Handshake } from "lucide-react"
 import { useReveal } from "@/hooks/useReveal"
-import { MITRA } from "@/features/landing/data/siteContent"
-import { labData } from "@/features/landing/data/labStructure"
+import { useLandingContent } from "@/features/landing/api/useLandingContent"
 
 export function PartnersSection() {
   const ref = useReveal<HTMLDivElement>()
-  const codes = labData.labUnits.map((u) => u.code)
+  const { content } = useLandingContent()
+  const { partners } = content
 
   return (
     <section id="mitra" className="scroll-mt-24 space-y-5">
@@ -23,7 +23,7 @@ export function PartnersSection() {
       </div>
 
       <div ref={ref} className="reveal grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {MITRA.map((m) => (
+        {partners.items.map((m) => (
           <div
             key={m.name}
             className="group flex h-36 items-center justify-center overflow-hidden rounded-2xl border bg-white p-4 shadow-sm transition duration-300 hover:-translate-y-1 hover:border-blue-500/50 hover:shadow-lg dark:bg-zinc-900/60"

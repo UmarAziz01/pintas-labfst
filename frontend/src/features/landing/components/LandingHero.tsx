@@ -8,8 +8,7 @@ import {
   Send,
   Sparkles,
 } from "lucide-react"
-import { labData } from "@/features/landing/data/labStructure"
-import { EXTERNAL_SERVICES, INTERNAL_SERVICES } from "@/features/landing/data/pintasLandingData"
+import { useLandingContent } from "@/features/landing/api/useLandingContent"
 import { CountUpNumber } from "@/features/landing/components/CountUpNumber"
 
 interface LandingHeroProps {
@@ -19,18 +18,19 @@ interface LandingHeroProps {
 }
 
 export function LandingHero({ query, onQueryChange, matchCount }: LandingHeroProps) {
-  const totalAslab = labData.labUnits.reduce(
-    (sum, unit) => sum + unit.subLabs.reduce((s, sub) => s + sub.aslab.length, 0),
-    0,
-  )
-  const totalServices = INTERNAL_SERVICES.length + EXTERNAL_SERVICES.length
+  const { content } = useLandingContent()
+  const { hero, stats } = content
 
-  const stats = [
-    { label: "Unit Laboratorium", value: labData.meta.totalLabUnits },
-    { label: "Sub-Laboratorium", value: labData.meta.totalSubLabs },
-    { label: "Asisten Laboratorium", value: totalAslab },
-    { label: "Jenis Layanan", value: totalServices },
-  ]
+  // Kata yang disorot dipisah dari judul supaya bisa diberi gradien.
+  const highlightIndex = hero.highlight ? hero.title.indexOf(hero.highlight) : -1
+  const titleParts =
+    highlightIndex >= 0
+      ? {
+          before: hero.title.slice(0, highlightIndex),
+          match: hero.highlight,
+          after: hero.title.slice(highlightIndex + hero.highlight.length),
+        }
+      : null
 
   return (
     <section className="relative overflow-hidden bg-slate-950 text-white">
@@ -53,18 +53,23 @@ export function LandingHero({ query, onQueryChange, matchCount }: LandingHeroPro
           <div className="lg:col-span-7 space-y-6">
             <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-[11px] font-medium text-blue-100 backdrop-blur-sm">
               <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
-              Laboratorium Fakultas Sains dan Teknologi — UIN Sunan Ampel Surabaya
+              {hero.eyebrow}
             </div>
 
             <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight leading-[1.12]">
-              Layanan Laboratorium <span className="text-brand-gradient">Terpadu</span> untuk
-              Pendidikan, Penelitian, dan Pengabdian
+              {titleParts ? (
+                <>
+                  {titleParts.before}
+                  <span className="text-brand-gradient">{titleParts.match}</span>
+                  {titleParts.after}
+                </>
+              ) : (
+                hero.title
+              )}
             </h1>
 
             <p className="text-sm md:text-base text-blue-100/80 leading-relaxed max-w-2xl">
-              Satu portal untuk pengajuan izin, peminjaman ruang dan peralatan, pengujian sampel,
-              hingga jadwal laboratorium — memberikan layanan yang profesional, berkualitas, dan
-              mudah diakses.
+              {hero.subtitle}
             </p>
 
             {/* Pencarian layanan */}
@@ -92,10 +97,10 @@ export function LandingHero({ query, onQueryChange, matchCount }: LandingHeroPro
 
             <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
               <Link
-                to="/forms"
+                to={hero.ctaUrl}
                 className="lab-sheen inline-flex h-auto min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-blue-900/40 transition hover:bg-blue-500"
               >
-                <Send className="h-4 w-4" /> Ajukan Pengajuan
+                <Send className="h-4 w-4" /> {hero.ctaLabel}
               </Link>
               <Link
                 to="/public/track"

@@ -9,8 +9,8 @@ import {
   INTERNAL_SERVICES,
   getApplyLink,
 } from "@/features/landing/data/pintasLandingData"
-import { labData } from "@/features/landing/data/labStructure"
-import { BRAND_LOGO } from "@/features/landing/data/siteContent"
+import { useLabStructure } from "@/features/landing/api/useLabStructure"
+import { useLandingContent } from "@/features/landing/api/useLandingContent"
 
 const APPLY_TARGET = "/forms"
 
@@ -24,6 +24,9 @@ const PAGE_LINKS = [
 export function LandingHeader() {
   const { isAuthenticated } = usePintasAuthStore()
   const [menuOpen, setMenuOpen] = useState(false)
+  const { content } = useLandingContent()
+  const { brand } = content
+  const labData = useLabStructure()
 
   const closeMenu = () => setMenuOpen(false)
 
@@ -32,17 +35,17 @@ export function LandingHeader() {
       <div className="mx-auto max-w-7xl px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
         <Link to="/" className="flex items-center gap-2.5 min-w-0" onClick={closeMenu}>
           <img
-            src={BRAND_LOGO}
-            alt="Pintas Lab FST"
+            src={brand.logo}
+            alt={brand.name}
             className="h-10 w-auto max-w-[140px] shrink-0 object-contain"
             onError={(e) => {
               e.currentTarget.style.display = "none"
             }}
           />
           <div className="min-w-0">
-            <div className="font-bold text-sm leading-tight">Pintas Lab FST</div>
+            <div className="font-bold text-sm leading-tight">{brand.name}</div>
             <div className="text-[11px] leading-snug text-muted-foreground">
-              Portal Perizinan dan Administrasi
+              {brand.subtitle}
             </div>
           </div>
         </Link>

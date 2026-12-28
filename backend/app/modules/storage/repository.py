@@ -9,11 +9,12 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.iam.models import Role, UserRole
 from app.modules.storage.models import (
+    StorageDriveConnection,
     StorageFolder,
     StorageObject,
     StorageShare,
@@ -95,10 +96,12 @@ class StorageRepository:
         tenant_id: uuid.UUID,
         *,
         folder_id: uuid.UUID | None = None,
+        folder_ids: list[uuid.UUID] | None = None,
         published_only: bool = False,
         unpublished_only: bool = False,
         visibility: str | None = None,
         is_web_asset: bool | None = None,
+        web_asset_folder_ids: list[uuid.UUID] | None = None,
         category: str | None = None,
         asset_category: str | None = None,
         search: str | None = None,
@@ -111,6 +114,8 @@ class StorageRepository:
         ]
         if folder_id is not None:
             filters.append(StorageObject.folder_id == folder_id)
+        if folder_ids:
+            filters.append(StorageObject.folder_id.in_(folder_ids))
         if published_only:
             filters.append(StorageObject.public_object_key.is_not(None))
         if unpublished_only:
@@ -118,7 +123,15 @@ class StorageRepository:
         if visibility:
             filters.append(StorageObject.visibility == visibility)
         if is_web_asset is not None:
-            filters.append(StorageObject.is_web_asset.is_(is_web_asset))
+            if web_asset_folder_ids:
+                filters.append(
+                    or_(
+                        StorageObject.is_web_asset.is_(is_web_asset),
+                        StorageObject.folder_id.in_(web_asset_folder_ids),
+                    )
+                )
+            else:
+                filters.append(StorageObject.is_web_asset.is_(is_web_asset))
         if category:
             filters.append(StorageObject.category == category)
         if asset_category:
@@ -258,6 +271,67 @@ class StorageRepository:
     async def get_usage(self, tenant_id: uuid.UUID) -> StorageTenantUsage | None:
         stmt = select(StorageTenantUsage).where(StorageTenantUsage.tenant_id == tenant_id)
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    # ---------------------------------------------------------- drive
+
+    async def get_drive_connection(
+        self, tenant_id: uuid.UUID
+    ) -> StorageDriveConnection | None:
+        stmt = select(StorageDriveConnection).where(
+            StorageDriveConnection.tenant_id == tenant_id
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def upsert_drive_connection(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        access_token: str,
+        refresh_token: str | None = None,
+        root_folder_id: str | None = None,
+        account_email: str | None = None,
+    ) -> StorageDriveConnection:
+        """Create or refresh the tenant's Drive connection row."""
+        connection = await self.get_drive_connection(tenant_id)
+        if connection is None:
+            connection = StorageDriveConnection(
+                tenant_id=tenant_id,
+                access_token=access_token,
+                refresh_token=refresh_token,
+                root_folder_id=root_folder_id,
+                account_email=account_email,
+            )
+            self.db.add(connection)
+        else:
+            connection.access_token = access_token
+            connection.refresh_token = refresh_token
+            connection.root_folder_id = root_folder_id or connection.root_folder_id
+            connection.account_email = account_email or connection.account_email
+            connection.updated_at = datetime.now(UTC)
+        await self.db.flush()
+        return connection
+
+    async def delete_drive_connection(self, tenant_id: uuid.UUID) -> None:
+        connection = await self.get_drive_connection(tenant_id)
+        if connection is not None:
+            await self.db.delete(connection)
+            await self.db.flush()
+
+    async def count_drive_synced_objects(self, tenant_id: uuid.UUID) -> int:
+        stmt = select(func.count()).select_from(StorageObject).where(
+            StorageObject.tenant_id == tenant_id,
+            StorageObject.drive_file_id.is_not(None),
+            StorageObject.deleted_at.is_(None),
+        )
+        return int((await self.db.execute(stmt)).scalar_one())
+
+    async def count_drive_synced_folders(self, tenant_id: uuid.UUID) -> int:
+        stmt = select(func.count()).select_from(StorageFolder).where(
+            StorageFolder.tenant_id == tenant_id,
+            StorageFolder.sync_to_drive.is_(True),
+            StorageFolder.deleted_at.is_(None),
+        )
+        return int((await self.db.execute(stmt)).scalar_one())
 
     async def increment_usage(
         self, tenant_id: uuid.UUID, *, size_delta: int, object_delta: int

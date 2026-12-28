@@ -1,7 +1,7 @@
 /**
  * @features/storage/api/useStorage
  *
- * Hook React Query untuk Object Storage. Semua request memakai `apiClient`
+ * Hook React Query untuk Penyimpanan Berkas. Semua request memakai `apiClient`
  * (JSON) kecuali upload yang memakai `uploadClient` (multipart).
  */
 
@@ -31,6 +31,8 @@ export interface StorageFolder {
   is_system: boolean
   is_web_asset: boolean
   default_visibility: StorageVisibility
+  sync_to_drive: boolean
+  drive_folder_id: string | null
   object_count: number
 }
 
@@ -50,6 +52,8 @@ export interface StorageObject {
   public_object_key: string | null
   public_url: string | null
   download_count: number
+  drive_file_id: string | null
+  drive_synced_at: string | null
   uploaded_by: string | null
   created_at: string | null
   updated_at: string | null
@@ -102,8 +106,30 @@ export interface StorageShareTargets {
   roles: StorageShareTargetRole[]
 }
 
+/** Status integrasi Google Drive milik tenant. */
+export interface StorageDriveStatus {
+  enabled: boolean
+  connected: boolean
+  token_source: "tenant" | "environment" | null
+  account_email: string | null
+  root_folder_id: string | null
+  last_sync_at: string | null
+  synced_folders: number
+  synced_objects: number
+}
+
+/** Hasil satu kali sinkronisasi folder ke Google Drive. */
+export interface StorageDriveSyncResult {
+  uploaded: number
+  skipped: number
+  failed: number
+  folders: number
+  last_sync_at: string
+}
+
 export interface StorageObjectFilters {
   folderId?: string | null
+  includeDescendants?: boolean
   visibility?: StorageVisibility | null
   category?: string | null
   assetCategory?: string | null
@@ -136,6 +162,7 @@ export function useStorageFolders() {
 export function useStorageObjects(filters: StorageObjectFilters = {}) {
   const params: Record<string, string | number | boolean> = {}
   if (filters.folderId) params.folder_id = filters.folderId
+  if (filters.includeDescendants) params.include_descendants = true
   if (filters.visibility) params.visibility = filters.visibility
   if (filters.category) params.category = filters.category
   if (filters.assetCategory) params.asset_category = filters.assetCategory
@@ -190,6 +217,14 @@ export function useStorageShareTargets() {
     queryKey: queryKeys.storage.shareTargets(),
     queryFn: async () =>
       unwrap<StorageShareTargets>(await apiClient.get("/storage/share-targets")),
+  })
+}
+
+export function useStorageDriveStatus() {
+  return useQuery({
+    queryKey: queryKeys.storage.drive(),
+    queryFn: async () =>
+      unwrap<StorageDriveStatus>(await apiClient.get("/storage/drive/status")),
   })
 }
 
@@ -335,18 +370,21 @@ export function useUpdateStorageFolder() {
       parentId,
       moveToRoot,
       defaultVisibility,
+      syncToDrive,
     }: {
       folderId: string
       name?: string
       parentId?: string | null
       moveToRoot?: boolean
       defaultVisibility?: StorageVisibility
+      syncToDrive?: boolean
     }) => {
       const body: Record<string, unknown> = {}
       if (name !== undefined) body.name = name
       if (parentId !== undefined) body.parent_id = parentId
       if (moveToRoot !== undefined) body.move_to_root = moveToRoot
       if (defaultVisibility !== undefined) body.default_visibility = defaultVisibility
+      if (syncToDrive !== undefined) body.sync_to_drive = syncToDrive
       return unwrap<StorageFolder>(
         await apiClient.patch(`/storage/folders/${folderId}`, body),
       )
@@ -462,6 +500,78 @@ export function useCreateStorageFolder() {
       if (input.defaultVisibility) body.default_visibility = input.defaultVisibility
       return unwrap<StorageFolder>(await apiClient.post("/storage/folders", body))
     },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.storage.all() })
+    },
+  })
+}
+
+/**
+ * Hubungkan akun Google Drive tenant memakai API token.
+ *
+ * Token bisa berupa access token biasa atau refresh token (lalu backend
+ * menukarnya sendiri ke access token).
+ */
+export function useConnectStorageDrive() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: {
+      token: string
+      refreshToken?: string | null
+      rootFolderId?: string | null
+    }) => {
+      const body: Record<string, unknown> = { token: input.token }
+      if (input.refreshToken) body.refresh_token = input.refreshToken
+      if (input.rootFolderId) body.root_folder_id = input.rootFolderId
+      return unwrap<{
+        connected: boolean
+        account_email: string | null
+        root_folder_id: string | null
+      }>(await apiClient.post("/storage/drive/connect", body))
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.storage.all() })
+    },
+  })
+}
+
+export function useDisconnectStorageDrive() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async () =>
+      unwrap<{ connected: boolean }>(await apiClient.post("/storage/drive/disconnect")),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.storage.all() })
+    },
+  })
+}
+
+/** Sinkronkan folder bertanda "sinkron ke Drive" (atau daftar folder tertentu). */
+export function useSyncStorageDrive() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input?: { folderIds?: string[] | null; force?: boolean }) => {
+      const body: Record<string, unknown> = {}
+      if (input?.folderIds) body.folder_ids = input.folderIds
+      if (input?.force) body.force = true
+      return unwrap<StorageDriveSyncResult>(
+        await apiClient.post("/storage/drive/sync", body),
+      )
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.storage.all() })
+    },
+  })
+}
+
+/** Lepas salinan berkas di Drive (berkas di Drive ikut dihapus). */
+export function useUnlinkStorageDriveObject() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (objectId: string) =>
+      unwrap<{ id: string; drive_file_id: string | null }>(
+        await apiClient.delete(`/storage/objects/${objectId}/drive-link`),
+      ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.storage.all() })
     },

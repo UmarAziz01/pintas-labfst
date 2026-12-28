@@ -10,6 +10,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     text,
 )
@@ -80,6 +81,15 @@ class StorageFolder(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixi
         default=VISIBILITY_PRIVATE,
         server_default=text("'private'"),
     )
+    sync_to_drive: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
+    """Folder ini ikut disalin ke Google Drive saat sinkronisasi dijalankan."""
+    drive_folder_id: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    """ID folder Drive yang menjadi padanan folder ini (dipakai saat sinkronisasi)."""
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
@@ -147,6 +157,44 @@ class StorageObject(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixi
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
+    )
+    drive_file_id: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    """ID berkas padanannya di Google Drive, bila berkas ini sudah disinkronkan."""
+    drive_synced_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+class StorageDriveConnection(Base, TimestampMixin):
+    """Koneksi Google Drive milik satu tenant.
+
+    Token disimpan di baris ini (bukan di env) supaya tiap tenant bisa memakai
+    akun Google yang berbeda tanpa mengubah konfigurasi server.
+    """
+
+    __tablename__ = "storage_drive_connections"
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    access_token: Mapped[str] = mapped_column(Text, nullable=False)
+    """Token yang dipakai untuk memanggil Drive API."""
+    refresh_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """Bila diisi, access token diperbarui otomatis saat kedaluwarsa."""
+    root_folder_id: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    """ID folder Drive yang menjadi akar sinkronisasi tenant."""
+    account_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    last_sync_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    connected_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("now()"),
     )
 
 

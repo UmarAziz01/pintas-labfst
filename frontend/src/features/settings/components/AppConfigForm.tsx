@@ -22,8 +22,9 @@ import type {
 
 interface PickerTarget {
   key: string
-  index: number
-  fieldKey: string
+  /** null untuk setting biasa (bukan item dalam daftar). */
+  index: number | null
+  fieldKey: string | null
 }
 
 export interface AppConfigFormProps {
@@ -119,11 +120,15 @@ export function AppConfigForm({
 
   const applyPickedImage = (url: string) => {
     if (!pickerTarget) return
+    if (pickerTarget.index === null) {
+      handleChange(pickerTarget.key, url)
+      return
+    }
     const list = (draft[pickerTarget.key] ?? []) as Array<Record<string, string>>
     const copy = list.map((item) => ({ ...item }))
     const target = copy[pickerTarget.index]
     if (target) {
-      copy[pickerTarget.index] = { ...target, [pickerTarget.fieldKey]: url }
+      copy[pickerTarget.index] = { ...target, [pickerTarget.fieldKey!]: url }
       handleChange(pickerTarget.key, copy)
     }
   }
@@ -197,6 +202,7 @@ export function AppConfigForm({
                       onPickImage={(index, fieldKey) =>
                         setPickerTarget({ key, index, fieldKey })
                       }
+                      onPickAsset={() => setPickerTarget({ key, index: null, fieldKey: null })}
                     />
                   )}
                 </div>

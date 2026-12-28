@@ -162,7 +162,7 @@ export function ObjectListEditor({
                     onChange={(e) => updateField(index, field.key, e.target.value)}
                     className="h-9"
                   />
-                  {onPickImage && field.key === "src" && (
+                  {onPickImage && field.type === "asset" && (
                     <Button
                       type="button"
                       variant="outline"

@@ -1,3 +1,5 @@
+import { ImagePlus } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import type { AppConfigItemField } from "@/features/settings/api/useAppConfig"
@@ -11,6 +13,8 @@ interface AppConfigControlProps {
   isSet: boolean
   onChange: (next: unknown) => void
   onPickImage?: (index: number, fieldKey: string) => void
+  /** Buka pemilih aset untuk setting bertipe `asset`. */
+  onPickAsset?: () => void
 }
 
 /**
@@ -24,6 +28,7 @@ export function AppConfigControl({
   isSet,
   onChange,
   onPickImage,
+  onPickAsset,
 }: AppConfigControlProps) {
   if (type === "bool") {
     return (
@@ -116,6 +121,38 @@ export function AppConfigControl({
         onChange={(next) => onChange(next)}
         onPickImage={onPickImage}
       />
+    )
+  }
+
+  if (type === "asset") {
+    const url = String(value ?? "")
+    return (
+      <div className="flex items-center gap-2">
+        <Input
+          type="url"
+          value={url}
+          onChange={(e) => onChange(e.target.value)}
+          className="h-9"
+        />
+        {onPickAsset && (
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label="Pilih aset dari pustaka"
+            onClick={onPickAsset}
+          >
+            <ImagePlus className="h-4 w-4" />
+          </Button>
+        )}
+        {url && (
+          <img
+            src={url}
+            alt=""
+            className="h-9 w-9 rounded-md border border-border object-contain"
+          />
+        )}
+      </div>
     )
   }
 

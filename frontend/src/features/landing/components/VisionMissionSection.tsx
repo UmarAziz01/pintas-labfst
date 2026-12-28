@@ -1,9 +1,11 @@
 import { CheckCircle2, Compass, Target } from "lucide-react"
 import { useReveal } from "@/hooks/useReveal"
-import { MISI, VISI } from "@/features/landing/data/siteContent"
+import { useLandingContent } from "@/features/landing/api/useLandingContent"
 
 export function VisionMissionSection() {
   const ref = useReveal<HTMLDivElement>()
+  const { content } = useLandingContent()
+  const { vision, mission } = content
 
   return (
     <section id="visi-misi" className="scroll-mt-24">
@@ -16,8 +18,8 @@ export function VisionMissionSection() {
             <div className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/15 backdrop-blur-sm">
               <Target className="h-5 w-5" />
             </div>
-            <h3 className="mt-4 text-lg font-bold">Visi</h3>
-            <p className="mt-2 text-sm leading-relaxed text-blue-50/90">{VISI}</p>
+            <h3 className="mt-4 text-lg font-bold">{vision.title}</h3>
+            <p className="mt-2 text-sm leading-relaxed text-blue-50/90">{vision.text}</p>
           </div>
         </div>
 
@@ -28,9 +30,9 @@ export function VisionMissionSection() {
             <div className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
               <Compass className="h-5 w-5" />
             </div>
-            <h3 className="mt-4 text-lg font-bold">Misi</h3>
+            <h3 className="mt-4 text-lg font-bold">{mission.title}</h3>
             <ul className="mt-3 space-y-3">
-              {MISI.map((m) => (
+              {mission.items.map((m) => (
                 <li key={m} className="flex gap-2.5 text-sm leading-relaxed text-muted-foreground">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
                   <span>{m}</span>

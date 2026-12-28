@@ -116,7 +116,7 @@ export function StorageUploadDialog({
       useFeedbackStore.getState().pushToast({
         severity: "success",
         title: "Unggah Berhasil",
-        message: `${file.name} tersimpan di Object Storage.`,
+        message: `${file.name} tersimpan di Penyimpanan Berkas.`,
       })
       handleOpenChange(false)
     } catch {
@@ -130,7 +130,7 @@ export function StorageUploadDialog({
         <DialogHeader>
           <DialogTitle>Unggah Berkas</DialogTitle>
           <DialogDescription>
-            Simpan berkas ke Object Storage tenant. Visibilitas bisa diubah atau
+            Simpan berkas ke Penyimpanan Berkas tenant. Visibilitas bisa diubah atau
             dipublikasikan setelah unggah.
           </DialogDescription>
         </DialogHeader>

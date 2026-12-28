@@ -17,6 +17,7 @@ from app.modules.approvals.public_router import public_router as approvals_publi
 from app.modules.assets.public_router import public_router as assets_public_router
 from app.modules.lettering.service import LetteringService
 from app.modules.letters.public_router import public_router as letters_public_router
+from app.modules.landing.public_router import public_router as landing_public_router
 from app.modules.org_units.models import OrgUnit
 from app.modules.people.public_router import public_router as people_public_router
 from app.modules.practicums.public_router import public_router as practicums_public_router
@@ -40,6 +41,7 @@ public_router.include_router(signatures_public_router)
 public_router.include_router(people_public_router)
 public_router.include_router(approvals_public_router)
 public_router.include_router(practicums_public_router)
+public_router.include_router(landing_public_router)
 
 #: Key konfigurasi yang boleh diekspos tanpa autentikasi.
 PUBLIC_CONFIG_KEYS: list[str] = [

@@ -1,9 +1,11 @@
 import { Quote } from "lucide-react"
 import { useReveal } from "@/hooks/useReveal"
-import { KALAB } from "@/features/landing/data/siteContent"
+import { useLandingContent } from "@/features/landing/api/useLandingContent"
 
 export function KalabGreeting() {
   const ref = useReveal<HTMLDivElement>()
+  const { content } = useLandingContent()
+  const { kalab } = content
 
   return (
     <section id="sambutan" className="scroll-mt-24">
@@ -22,8 +24,8 @@ export function KalabGreeting() {
               <div className="absolute -inset-3 rounded-3xl " />
               <div className="relative overflow-hidden rounded-2xl border border-blue-500/20 bg-slate-100 shadow-xl">
                 <img
-                  src={KALAB.photo}
-                  alt={`${KALAB.name} — ${KALAB.role}`}
+                  src={kalab.photo}
+                  alt={`${kalab.name} — ${kalab.role}`}
                   loading="lazy"
                   onError={(e) => {
                     e.currentTarget.style.display = "none"
@@ -31,8 +33,8 @@ export function KalabGreeting() {
                   className="h-full w-full object-cover"
                 />
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 to-transparent p-4">
-                  <div className="text-sm font-bold text-white">{KALAB.name}</div>
-                  <div className="text-[11px] text-blue-200">{KALAB.role}</div>
+                  <div className="text-sm font-bold text-white">{kalab.name}</div>
+                  <div className="text-[11px] text-blue-200">{kalab.role}</div>
                 </div>
               </div>
             </div>
@@ -50,16 +52,16 @@ export function KalabGreeting() {
             </h2>
 
             <div className="mt-4 space-y-3 text-sm leading-relaxed text-muted-foreground">
-              {KALAB.paragraphs.map((p) => (
+              {kalab.paragraphs.map((p) => (
                 <p key={p}>{p}</p>
               ))}
             </div>
 
             <div className="mt-6 flex flex-wrap items-center gap-4 border-t pt-5">
               <div>
-                <div className="text-sm font-bold">{KALAB.name}</div>
+                <div className="text-sm font-bold">{kalab.name}</div>
                 <div className="text-xs text-muted-foreground">
-                  {KALAB.role} — {KALAB.faculty}
+                  {kalab.role} — {kalab.faculty}
                 </div>
               </div>
               <div className="h-8 w-px bg-border" />

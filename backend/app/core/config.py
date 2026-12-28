@@ -100,6 +100,21 @@ class Settings(BaseSettings):
     """Base URL for permanent (non-expiring) public links. Empty = derived from
     S3_PUBLIC_ENDPOINT_URL + S3_PUBLIC_BUCKET_NAME."""
 
+    # ---- Google Drive (sinkronisasi folder storage ke Drive) ----
+    GOOGLE_DRIVE_ENABLED: bool = True
+    """Master switch integrasi Google Drive. Saat False, endpoint drive 503."""
+    GOOGLE_DRIVE_TOKEN: str = ""
+    """Access token OAuth2 Google Drive. Dipakai sebagai token global bila tenant
+    belum menyimpan token sendiri (mis. service account yang di-delegasi)."""
+    GOOGLE_DRIVE_REFRESH_TOKEN: str = ""
+    """Refresh token OAuth2. Bila diisi, access token diperbarui otomatis lewat
+    endpoint token Google memakai CLIENT_ID/CLIENT_SECRET di bawah."""
+    GOOGLE_DRIVE_CLIENT_ID: str = ""
+    GOOGLE_DRIVE_CLIENT_SECRET: str = ""
+    GOOGLE_DRIVE_ROOT_FOLDER_ID: str = ""
+    """ID folder Drive yang menjadi akar sinkronisasi tenant."""
+    GOOGLE_DRIVE_TIMEOUT_SECONDS: int = 30
+
     # ---- Storage Policy ----
     STORAGE_PUBLIC_BUCKET_ENABLED: bool = True
     """When False the public bucket is created without a public-read policy,

@@ -46,7 +46,7 @@ from app.modules.storage.models import (
 )
 from app.modules.storage.policy import is_allowed_mime, is_publishable_mime, max_file_bytes
 from app.modules.storage.repository import StorageRepository
-from app.modules.storage.seed import ensure_tenant_storage, slugify_segment
+from app.modules.storage.seed import WEB_ASSET_CATEGORY, ensure_tenant_storage, slugify_segment
 from app.modules.tenants.models import TenantSubscription
 from app.modules.users.models import TenantMember, User
 
@@ -154,6 +154,7 @@ class StorageService:
         parent_id: uuid.UUID | None = None,
         move_to_root: bool = False,
         default_visibility: str | None = None,
+        sync_to_drive: bool | None = None,
     ) -> dict[str, Any]:
         folder = await self.repo.get_folder(tenant_id, folder_id)
         if folder is None:
@@ -200,6 +201,8 @@ class StorageService:
             folder.is_web_asset = target_parent.is_web_asset
         if default_visibility is not None:
             folder.default_visibility = default_visibility
+        if sync_to_drive is not None:
+            folder.sync_to_drive = sync_to_drive
 
         # Perbarui prefix seluruh sub-folder turunan secara rekursif
         if old_prefix != new_prefix:
@@ -327,6 +330,7 @@ class StorageService:
         tenant_id: uuid.UUID,
         *,
         folder_id: uuid.UUID | None = None,
+        include_descendants: bool = False,
         published_only: bool = False,
         unpublished_only: bool = False,
         visibility: str | None = None,
@@ -339,11 +343,19 @@ class StorageService:
     ) -> tuple[list[dict[str, Any]], int]:
         rows, total = await self.repo.list_objects(
             tenant_id,
-            folder_id=folder_id,
+            folder_id=None if include_descendants else folder_id,
+            folder_ids=(
+                await self._descendant_folder_ids(tenant_id, folder_id)
+                if include_descendants and folder_id is not None
+                else None
+            ),
             published_only=published_only,
             unpublished_only=unpublished_only,
             visibility=visibility,
             is_web_asset=is_web_asset,
+            web_asset_folder_ids=(
+                await self._web_asset_folder_ids(tenant_id) if is_web_asset else None
+            ),
             category=category,
             asset_category=asset_category,
             search=search,
@@ -696,6 +708,43 @@ class StorageService:
             raise NotFoundError("Folder not found.")
         return folder
 
+    async def _descendant_folder_ids(
+        self, tenant_id: uuid.UUID, folder_id: uuid.UUID
+    ) -> list[uuid.UUID]:
+        """ID folder beserta seluruh turunannya (untuk tampilan subtree)."""
+        folders = await self.repo.list_folders(tenant_id)
+        by_parent: dict[uuid.UUID | None, list[StorageFolder]] = {}
+        for folder in folders:
+            by_parent.setdefault(folder.parent_id, []).append(folder)
+
+        collected: list[uuid.UUID] = [folder_id]
+        stack = [folder_id]
+        while stack:
+            current = stack.pop()
+            for child in by_parent.get(current, []):
+                collected.append(child.id)
+                stack.append(child.id)
+        return collected
+
+    async def _web_asset_folder_ids(self, tenant_id: uuid.UUID) -> list[uuid.UUID]:
+        """ID folder web asset beserta seluruh turunannya."""
+        folders = await self.repo.list_folders(tenant_id)
+        by_parent: dict[uuid.UUID | None, list[StorageFolder]] = {}
+        for folder in folders:
+            by_parent.setdefault(folder.parent_id, []).append(folder)
+
+        collected: list[uuid.UUID] = []
+        stack = [
+            folder
+            for folder in folders
+            if folder.is_web_asset or folder.category == WEB_ASSET_CATEGORY
+        ]
+        while stack:
+            current = stack.pop()
+            collected.append(current.id)
+            stack.extend(by_parent.get(current.id, []))
+        return collected
+
     async def _get_object(self, tenant_id: uuid.UUID, object_id: uuid.UUID) -> StorageObject:
         obj = await self.repo.get_object(tenant_id, object_id)
         if obj is None:
@@ -775,6 +824,8 @@ class StorageService:
             "is_system": folder.is_system,
             "is_web_asset": folder.is_web_asset,
             "default_visibility": folder.default_visibility,
+            "sync_to_drive": folder.sync_to_drive,
+            "drive_folder_id": folder.drive_folder_id,
             "object_count": object_count,
         }
 
@@ -797,6 +848,8 @@ class StorageService:
                 storage_client.public_url(obj.public_object_key) if obj.public_object_key else None
             ),
             "download_count": obj.download_count,
+            "drive_file_id": obj.drive_file_id,
+            "drive_synced_at": obj.drive_synced_at.isoformat() if obj.drive_synced_at else None,
             "uploaded_by": str(obj.uploaded_by) if obj.uploaded_by else None,
             "created_at": obj.created_at.isoformat() if obj.created_at else None,
             "updated_at": obj.updated_at.isoformat() if obj.updated_at else None,
