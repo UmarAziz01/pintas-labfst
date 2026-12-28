@@ -14,6 +14,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { apiClient } from "@/core/api/client"
 import { queryKeys } from "@/core/api/queryKeys"
+import type { FieldCondition } from "@/features/service-requests/data/formFields"
 
 export type ServiceCategory = "internal" | "external"
 export type ApprovalStatus = "pending" | "approved" | "rejected" | "cancelled"
@@ -126,6 +127,8 @@ export interface ServiceTypeFieldSetting {
   options?: string[]
   /** Aturan validasi jawaban. */
   validation?: ValidationRules
+  /** Syarat kemunculan pertanyaan. */
+  condition?: FieldCondition | null
 }
 
 export interface ServiceType {

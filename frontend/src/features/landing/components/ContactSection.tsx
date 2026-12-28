@@ -52,24 +52,27 @@ export function ContactSection() {
               <div className="flex items-start gap-2.5">
                 <MapPin className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
                 <span className="break-words min-w-0">
-                  Gedung Fakultas Sains dan Teknologi, UIN Sunan Ampel Surabaya
+                  Gedung Terpadu Fakultas Sains dan Teknologi, Lt. 5, UIN Sunan Ampel Surabaya
                 </span>
               </div>
               <div className="flex items-start gap-2.5">
                 <Mail className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
                 <div className="flex flex-col break-all min-w-0">
-                  <a href="mailto:sinflab@gmail.com" className="hover:text-blue-600 hover:underline">
-                    sinflab@gmail.com
-                  </a>
-                  <a href="mailto:labsifst@gmail.com" className="hover:text-blue-600 hover:underline">
-                    labsifst@gmail.com
+                  <a href="mailto:labfst@uinsa.ac.id" 
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-blue-600 hover:underline">
+                    labfst@uinsa.ac.id
                   </a>
                 </div>
               </div>
               <div className="flex items-start gap-2.5">
                 <Phone className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
-                <a href="tel:+6282140762545" className="hover:text-blue-600 hover:underline">
-                  (031) 8410298
+                <a href="https://api.whatsapp.com/send?phone=6282140762545&text=Halo%20admin"
+                  target="_blank"
+                  rel="noopener noreferrer" 
+                  className="hover:text-blue-600 hover:underline">
+                  62 821 4076 2545
                 </a>
               </div>
             </div>

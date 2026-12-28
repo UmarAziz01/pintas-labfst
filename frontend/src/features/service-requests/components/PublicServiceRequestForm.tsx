@@ -29,6 +29,7 @@ import {
   DEFAULT_FIELD_ORDER,
   effectiveFieldOrder,
   resolveFieldMeta,
+  visibleCustomKeys,
   type FieldMeta,
   type FormFieldKey,
 } from "@/features/service-requests/data/formFields"
@@ -127,6 +128,56 @@ function FieldLabel({
       {autoFilled && <AutoFilledBadge />}
     </div>
   )
+}
+
+/**
+ * Satu kartu pertanyaan: kalimat pertanyaan, deskripsi, isian, panduan
+ * menjawab, lalu pesan galat — masing-masing di dalam kotak sendiri agar
+ * mudah dipindai.
+ */
+function QuestionCard({
+  id,
+  meta,
+  error,
+  autoFilled,
+  children,
+}: {
+  id: string
+  meta: FieldMeta
+  error?: string
+  autoFilled?: boolean
+  children: React.ReactNode
+}) {
+  return (
+    <div className="space-y-2 rounded-xl border bg-card p-4 shadow-xs">
+      <div className="space-y-1">
+        <FieldLabel htmlFor={id} autoFilled={autoFilled}>
+          <RichText html={meta.label} />
+          {meta.required ? " *" : ""}
+        </FieldLabel>
+        <FieldDescription meta={meta} />
+      </div>
+      {children}
+      <FieldHint meta={meta} />
+      <FieldError id={id} message={error} />
+    </div>
+  )
+}
+
+/** Deskripsi pertanyaan — tepat di bawah kalimat pertanyaan, di atas isian. */
+function FieldDescription({ meta }: { meta: FieldMeta }) {
+  if (!meta.description) return null
+  return (
+    <p className="text-[11px] text-muted-foreground">
+      <RichText html={meta.description} />
+    </p>
+  )
+}
+
+/** Panduan menjawab — catatan cara mengisi, tetap terlihat setelah mengetik. */
+function FieldHint({ meta }: { meta: FieldMeta }) {
+  if (!meta.hint) return null
+  return <p className="text-xs text-muted-foreground">{meta.hint}</p>
 }
 
 /** Pesan galat yang muncul tepat di bawah isiannya. */
@@ -277,18 +328,58 @@ export function PublicServiceRequestForm({
   /** Apakah sebuah pertanyaan ditampilkan pada layanan terpilih. */
   const show = (key: string): boolean => meta(key).visible !== false
 
-  /** Pertanyaan tambahan milik layanan terpilih. */
-  const customQuestions = useMemo(
-    () => Object.values(fieldMeta).filter((item) => item.custom && item.visible),
-    [fieldMeta],
-  )
+  /**
+   * Pertanyaan tambahan milik layanan terpilih.
+   *
+   * Pertanyaan bersyarat hanya tampil bila syarat kemunculannya sudah
+   * terpenuhi, jadi daftarnya ikut berubah mengikuti jawaban pemohon.
+   */
+  const customQuestions = useMemo(() => {
+    const visible = visibleCustomKeys(fieldMeta, customAnswers)
+    return Object.values(fieldMeta).filter(
+      (item) => item.custom && item.visible && visible.has(item.key),
+    )
+  }, [fieldMeta, customAnswers])
 
+  /**
+   * Buang jawaban pertanyaan yang syarat kemunculannya tidak terpenuhi lagi
+   * — termasuk isian dan pesan galatnya.
+   */
+  const pruneHiddenAnswers = (answers: Record<string, CustomAnswer>) => {
+    const visible = visibleCustomKeys(fieldMeta, answers)
+    const kept: Record<string, CustomAnswer> = {}
+    for (const [key, value] of Object.entries(answers)) {
+      if (visible.has(key)) kept[key] = value
+    }
+    return kept
+  }
+
+  /** Hapus pesan galat & penanda benar untuk isian yang sudah tidak tampil. */
+  const forgetFieldState = (keys: string[]) => {
+    if (keys.length === 0) return
+    setFieldErrors((prev) => {
+      const next = { ...prev }
+      for (const key of keys) delete next[key]
+      return next
+    })
+    setTouched((prev) => {
+      const next = { ...prev }
+      for (const key of keys) delete next[key]
+      return next
+    })
+    setFieldValid((prev) => {
+      const next = { ...prev }
+      for (const key of keys) delete next[key]
+      return next
+    })
+  }
   /** Pesan galat sebuah isian — hanya tampil setelah isian diperiksa. */
   const errorOf = (key: string): string | undefined =>
     touched[key] ? fieldErrors[key] : undefined
 
   /** Apakah isian sudah dinyatakan benar — dipakai untuk outline hijau. */
   const validOf = (key: string): boolean => fieldValid[key] === true
+
 
   /** Jeda sebelum validasi dijalankan ulang saat pemohon masih mengetik. */
   const VALIDATE_DELAY = 400
@@ -545,6 +636,22 @@ export function PublicServiceRequestForm({
       items,
     ],
   )
+
+  /**
+   * Isian bawaan yang isinya sudah terisi dan tidak melanggar aturan
+   * admin — outline hijau sebagai konfirmasi.
+   */
+  const filledBuiltin = (key: string): boolean => {
+    const value = builtinTextValues[key]
+    return typeof value === "string" && value.trim() !== ""
+  }
+
+  /** Outline hijau untuk isian bawaan: benar bila sudah lolos pemeriksaan. */
+  const builtinValid = (key: string): boolean => {
+    const rules = meta(key).validation
+    if (rules && Object.keys(rules).length > 0) return validOf(key)
+    return filledBuiltin(key)
+  }
 
   /** Ganti kategori → jenis layanan & anggota kolektif direset. */
   const handleCategoryChange = (next: ServiceCategory) => {
@@ -899,10 +1006,7 @@ export function PublicServiceRequestForm({
           <>
             {!lockedService && (
               <div className="grid grid-cols-1 gap-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="form-category" className={LABEL}>
-                    Kategori Pemohon *
-                  </Label>
+                <QuestionCard id="form-category" meta={meta("service_category")}>
                   <OptionSelect
                     id="form-category"
                     size="lg"
@@ -910,11 +1014,8 @@ export function PublicServiceRequestForm({
                     onChange={(v) => handleCategoryChange(v as ServiceCategory)}
                     options={CATEGORY_OPTIONS}
                   />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="form-service-type" className={LABEL}>
-                    Jenis Layanan &amp; Kode Surat *
-                  </Label>
+                </QuestionCard>
+                <QuestionCard id="form-service-type" meta={meta("service_type")}>
                   <OptionSelect
                     id="form-service-type"
                     size="lg"
@@ -925,7 +1026,7 @@ export function PublicServiceRequestForm({
                       serviceTypesQ.isLoading ? "Memuat jenis layanan..." : "Pilih jenis layanan"
                     }
                   />
-                </div>
+                </QuestionCard>
               </div>
             )}
 
@@ -947,11 +1048,7 @@ export function PublicServiceRequestForm({
         return (
           <div className="space-y-4">
 {show("applicant_id") && (
-              <div className="space-y-1.5">
-                <Label htmlFor="form-applicant-id" className={LABEL}>
-                  <RichText html={meta("applicant_id").label} />
-                  {meta("applicant_id").required ? " *" : ""}
-                </Label>
+              <QuestionCard id="form-applicant-id" meta={meta("applicant_id")}>
                 <Input
                   id="form-applicant-id"
                   value={applicantId}
@@ -960,16 +1057,6 @@ export function PublicServiceRequestForm({
                   required={meta("applicant_id").required}
                   className={FIELD}
                 />
-                {meta("applicant_id").hint && (
-                  <p className="text-xs text-muted-foreground">
-                    {meta("applicant_id").hint}
-                  </p>
-                )}
-                {meta("applicant_id").description && (
-                  <p className="text-[11px] text-muted-foreground">
-                    <RichText html={meta("applicant_id").description} />
-                  </p>
-                )}
                 {identityQ.isFetching && (
                   <p className="text-[11px] text-muted-foreground">Mencari data pemohon...</p>
                 )}
@@ -978,15 +1065,16 @@ export function PublicServiceRequestForm({
                     Data tidak ditemukan. Mohon isi manual atau verifikasi ke admin lab.
                   </p>
                 )}
-              </div>
+              </QuestionCard>
 
 )}
 {show("applicant_name") && (
-              <div className="space-y-1.5">
-                <FieldLabel htmlFor="form-applicant-name" autoFilled={autoFilled.name}>
-                  <RichText html={meta("applicant_name").label} />
-                  {meta("applicant_name").required ? " *" : ""}
-                </FieldLabel>
+              <QuestionCard
+                id="form-applicant-name"
+                meta={meta("applicant_name")}
+                error={errorOf("applicant_name")}
+                autoFilled={autoFilled.name}
+              >
                 <Input
                   id="form-applicant-name"
                   value={applicantName}
@@ -1000,19 +1088,19 @@ export function PublicServiceRequestForm({
                   className={cn(
                     FIELD,
                     autoFilled.name && FIELD_AUTO,
-                    validOf("applicant_name") && FIELD_VALID,
+                    builtinValid("applicant_name") && FIELD_VALID,
                   )}
                 />
-                <FieldError id="applicant_name" message={errorOf("applicant_name")} />
-              </div>
+              </QuestionCard>
 
 )}
 {show("applicant_batch") && (
-              <div className="space-y-1.5">
-                <FieldLabel htmlFor="form-applicant-batch" autoFilled={autoFilled.batch}>
-                  <RichText html={meta("applicant_batch").label} />
-                  {meta("applicant_batch").required ? " *" : ""}
-                </FieldLabel>
+              <QuestionCard
+                id="form-applicant-batch"
+                meta={meta("applicant_batch")}
+                error={errorOf("applicant_batch")}
+                autoFilled={autoFilled.batch}
+              >
                 <Input
                   id="form-applicant-batch"
                   value={applicantBatch}
@@ -1026,20 +1114,19 @@ export function PublicServiceRequestForm({
                   className={cn(
                     FIELD,
                     autoFilled.batch && FIELD_AUTO,
-                    validOf("applicant_batch") && FIELD_VALID,
+                    builtinValid("applicant_batch") && FIELD_VALID,
                   )}
                 />
-                <FieldError id="applicant_batch" message={errorOf("applicant_batch")} />
-              </div>
+              </QuestionCard>
 
 )}
 {category === "internal" ? (
                 show("applicant_program") && (
-                  <div className="space-y-1.5">
-                    <FieldLabel htmlFor="form-applicant-program" autoFilled={autoFilled.program}>
-                      <RichText html={meta("applicant_program").label} />
-                      {meta("applicant_program").required ? " *" : ""}
-                    </FieldLabel>
+                  <QuestionCard
+                    id="form-applicant-program"
+                    meta={meta("applicant_program")}
+                    autoFilled={autoFilled.program}
+                  >
                     <OptionSelect
                       id="form-applicant-program"
                       size="lg"
@@ -1056,15 +1143,15 @@ export function PublicServiceRequestForm({
                         studyProgramsQ.isLoading ? "Memuat program studi..." : "Pilih program studi"
                       }
                     />
-                  </div>
+                  </QuestionCard>
                 )
               ) : (
                 show("applicant_org") && (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="form-applicant-org" className={LABEL}>
-                      <RichText html={meta("applicant_org").label} />
-                      {meta("applicant_org").required ? " *" : ""}
-                    </Label>
+                  <QuestionCard
+                    id="form-applicant-org"
+                    meta={meta("applicant_org")}
+                    error={errorOf("applicant_org")}
+                  >
                     <Input
                       id="form-applicant-org"
                       value={applicantOrg}
@@ -1077,20 +1164,20 @@ export function PublicServiceRequestForm({
                       required={meta("applicant_org").required}
                       className={cn(
                         FIELD,
-                        validOf("applicant_org") && FIELD_VALID,
+                        builtinValid("applicant_org") && FIELD_VALID,
                       )}
                     />
-                    <FieldError id="applicant_org" message={errorOf("applicant_org")} />
-                  </div>
+                  </QuestionCard>
                 )
               )}
 
 {show("applicant_email") && (
-              <div className="space-y-1.5">
-                <FieldLabel htmlFor="form-applicant-email" autoFilled={autoFilled.email}>
-                  <RichText html={meta("applicant_email").label} />
-                  {meta("applicant_email").required ? " *" : ""}
-                </FieldLabel>
+              <QuestionCard
+                id="form-applicant-email"
+                meta={meta("applicant_email")}
+                error={errorOf("applicant_email")}
+                autoFilled={autoFilled.email}
+              >
                 <Input
                   id="form-applicant-email"
                   type="email"
@@ -1104,24 +1191,19 @@ export function PublicServiceRequestForm({
                   className={cn(
                     FIELD,
                     autoFilled.email && FIELD_AUTO,
-                    validOf("applicant_email") && FIELD_VALID,
+                    builtinValid("applicant_email") && FIELD_VALID,
                   )}
                 />
-                <FieldError id="applicant_email" message={errorOf("applicant_email")} />
-                {meta("applicant_email").hint && (
-                  <p className="text-xs text-muted-foreground">
-                    {meta("applicant_email").hint}
-                  </p>
-                )}
-              </div>
+              </QuestionCard>
 
 )}
 {show("applicant_phone") && (
-              <div className="space-y-1.5">
-                <FieldLabel htmlFor="form-applicant-phone" autoFilled={autoFilled.phone}>
-                  <RichText html={meta("applicant_phone").label} />
-                  {meta("applicant_phone").required ? " *" : ""}
-                </FieldLabel>
+              <QuestionCard
+                id="form-applicant-phone"
+                meta={meta("applicant_phone")}
+                error={errorOf("applicant_phone")}
+                autoFilled={autoFilled.phone}
+              >
                 <Input
                   id="form-applicant-phone"
                   value={applicantPhone}
@@ -1134,11 +1216,10 @@ export function PublicServiceRequestForm({
                   className={cn(
                     FIELD,
                     autoFilled.phone && FIELD_AUTO,
-                    validOf("applicant_phone") && FIELD_VALID,
+                    builtinValid("applicant_phone") && FIELD_VALID,
                   )}
                 />
-                <FieldError id="applicant_phone" message={errorOf("applicant_phone")} />
-              </div>
+              </QuestionCard>
 )}
           </div>
 
@@ -1161,15 +1242,10 @@ export function PublicServiceRequestForm({
                 Tambah Anggota
               </Button>
             </div>
-            {members.length === 0 && (
-              <>
-                {meta("member_name").hint && (
-                  <p className="text-[11px] text-muted-foreground">
-                    {meta("member_name").hint}
-                  </p>
-                )}
-              </>
-            )}
+            <FieldDescription meta={meta("member_name")} />
+            <FieldHint meta={meta("member_name")} />
+            <FieldDescription meta={meta("member_id")} />
+            <FieldHint meta={meta("member_id")} />
             {members.map((member, index) => (
               <div key={index} className="flex flex-col gap-2 sm:flex-row sm:items-end">
                 {show("member_name") && (
@@ -1224,11 +1300,7 @@ export function PublicServiceRequestForm({
         return (
           <div className="grid grid-cols-1 gap-4">
 {show("practicum_program") && (
-              <div className="space-y-1.5">
-                <Label htmlFor="form-practicum-program" className={LABEL}>
-                  <RichText html={meta("practicum_program").label} />
-                  {meta("practicum_program").required ? " *" : ""}
-                </Label>
+              <QuestionCard id="form-practicum-program" meta={meta("practicum_program")}>
                 <OptionSelect
                   id="form-practicum-program"
                   size="lg"
@@ -1244,14 +1316,10 @@ export function PublicServiceRequestForm({
                       : "Pilih program studi"
                   }
                 />
-              </div>)}
+              </QuestionCard>)}
 
 {show("practicum_course") && (
-              <div className="space-y-1.5">
-                <Label htmlFor="form-practicum-course" className={LABEL}>
-                  <RichText html={meta("practicum_course").label} />
-                  {meta("practicum_course").required ? " *" : ""}
-                </Label>
+              <QuestionCard id="form-practicum-course" meta={meta("practicum_course")}>
                 <OptionSelect
                   id="form-practicum-course"
                   size="lg"
@@ -1267,7 +1335,7 @@ export function PublicServiceRequestForm({
                         : "Pilih judul acara"
                   }
                 />
-              </div>)}
+              </QuestionCard>)}
 
           </div>
         )
@@ -1276,11 +1344,11 @@ export function PublicServiceRequestForm({
         if (!isClearance) return null
         if (!show("clearance_purpose")) return null
         return (
-          <div className="space-y-1.5">
-            <Label htmlFor="form-clearance-purpose" className={LABEL}>
-              <RichText html={meta("clearance_purpose").label} />
-              {meta("clearance_purpose").required ? " *" : ""}
-            </Label>
+          <QuestionCard
+            id="form-clearance-purpose"
+            meta={meta("clearance_purpose")}
+            error={errorOf("clearance_purpose")}
+          >
             <OptionSelect
               id="form-clearance-purpose"
               size="lg"
@@ -1291,21 +1359,16 @@ export function PublicServiceRequestForm({
               }}
               options={CLEARANCE_PURPOSE_OPTIONS}
               placeholder="Pilih keperluan..."
-              className={validOf("clearance_purpose") ? FIELD_VALID : undefined}
+              className={builtinValid("clearance_purpose") ? FIELD_VALID : undefined}
             />
-            <FieldError id="clearance_purpose" message={errorOf("clearance_purpose")} />
-          </div>
+          </QuestionCard>
         )
       }
       case "activity":
         return (
           <div className="grid grid-cols-1 gap-4">
 {show("title") && (
-              <div className="space-y-1.5">
-                <Label htmlFor="form-title" className={LABEL}>
-                 <RichText html={meta("title").label} />
-                 {meta("title").required ? " *" : ""}
-                </Label>
+              <QuestionCard id="form-title" meta={meta("title")} error={errorOf("title")}>
                 <Input
                   id="form-title"
                   value={title}
@@ -1316,17 +1379,12 @@ export function PublicServiceRequestForm({
                   onBlur={() => validateBuiltin("title", title, true)}
                   placeholder={meta("title").placeholder}
                   required={meta("title").required}
-                  className={cn(FIELD, validOf("title") && FIELD_VALID)}
+                  className={cn(FIELD, builtinValid("title") && FIELD_VALID)}
                 />
-                <FieldError id="title" message={errorOf("title")} />
-              </div>)}
+              </QuestionCard>)}
 
 {show("verifier") && (
-              <div className="space-y-1.5">
-                <Label htmlFor="form-verifier" className={LABEL}>
-                  <RichText html={meta("verifier").label} />
-                  {meta("verifier").required ? " *" : ""}
-                </Label>
+              <QuestionCard id="form-verifier" meta={meta("verifier")}>
                 <OptionSelect
                   id="form-verifier"
                   size="lg"
@@ -1342,7 +1400,7 @@ export function PublicServiceRequestForm({
                       .join(" • ")}
                   </p>
                 )}
-              </div>)}
+              </QuestionCard>)}
 
           </div>
 
@@ -1352,11 +1410,7 @@ export function PublicServiceRequestForm({
         return (
           <div className="grid grid-cols-1 gap-4">
 {show("room") && (
-              <div className="space-y-1.5">
-                <Label htmlFor="form-room" className={LABEL}>
-                  <RichText html={meta("room").label} />
-                  {meta("room").required ? " *" : ""}
-                </Label>
+              <QuestionCard id="form-room" meta={meta("room")}>
                 <OptionSelect
                   id="form-room"
                   size="lg"
@@ -1364,14 +1418,10 @@ export function PublicServiceRequestForm({
                   onChange={setRoomId}
                   options={roomOptions}
                 />
-              </div>)}
+              </QuestionCard>)}
 
 {show("date") && (
-              <div className="space-y-1.5">
-                <Label htmlFor="form-date" className={LABEL}>
-                  <RichText html={meta("date").label} />
-                  {meta("date").required ? " *" : ""}
-                </Label>
+              <QuestionCard id="form-date" meta={meta("date")}>
                 <Input
                   id="form-date"
                   type="date"
@@ -1391,16 +1441,13 @@ export function PublicServiceRequestForm({
                 {scheduleError && (
                   <p className="text-xs font-medium text-red-600">{scheduleError}</p>
                 )}
-              </div>)}
+              </QuestionCard>)}
 
 {show("time_start") && (
-              <div className="space-y-1.5">
-                <Label className={LABEL}>
-                  <RichText html={meta("time_start").label} /> — <RichText html={meta("time_end").label} />
-                  {meta("time_start").required ? " *" : ""}
-                </Label>
+              <QuestionCard id="form-time-start" meta={meta("time_start")}>
                 <div className="flex items-center gap-2">
                   <Input
+                    id="form-time-start"
                     type="time"
                     value={scheduledStart}
                     onChange={(e) => setScheduledStart(e.target.value)}
@@ -1408,7 +1455,9 @@ export function PublicServiceRequestForm({
                     required={meta("time_start").required}
                     className={FIELD}
                   />
+                  <span className="text-sm text-muted-foreground">—</span>
                   <Input
+                    id="form-time-end"
                     type="time"
                     value={scheduledEnd}
                     onChange={(e) => setScheduledEnd(e.target.value)}
@@ -1417,8 +1466,7 @@ export function PublicServiceRequestForm({
                     className={FIELD}
                   />
                 </div>
-
-              </div>)}
+              </QuestionCard>)}
 
           </div>
         )
@@ -1435,6 +1483,10 @@ export function PublicServiceRequestForm({
                 Alokasi Stok: {pool === "penelitian" ? "Penelitian" : "Praktikum"}
               </Badge>
             </div>
+            <FieldDescription meta={meta("tool_item")} />
+            <FieldHint meta={meta("tool_item")} />
+            <FieldDescription meta={meta("tool_quantity")} />
+            <FieldHint meta={meta("tool_quantity")} />
             {items.length === 0 && (
               <p className="text-[11px] text-muted-foreground">
                 Belum ada alat/bahan dipilih. Klik "Tambah" bila pengajuan memakai alat.
@@ -1510,12 +1562,14 @@ export function PublicServiceRequestForm({
                 error={errorOf(item.key)}
                 valid={validOf(item.key)}
                 onChange={(next) => {
-                  setCustomAnswers((prev) => {
-                    const updated = { ...prev }
-                    if (next === undefined) delete updated[item.key]
-                    else updated[item.key] = next
-                    return updated
-                  })
+                  const updated = { ...customAnswers }
+                  if (next === undefined) delete updated[item.key]
+                  else updated[item.key] = next
+                  const kept = pruneHiddenAnswers(updated)
+                  forgetFieldState(
+                    Object.keys(updated).filter((key) => !(key in kept)),
+                  )
+                  setCustomAnswers(kept)
                 }}
                 onValidate={(value) => {
                   // Diperiksa dengan penundaan saat pemohon masih mengetik,

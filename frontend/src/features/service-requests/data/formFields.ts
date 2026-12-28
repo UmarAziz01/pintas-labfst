@@ -67,6 +67,35 @@ export interface ValidationRules {
 }
 
 /** Metadata satu pertanyaan pada form pengajuan. */
+/** Operator yang bisa dipakai pada syarat kemunculan pertanyaan. */
+export const CONDITION_OPERATORS = [
+  "equals",
+  "not_equals",
+  "contains",
+  "answered",
+] as const
+
+export type ConditionOperator = (typeof CONDITION_OPERATORS)[number]
+
+/** Label ramah untuk tiap operator syarat kemunculan. */
+export const CONDITION_OPERATOR_LABELS: Record<ConditionOperator, string> = {
+  equals: "sama dengan",
+  not_equals: "tidak sama dengan",
+  contains: "mengandung",
+  answered: "sudah dijawab",
+}
+
+/** Syarat kemunculan satu pertanyaan: jawaban pertanyaan sumber. */
+export interface FieldCondition {
+  /** Kunci pertanyaan sumber. */
+  source: string
+  /** Cara membandingkan jawaban sumber. */
+  operator: ConditionOperator
+  /** Nilai yang dibandingkan (kosong untuk operator `answered`). */
+  value?: string
+}
+
+/** Metadata satu pertanyaan pada form pengajuan. */
 export interface FieldMeta {
   key: string
   block: FormFieldKey
@@ -87,6 +116,8 @@ export interface FieldMeta {
   options?: string[]
   /** Aturan validasi jawaban. */
   validation?: ValidationRules
+  /** Syarat kemunculan — pertanyaan hanya tampil bila syaratnya terpenuhi. */
+  condition?: FieldCondition | null
 }
 
 /** Tipe jawaban yang boleh dipakai pertanyaan tambahan. */
@@ -437,6 +468,7 @@ export function resolveFieldMeta(type: ServiceType | null): Record<string, Field
         type: entry.type ?? "text",
         options: entry.options ?? [],
         validation: entry.validation ?? {},
+        condition: entry.condition ?? null,
       }
       continue
     }
@@ -495,6 +527,8 @@ export interface QuestionDraft {
   options: string[]
   /** Aturan validasi jawaban. */
   validation: ValidationRules
+  /** Syarat kemunculan pertanyaan. */
+  condition: FieldCondition | null
 }
 
 /** Ubah metadata pertanyaan menjadi isian yang bisa diedit. */
@@ -510,7 +544,70 @@ export function questionDraftOf(meta: FieldMeta): QuestionDraft {
     type: meta.type ?? "text",
     options: [...(meta.options ?? [])],
     validation: { ...(meta.validation ?? {}) },
+    condition: meta.condition ? { ...meta.condition } : null,
   }
+}
+
+/**
+ * Periksa apakah syarat kemunculan sebuah pertanyaan terpenuhi.
+ *
+ * Tanpa syarat, pertanyaan selalu tampil. Dengan syarat, pertanyaan hanya
+ * tampil bila jawaban pertanyaan sumber cocok.
+ */
+export function conditionMatches(
+  condition: FieldCondition | null | undefined,
+  answers: Record<string, unknown>,
+): boolean {
+  if (!condition) return true
+
+  const raw = answers[condition.source]
+  const current = Array.isArray(raw)
+    ? raw.map((item) => String(item))
+    : raw === undefined || raw === null
+      ? []
+      : [String(raw)]
+
+  const operator = condition.operator
+  if (operator === "answered") return current.length > 0
+  const expected = condition.value ?? ""
+  if (operator === "not_equals") return !current.includes(expected)
+  if (operator === "contains") return current.some((item) => item.includes(expected))
+  return current.includes(expected)
+}
+
+/**
+ * Kunci pertanyaan tambahan yang boleh tampil untuk jawaban saat ini.
+ *
+ * Syarat yang bergantung pada pertanyaan lain ikut dievaluasi, jadi
+ * pertanyaannya bisa bertingkat. Jawaban pertanyaan yang tidak tampil
+ * ikut dibuang agar tidak membuat syarat lain tetap terpenuhi.
+ */
+export function visibleCustomKeys(
+  meta: Record<string, FieldMeta>,
+  answers: Record<string, unknown>,
+): Set<string> {
+  const customs = Object.values(meta).filter((item) => item.custom)
+  const current: Record<string, unknown> = { ...answers }
+  const visible = new Set<string>()
+
+  for (let round = 0; round < customs.length + 1; round += 1) {
+    const next = new Set<string>()
+    for (const item of customs) {
+      if (!item.visible) continue
+      if (conditionMatches(item.condition, current)) next.add(item.key)
+    }
+    if (next.size === visible.size && [...next].every((key) => visible.has(key))) {
+      return visible
+    }
+    visible.clear()
+    for (const key of next) visible.add(key)
+    // Jawaban pertanyaan yang tidak tampil dibuang supaya syarat lain
+    // ikut hilang secara berantai.
+    for (const key of Object.keys(current)) {
+      if (!visible.has(key)) delete current[key]
+    }
+  }
+  return visible
 }
 
 /** Daftar pertanyaan yang boleh diedit admin, dikelompokkan per blok. */

@@ -9,11 +9,22 @@ import { RichTextEditor } from "@/features/service-requests/components/RichTextE
 import {
   ANSWER_TYPE_LABELS,
   CHOICE_TYPES,
+  CONDITION_OPERATORS,
+  CONDITION_OPERATOR_LABELS,
   UPLOAD_EXTENSIONS,
+  type ConditionOperator,
   type CustomFieldType,
   type QuestionDraft,
   type ValidationRules,
 } from "@/features/service-requests/data/formFields"
+
+/** Kandidat pertanyaan sumber untuk syarat kemunculan. */
+export interface ConditionSource {
+  key: string
+  label: string
+  /** Daftar nilai yang tersedia — dipakai untuk menyediakan pilihan nilai. */
+  options: string[]
+}
 
 interface QuestionEditorProps {
   /** Prefix id agar tetap unik ketika beberapa layanan ditampilkan. */
@@ -21,6 +32,8 @@ interface QuestionEditorProps {
   question: QuestionDraft
   /** Pertanyaan terkunci — status wajib/tampil tidak bisa diubah. */
   locked: boolean
+  /** Pertanyaan lain yang bisa jadi sumber syarat kemunculan. */
+  sources?: ConditionSource[]
   onChange: (patch: Partial<QuestionDraft>) => void
   onDelete?: () => void
 }
@@ -30,6 +43,7 @@ export function QuestionEditor({
   idPrefix,
   question,
   locked,
+  sources = [],
   onChange,
   onDelete,
 }: QuestionEditorProps) {
@@ -40,6 +54,11 @@ export function QuestionEditor({
   const isFile = question.type === "file"
   const isText = question.type === "text" || question.type === "longtext"
   const isNumber = question.type === "number"
+
+  /** Nilai yang bisa dipilih untuk pertanyaan sumber syarat. */
+  const sourceOptions =
+    sources.find((source) => source.key === question.condition?.source)?.options ??
+    []
 
   const setRule = (key: keyof ValidationRules, value: string) => {
     const trimmed = value.trim()
@@ -96,6 +115,9 @@ export function QuestionEditor({
             <RichText html={question.description} />
           </div>
         )}
+        {question.hint && (
+          <p className="mt-1 text-xs text-muted-foreground">{question.hint}</p>
+        )}
         <p className="mt-2 text-xs text-muted-foreground">
           {question.type === "longtext"
             ? "Isian teks panjang"
@@ -133,7 +155,7 @@ export function QuestionEditor({
 
       <div className="space-y-1.5">
         <Label className="text-xs font-medium text-muted-foreground">
-          Deskripsi &amp; panduan
+          Deskripsi pertanyaan
         </Label>
         <RichTextEditor
           value={question.description}
@@ -141,6 +163,9 @@ export function QuestionEditor({
           placeholder="Penjelasan singkat untuk pemohon (opsional)…"
           aria-label="Deskripsi pertanyaan"
         />
+        <p className="text-[11px] text-muted-foreground">
+          Ditampilkan tepat di bawah kalimat pertanyaan, di atas kolom isian.
+        </p>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -172,7 +197,7 @@ export function QuestionEditor({
         {!isChoice && !isFile && (
           <div className="space-y-1.5">
             <Label className="text-xs font-medium text-muted-foreground">
-              Contoh jawaban
+              Contoh jawaban (placeholder)
             </Label>
             <Input
               value={question.placeholder}
@@ -180,6 +205,9 @@ export function QuestionEditor({
               placeholder="Contoh: 09010623014"
               className="h-9"
             />
+            <p className="text-[11px] text-muted-foreground">
+              Teks contoh di dalam kolom isian — hilang saat pemohon mengetik.
+            </p>
           </div>
         )}
       </div>
@@ -267,7 +295,136 @@ export function QuestionEditor({
           placeholder="Contoh: Isi NIM/NIP lebih dulu…"
           className="h-9"
         />
+        <p className="text-[11px] text-muted-foreground">
+          Petunjuk singkat cara mengisi — tetap terlihat setelah pemohon mengetik.
+        </p>
       </div>
+
+      {question.custom && (
+        <div className="space-y-3 rounded-lg border bg-muted/20 p-3">
+          <Label className="text-xs font-medium text-muted-foreground">
+            Syarat kemunculan
+          </Label>
+          {sources.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              Belum ada pertanyaan lain yang bisa dijadikan sumber syarat.
+            </p>
+          )}
+          {sources.length > 0 && (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Tampil bila jawaban</Label>
+                <select
+                  value={question.condition?.source ?? ""}
+                  onChange={(event) => {
+                    const source = event.target.value
+                    if (!source) {
+                      onChange({ condition: null })
+                      return
+                    }
+                    const fallback =
+                      question.condition?.operator ?? "equals"
+                    onChange({
+                      condition: {
+                        source,
+                        operator: fallback,
+                        value:
+                          fallback === "answered"
+                            ? undefined
+                            : (question.condition?.value ?? ""),
+                      },
+                    })
+                  }}
+                  className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <option value="">Selalu tampil</option>
+                  {sources.map((source) => (
+                    <option key={source.key} value={source.key}>
+                      {source.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Operator</Label>
+                <select
+                  value={question.condition?.operator ?? "equals"}
+                  disabled={!question.condition?.source}
+                  onChange={(event) => {
+                    const operator = event.target.value as ConditionOperator
+                    onChange({
+                      condition: {
+                        source: question.condition?.source ?? "",
+                        operator,
+                        value:
+                          operator === "answered"
+                            ? undefined
+                            : (question.condition?.value ?? ""),
+                      },
+                    })
+                  }}
+                  className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60"
+                >
+                  {CONDITION_OPERATORS.map((operator) => (
+                    <option key={operator} value={operator}>
+                      {CONDITION_OPERATOR_LABELS[operator]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            {question.condition?.source &&
+              question.condition.operator !== "answered" && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Nilainya</Label>
+                  {sourceOptions.length > 0 ? (
+                    <select
+                      value={question.condition?.value ?? ""}
+                      onChange={(event) =>
+                        onChange({
+                          condition: {
+                            source: question.condition?.source ?? "",
+                            operator: question.condition?.operator ?? "equals",
+                            value: event.target.value,
+                          },
+                        })
+                      }
+                      className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                    >
+                      <option value="">Pilih nilai…</option>
+                      {sourceOptions.map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <Input
+                      value={question.condition?.value ?? ""}
+                      onChange={(event) =>
+                        onChange({
+                          condition: {
+                            source: question.condition?.source ?? "",
+                            operator: question.condition?.operator ?? "equals",
+                            value: event.target.value,
+                          },
+                        })
+                      }
+                      placeholder="Nilai yang dibandingkan…"
+                      className="h-9"
+                    />
+                  )}
+                </div>
+              )}
+            <p className="text-[11px] text-muted-foreground">
+              Pertanyaan ini hanya muncul bila syaratnya terpenuhi. Kalau
+              sumbernya berubah, isiian pertanyaan ini ikut dikosongkan.
+            </p>
+          </>
+          )}
+        </div>
+      )}
 
       <div className="space-y-3 rounded-lg border bg-muted/20 p-3">
         <Label className="text-xs font-medium text-muted-foreground">

@@ -9,29 +9,29 @@
   },
   "facultyLeadership": {
     "dekan": {
-      "role": "Dekan FST",
-      "name": "Dr. A. Saepul Hamdani, M.Pd."
+      "role": "Dekan Fakultas Sains dan Teknologi",
+      "name": "Prof. Dr. Hj. Evi Fatimatur Rusydiyah, M.Ag."
     },
     "wakilDekan": [
       {
-        "role": "Wakil Dekan I",
-        "division": "Akademik & Kelembagaan",
-        "name": "Moh. Hafiyusholeh, M.Si"
+        "role": "Wakil Dekan",
+        "division": "Bidang Akademik & Kelembagaan",
+        "name": "Dr. Ahmad Hanif Asyhar, M.Si"
       },
       {
-        "role": "Wakil Dekan II",
-        "division": "AUK (Sarpras & SDM)",
-        "name": "Dr. Abid Rohman, S.Ag, M.Pd.I"
+        "role": "Wakil Dekan",
+        "division": "Bidang Administrasi Umum, Perencanaan, dan Keuangan",
+        "name": "Dr. Ir. Parmo, S.T., M.T"
       },
       {
-        "role": "Wakil Dekan III",
-        "division": "Kemahasiswaan & Kerjasama",
-        "name": "Dr. Khoirul Yahya, S.Ag, M.Si"
+        "role": "Wakil Dekan",
+        "division": "Bidang Kemahasiswaan & Kerjasama",
+        "name": "Dr. Abdulloh Hamid, M. Pd"
       }
     ],
     "ketuaLaboratorium": {
       "role": "Kepala Laboratorium FST",
-      "name": "Yuanita Rachmawati, M.Sc"
+      "name": "Yuanita Rachmawati, M.Sc."
     }
   },
   "departments": [
@@ -49,7 +49,7 @@
     {
       "id": "jur-teknik",
       "name": "Jurusan Teknik",
-      "kajur": "Mujib Ridwan, MT",
+      "kajur": "Mujib Ridwan, S.Kom., M.T., MOS",
       "sekjur": "Faris Muslihul Amin, M.Kom",
       "prodiCodes": [
         "LAB-SI",
@@ -60,9 +60,7 @@
     },
     {
       "id": "jur-fakultas",
-      "name": "Unit Pelaksana Laboratorium Terpadu",
-      "kajur": "Yuanita Rachmawati, M.Sc",
-      "sekjur": "Tim Pengelola Lab Terpadu",
+      "name": "Laboratorium Fakultas",
       "prodiCodes": [
         "LAB-FST"
       ]
@@ -95,8 +93,8 @@
       "code": "LAB-SI",
       "prodi": "Sistem Informasi",
       "jurusan": "Teknik",
-      "kaprodi": "Dwi Rolliawati, MT",
-      "sekprodi": "Dr. Eng. Anang Kunaefi, M.Kom",
+      "kaprodi": "Mujib Ridwan, S.Kom., M.T., MOS",
+      "sekprodi": "Khalid, M.Kom",
       "plp": {
         "name": "Budi Santoso, S.Kom",
         "role": "PLP/Laboran",
@@ -325,8 +323,8 @@
       "code": "LAB-TEKSIP",
       "prodi": "Teknik Sipil",
       "jurusan": "Teknik",
-      "kaprodi": "Arqowi Pribadi, M.Eng",
-      "sekprodi": "Mega Ayundya Widiastuti, M.Eng",
+      "kaprodi": "Mega Ayundya Widiastuti, M.Eng",
+      "sekprodi": "Sutarto Wondo Saputro, S.Pd., M.T.",
       "plp": {
         "name": "Hendrik Kurnia, S.T",
         "role": "PLP/Laboran",
@@ -663,8 +661,8 @@
       "code": "LAB-ARSI",
       "prodi": "Arsitektur",
       "jurusan": "Teknik",
-      "kaprodi": "Rita Ernawati, MT",
-      "sekprodi": "Arfiani Syari’ah, MT",
+      "kaprodi": "Dr. Rita Ernawati, M.T.",
+      "sekprodi": "Septia Heryanti, S.T., M.T.",
       "plp": {
         "name": "Suryanto, S.T",
         "role": "PLP/Laboran",
@@ -1029,8 +1027,8 @@
       "code": "LAB-TL",
       "prodi": "Teknik Lingkungan",
       "jurusan": "Teknik",
-      "kaprodi": "Shinfi Wazna Auvaria, MT",
-      "sekprodi": "Sulistiya Nengse, MT",
+      "kaprodi": "Dr. Rhenny Ratnawati, S.T., M.T.",
+      "sekprodi": "Aulia Nur Febrianti, S.T., M.Sc.",
       "plp": {
         "name": "Indah Lestari, S.T",
         "role": "PLP/Laboran",
@@ -1327,8 +1325,8 @@
       "code": "LAB-BIO",
       "prodi": "Biologi",
       "jurusan": "Sains",
-      "kaprodi": "Esti Tyastirin, M.KM",
-      "sekprodi": "Atiqoh Zummah, M.Sc.",
+      "kaprodi": "Atiqoh Zummah, S.Si., M.Sc.",
+      "sekprodi": "Saiful Bahri, M.Si",
       "plp": {
         "name": "Dra. Wahyu Handayani",
         "role": "PLP/Laboran",
@@ -1625,8 +1623,8 @@
       "code": "LAB-ILKEL",
       "prodi": "Ilmu Kelautan",
       "jurusan": "Sains",
-      "kaprodi": "Andik Dwi Muttaqin, MT",
-      "sekprodi": "Wiga Alif Violando, MP",
+      "kaprodi": "Misbakhul Munir, S.Si., M.Kes.",
+      "sekprodi": "Mauludiyah, M.T.",
       "plp": {
         "name": "Eko Prasetyo, S.Kel",
         "role": "PLP/Laboran",
@@ -1923,8 +1921,8 @@
       "code": "LAB-MTK",
       "prodi": "Matematika",
       "jurusan": "Sains",
-      "kaprodi": "Yuniar Farida, MT",
-      "sekprodi": "Nurissaidah Ulinnuha, M.Kom",
+      "kaprodi": "Putroue Keumala Intan, M.Si.",
+      "sekprodi": "Rahmat Prasetyadi Widyasmara Nurhadi, M.Si.",
       "plp": {
         "name": "Agus Salim, S.Si",
         "role": "PLP/Laboran",
@@ -2351,5 +2349,41 @@
         }
       ]
     }
-  ]
+  ],
+  "nipByName": {
+    "Prof. Dr. Hj. Evi Fatimatur Rusydiyah, M.Ag.": "NIP. 197312272005012003",
+    "Prof. Dr. Hj. Evi Fatimatur Rusydiyah, M.Ag": "NIP. 197312272005012003",
+    "Dr. Ahmad Hanif Asyhar, M.Si": "NIP. 198601232014031001",
+    "Dr. Ir. Parmo, S.T., M.T": "NIP. 198202242014031001",
+    "Dr. Abdulloh Hamid, M. Pd": "NIP. 198508282014031003",
+    "Yuanita Rachmawati, M.Sc.": "NIP. 198808192019032009",
+    "Yuanita Rachmawati, M.Sc": "NIP. 198808192019032009",
+    "Asri Sawiji, MT": "NIP. 198706262014032003",
+    "Rizqi Abdi Perdanawati, MT": "NIP. 198809262014032002",
+    "Mujib Ridwan, S.Kom., M.T., MOS": "NIP. 198604272014031004",
+    "Faris Muslihul Amin, M.Kom": "NIP. 198808132014031001",
+    "Khalid, M.Kom": "NIP. 197906092014031002",
+    "Mega Ayundya Widiastuti, M.Eng": "NIP. 198703102014032007",
+    "Sutarto Wondo Saputro, S.Pd., M.T.": "NIP. 199305012025051004",
+    "Sutarto Wondo Saputro, S.Pd., M.T": "NIP. 199305012025051004",
+    "Dr. Rita Ernawati, M.T.": "NIP. 198008032014032001",
+    "Dr. Rita Ernawati, M.T": "NIP. 198008032014032001",
+    "Septia Heryanti, S.T., M.T.": "NIP. 199009142022032002",
+    "Septia Heryanti, S.T., M.T": "NIP. 199009142022032002",
+    "Dr. Rhenny Ratnawati, S.T., M.T.": "NIP. 198705272025052001",
+    "Dr. Rhenny Ratnawati, S.T., M.T": "NIP. 198705272025052001",
+    "Aulia Nur Febrianti, S.T., M.Sc.": "NIP. 199702212025052004",
+    "Aulia Nur Febrianti, S.T., M.Sc": "NIP. 199702212025052004",
+    "Atiqoh Zummah, S.Si., M.Sc.": "NIP. 199111112019032026",
+    "Atiqoh Zummah, S.Si., M.Sc": "NIP. 199111112019032026",
+    "Saiful Bahri, M.Si": "NIP. 198804202018011002",
+    "Misbakhul Munir, S.Si., M.Kes.": "NIP. 198107252014031002",
+    "Misbakhul Munir, S.Si., M.Kes": "NIP. 198107252014031002",
+    "Mauludiyah, M.T.": "NIP. 198211172025212008",
+    "Mauludiyah, M.T": "NIP. 198211172025212008",
+    "Putroue Keumala Intan, M.Si.": "NIP. 198805282018012001",
+    "Putroue Keumala Intan, M.Si": "NIP. 198805282018012001",
+    "Rahmat Prasetyadi Widyasmara Nurhadi, M.Si.": "NIP. 199601132025051004",
+    "Rahmat Prasetyadi Widyasmara Nurhadi, M.Si": "NIP. 199601132025051004"
+  }
 }

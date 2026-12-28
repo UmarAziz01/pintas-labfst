@@ -154,6 +154,7 @@ export default function ServiceTypesSettingsPage() {
           type: "text",
           options: [],
           validation: {},
+          condition: null,
         },
       },
     })
@@ -166,6 +167,11 @@ export default function ServiceTypesSettingsPage() {
       const base = prev[type.id] ?? freshDraft(type)
       const questions = { ...base.questions }
       delete questions[key]
+      // Syarat kemunculan yang menunjuk pertanyaan ini ikut dilepas.
+      for (const [questionKey, question] of Object.entries(questions)) {
+        if (question.condition?.source !== key) continue
+        questions[questionKey] = { ...question, condition: null }
+      }
       return { ...prev, [type.id]: { ...base, questions } }
     })
     setSelected((prev) => {
@@ -208,6 +214,7 @@ export default function ServiceTypesSettingsPage() {
           type: question.type,
           options: question.options.map((option) => option.trim()).filter(Boolean),
           validation: question.validation,
+          condition: question.condition ?? null,
         })
         continue
       }
@@ -336,6 +343,18 @@ export default function ServiceTypesSettingsPage() {
             const activeKey = selected[type.id]
             const activeQuestion = activeKey ? draft.questions[activeKey] : undefined
             const activeBase = activeKey ? meta[activeKey] : undefined
+
+            /** Kandidat sumber syarat kemunculan — pertanyaan tambahan lain. */
+            const conditionSources = Object.entries(draft.questions)
+              .filter(
+                ([key, question]) =>
+                  question.custom && key !== activeKey,
+              )
+              .map(([key, question]) => ({
+                key,
+                label: stripHtml(question.label) || key,
+                options: question.options,
+              }))
 
             /** Kunci pertanyaan per blok, sesuai urutan blok layanan ini. */
             const keysOfBlock = (block: FormFieldKey): string[] => {
@@ -546,6 +565,15 @@ export default function ServiceTypesSettingsPage() {
                                             <span className="ml-0.5 text-destructive">*</span>
                                           )}
                                         </span>
+                                        {question.condition && (
+                                          <Badge
+                                            variant="outline"
+                                            className="shrink-0 text-[10px]"
+                                            title="Hanya muncul bila syaratnya terpenuhi"
+                                          >
+                                            Bersyarat
+                                          </Badge>
+                                        )}
                                         {base?.requiredLocked && (
                                           <Badge variant="outline" className="shrink-0 text-[10px]">
                                             Terkunci
@@ -570,6 +598,7 @@ export default function ServiceTypesSettingsPage() {
                               idPrefix={`${type.id}-${activeKey}`}
                               question={activeQuestion}
                               locked={activeBase?.requiredLocked ?? false}
+                              sources={conditionSources}
                               onChange={(patch) =>
                                 patchQuestion(type, activeKey, patch)
                               }

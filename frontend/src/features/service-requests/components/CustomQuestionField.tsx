@@ -110,17 +110,18 @@ export function CustomQuestionField({
   }
 
   return (
-    <div className="space-y-1.5">
-      <Label htmlFor={`form-${question.key}`} className={LABEL}>
-        <RichText html={question.label} />
-        {question.required ? " *" : ""}
-      </Label>
-
-      {question.description && (
-        <div className="text-xs text-muted-foreground">
-          <RichText html={question.description} />
-        </div>
-      )}
+    <div className="space-y-2 rounded-xl border bg-card p-4 shadow-xs">
+      <div className="space-y-1">
+        <Label htmlFor={`form-${question.key}`} className={LABEL}>
+          <RichText html={question.label} />
+          {question.required ? " *" : ""}
+        </Label>
+        {question.description && (
+          <p className="text-[11px] text-muted-foreground">
+            <RichText html={question.description} />
+          </p>
+        )}
+      </div>
 
       {question.type === "longtext" ? (
         <textarea

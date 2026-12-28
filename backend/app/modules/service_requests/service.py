@@ -1199,7 +1199,7 @@ class ServiceRequestService:
         # Pertanyaan tambahan milik layanan ini: jawaban disimpan pada
         # ``form_data.custom_answers``.
         custom_answers = (payload.get("form_data") or {}).get("custom_answers") or {}
-        for definition in required_custom_fields(service_type.field_settings):
+        for definition in required_custom_fields(service_type.field_settings, custom_answers):
             value = custom_answers.get(definition["key"])
             if value is None or (isinstance(value, str) and not value.strip()):
                 missing.append(definition["label"])

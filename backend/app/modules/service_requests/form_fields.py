@@ -93,6 +93,14 @@ VALIDATION_RULE_KEYS: tuple[str, ...] = (
     "allowed_mime",
 )
 
+#: Operator yang bisa dipakai pada syarat kemunculan pertanyaan.
+CONDITION_OPERATORS: tuple[str, ...] = (
+    "equals",
+    "not_equals",
+    "contains",
+    "answered",
+)
+
 #: Ekstensi berkas yang boleh diunggah untuk pertanyaan bertipe berkas.
 ALLOWED_UPLOAD_EXTENSIONS: tuple[str, ...] = (
     "pdf",
@@ -599,6 +607,12 @@ def validate_field_settings(settings: list[dict] | None) -> list[dict]:
         definition = FIELD_BY_KEY[key]
         item: dict[str, object] = {"key": key}
 
+        if entry.get("condition"):
+            raise InvalidFieldSettingsError(
+                "Syarat kemunculan hanya bisa dipakai pada pertanyaan tambahan "
+                "milik layanan ini."
+            )
+
         label = entry.get("label")
         if isinstance(label, str) and label.strip():
             if len(label) > 200:
@@ -607,22 +621,25 @@ def validate_field_settings(settings: list[dict] | None) -> list[dict]:
             if rich != definition.label:
                 item["label"] = rich
 
+        # Nilai kosong pun ikut disimpan bila berbeda dari bawaan — dengan
+        # begitu admin bisa mengosongkan contoh jawaban, panduan, atau
+        # deskripsi bawaan.
         placeholder = entry.get("placeholder")
-        if isinstance(placeholder, str) and placeholder.strip():
+        if isinstance(placeholder, str):
             if len(placeholder) > 200:
                 raise InvalidFieldSettingsError("Contoh jawaban terlalu panjang.")
             if placeholder.strip() != definition.placeholder:
                 item["placeholder"] = placeholder.strip()
 
         hint = entry.get("hint")
-        if isinstance(hint, str) and hint.strip():
+        if isinstance(hint, str):
             if len(hint) > 500:
                 raise InvalidFieldSettingsError("Panduan jawaban terlalu panjang.")
             if hint.strip() != definition.hint:
                 item["hint"] = hint.strip()
 
         description = entry.get("description")
-        if isinstance(description, str) and description.strip():
+        if isinstance(description, str):
             if len(description) > 1000:
                 raise InvalidFieldSettingsError("Deskripsi terlalu panjang.")
             rich = sanitize_rich_text(description)
@@ -658,7 +675,31 @@ def validate_field_settings(settings: list[dict] | None) -> list[dict]:
         if len(item) > 1:
             cleaned.append(item)
 
+    _validate_condition_sources(cleaned)
+
     return cleaned
+
+
+def _validate_condition_sources(cleaned: list[dict]) -> None:
+    """Pastikan sumber syarat kemunculan memang pertanyaan yang ada.
+
+    Sumber harus menunjuk pertanyaan tambahan lain milik layanan yang sama,
+    karena jawaban builtin tidak tersimpan di ``custom_answers``.
+    """
+    known = {
+        str(item.get("key"))
+        for item in cleaned
+        if isinstance(item.get("key"), str) and item["key"].startswith(CUSTOM_KEY_PREFIX)
+    }
+    for item in cleaned:
+        condition = item.get("condition")
+        if not isinstance(condition, dict):
+            continue
+        source = condition.get("source")
+        if source not in known:
+            raise InvalidFieldSettingsError(
+                f"Sumber syarat kemunculan tidak dikenal: {source!r}."
+            )
 
 
 def _validate_custom_field(entry: dict, key: str) -> dict[str, object]:
@@ -723,7 +764,53 @@ def _validate_custom_field(entry: dict, key: str) -> dict[str, object]:
     if isinstance(visible, bool):
         item["visible"] = visible
 
+    condition = _validate_condition(entry.get("condition"))
+    if condition:
+        item["condition"] = condition
+
     return item
+
+
+def _validate_condition(raw: Any) -> dict[str, Any] | None:
+    """Validasi syarat kemunculan sebuah pertanyaan.
+
+    Syarat menunjuk satu pertanyaan lain sebagai sumber, lalu membandingkan
+    jawabannya dengan operator yang dipilih.
+    """
+    if raw in (None, "", {}):
+        return None
+    if not isinstance(raw, dict):
+        raise InvalidFieldSettingsError("Syarat kemunculan harus berupa objek.")
+
+    source = raw.get("source")
+    if not isinstance(source, str) or not source.strip():
+        raise InvalidFieldSettingsError(
+            "Syarat kemunculan harus menunjuk satu pertanyaan sumber."
+        )
+
+    operator = raw.get("operator", "equals")
+    if not isinstance(operator, str) or operator not in CONDITION_OPERATORS:
+        raise InvalidFieldSettingsError(
+            "Operasi syarat kemunculan tidak dikenal: " + str(operator)
+        )
+
+    condition: dict[str, Any] = {
+        "source": source.strip(),
+        "operator": operator,
+    }
+
+    if operator == "answered":
+        return condition
+
+    value = raw.get("value")
+    if not isinstance(value, str) or not value.strip():
+        raise InvalidFieldSettingsError(
+            "Syarat kemunculan harus punya nilai yang dibandingkan."
+        )
+    if len(value) > 200:
+        raise InvalidFieldSettingsError("Nilai syarat kemunculan terlalu panjang.")
+    condition["value"] = value.strip()
+    return condition
 
 
 def resolve_field_settings(settings: list[dict] | None) -> dict[str, dict]:
@@ -778,17 +865,24 @@ def custom_field_definitions(settings: list[dict] | None) -> list[dict]:
             "type": entry.get("type") or "text",
             "options": list(entry.get("options") or []),
             "validation": dict(entry.get("validation") or {}),
+            "condition": dict(entry.get("condition") or {}) if entry.get("condition") else None,
         }
         customs.append(definition)
     return customs
 
 
-def required_custom_fields(settings: list[dict] | None) -> list[dict]:
-    """Pertanyaan tambahan yang wajib diisi oleh pemohon."""
+def required_custom_fields(
+    settings: list[dict] | None, answers: dict[str, Any] | None = None
+) -> list[dict]:
+    """Pertanyaan tambahan yang wajib diisi oleh pemohon.
+
+    Pertanyaan yang syarat kemunculannya belum terpenuhi tidak dihitung —
+    pemohon tidak pernah melihatnya, jadi tidak bisa mengisinya.
+    """
     return [
         definition
-        for definition in custom_field_definitions(settings)
-        if definition["required"] and definition["visible"]
+        for definition in visible_custom_questions(settings, answers)
+        if definition["required"]
     ]
 
 
@@ -817,6 +911,72 @@ def required_payload_paths(settings: list[dict] | None) -> dict[str, str]:
             label = (resolved or {}).get("label") or definition.label
             paths[definition.payload_path] = plain_text(label)
     return paths
+
+
+# ------------------------------------------------- syarat kemunculan
+
+def _condition_matches(condition: dict[str, Any] | None, answers: dict[str, Any]) -> bool:
+    """Periksa apakah syarat kemunculan sebuah pertanyaan terpenuhi.
+
+    Tanpa syarat, pertanyaan selalu tampil. Dengan syarat, pertanyaan hanya
+    tampil bila jawaban pertanyaan sumber cocok.
+    """
+    if not condition:
+        return True
+
+    source = condition.get("source")
+    operator = condition.get("operator", "equals")
+    expected = condition.get("value")
+
+    raw = answers.get(source) if isinstance(source, str) else None
+    if isinstance(raw, (list, tuple)):
+        current = [str(item) for item in raw]
+    elif raw is None:
+        current = []
+    else:
+        current = [str(raw)]
+
+    if operator == "answered":
+        return bool(current)
+    if operator == "not_equals":
+        return expected not in current
+    if operator == "contains":
+        target = str(expected or "")
+        return any(target in item for item in current)
+    # "equals"
+    return expected in current
+
+
+def visible_custom_questions(
+    settings: list[dict] | None, answers: dict[str, Any] | None
+) -> list[dict]:
+    """Pertanyaan tambahan yang boleh tampil untuk jawaban saat ini.
+
+    Syarat yang bergantung pada pertanyaan lain ikut dievaluasi secara
+    berantai: begitu sumber suatu syarat disembunyikan, jawabannya ikut
+    dibuang sehingga pertanyaan turunannya ikut tersembunyi.
+    """
+    definitions = custom_field_definitions(settings)
+    current: dict[str, Any] = dict(answers or {})
+    visible: set[str] = set()
+
+    for _ in range(len(definitions) + 1):
+        shown = {
+            definition["key"]
+            for definition in definitions
+            if definition["visible"]
+            and _condition_matches(definition.get("condition"), current)
+        }
+        if shown == visible:
+            break
+        visible = shown
+        current = {
+            key: value
+            for key, value in current.items()
+            if key in visible or not any(d["key"] == key for d in definitions)
+        }
+
+    return [definition for definition in definitions if definition["key"] in visible]
 
 
 # ------------------------------------------------------- validasi jawaban
@@ -857,11 +1017,15 @@ def validate_custom_answers(
     if not isinstance(answers, dict):
         raise InvalidAnswersError("Jawaban tambahan harus berupa objek.")
 
+    visible = {item["key"] for item in visible_custom_questions(settings, answers)}
     definitions = {item["key"]: item for item in custom_field_definitions(settings)}
     for key, value in answers.items():
         definition = definitions.get(key)
         if definition is None or not definition["visible"]:
             # Pertanyaan yang dihapus/diubah admin tidak boleh membawa jawaban.
+            continue
+        if key not in visible:
+            # Pertanyaan yang syarat kemunculannya tidak terpenuhi diabaikan.
             continue
         label = plain_text(definition["label"])
         rules = definition["validation"]

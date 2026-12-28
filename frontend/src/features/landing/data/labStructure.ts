@@ -38,6 +38,7 @@ export interface LabUnit {
 }
 
 export interface LabData {
+  nipByName?: Record<string, string>
   meta: {
     portalName: string
     institution: string
