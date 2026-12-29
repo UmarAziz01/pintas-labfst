@@ -736,3 +736,44 @@ export function useTrackPublicServiceRequest() {
       ),
   })
 }
+
+/** Satu barang tambahan yang diminta pemohon. */
+export interface PublicAdditionalItemInput {
+  item_name: string
+  quantity: number
+  unit: string
+}
+
+/** Hasil proses permintaan tambahan alat/bahan. */
+export interface PublicAdditionalItemsResult {
+  ticket_code: string
+  revision_no: number
+  additional_status: string
+  approved: PublicAdditionalItemInput[]
+  rejected: PublicAdditionalItemInput[]
+  letter_revised: boolean
+}
+
+/** Ajukan tambahan alat/bahan pada tiket yang sudah disetujui (tanpa login). */
+export function useAddPublicServiceRequestItems() {
+  return useMutation({
+    mutationFn: async (params: {
+      ticket_code: string
+      tracking_token: string
+      applicant_id: string
+      reason: string
+      items: PublicAdditionalItemInput[]
+    }) =>
+      unwrap<PublicAdditionalItemsResult>(
+        await apiClient.post(
+          `/public/service-requests/${params.ticket_code}/additional`,
+          {
+            tracking_token: params.tracking_token,
+            applicant_id: params.applicant_id,
+            reason: params.reason,
+            items: params.items,
+          },
+        ),
+      ),
+  })
+}

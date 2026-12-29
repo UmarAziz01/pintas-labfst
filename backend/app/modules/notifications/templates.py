@@ -202,19 +202,27 @@ def request_status_email(data: dict[str, Any], *, track_url: str) -> tuple[str, 
 
 
 def approval_success_email(
-    data: dict[str, Any], *, track_url: str, download_url: str | None = None
+    data: dict[str, Any],
+    *,
+    track_url: str,
+    download_url: str | None = None,
+    additional_url: str | None = None,
 ) -> tuple[str, str, str]:
     """Email pemberitahuan keberhasilan ke pemohon beserta tautan unduh surat."""
     ticket = escape(data.get("ticket_code"))
     subject = f"[{ticket}] Pengajuan Layanan Lab-FST Disetujui"
 
     download_line = f"\nUnduh surat     : {download_url}\n" if download_url else ""
+    additional_line = (
+        f"\nTambah alat/bahan : {additional_url}\n" if additional_url else ""
+    )
     text_body = (
         f"Hallo {data.get('applicant_name')},\n\n"
         "Pengajuan layanan laboratorium Anda sudah disetujui.\n\n"
         f"{_text_detail(data)}\n\n"
         f"Lacak status: {track_url}\n"
         f"{download_line}"
+        f"{additional_line}"
         "\nSimpan nomor tiket untuk melacak pengajuan.\n"
     )
 
@@ -229,11 +237,65 @@ def approval_success_email(
     if download_url:
         buttons.append(("Unduh Surat", download_url, "primary"))
     buttons.append(("Lacak Status Pengajuan", track_url, "outline"))
+    if additional_url:
+        buttons.append(("Tambah Alat/Bahan", additional_url, "outline"))
     html_body = render_email(
         heading="Pengajuan Disetujui",
         subtitle="Lab-FST · Notifikasi Pemohon",
         body=body,
         action_html=actions(buttons),
+    )
+    return subject, html_body, text_body
+
+
+def additional_items_email(
+    data: dict[str, Any],
+    *,
+    track_url: str,
+    reason: str | None = None,
+    approved: list[dict[str, Any]] | None = None,
+    rejected: list[dict[str, Any]] | None = None,
+) -> tuple[str, str, str]:
+    """Email hasil permintaan penambahan alat/bahan pada tiket yang disetujui."""
+    ticket = escape(data.get("ticket_code"))
+    subject = f"[{ticket}] Tambahan Alat/Bahan Pengajuan Lab-FST"
+
+    def _fmt(rows: list[dict[str, Any]]) -> str:
+        parts = []
+        for row in rows:
+            quantity = float(row.get("quantity") or 0)
+            unit = escape(str(row.get("unit") or ""))
+            parts.append(f"{escape(str(row.get('item_name') or ''))} x{quantity:g} {unit}".strip())
+        return ", ".join(parts)
+
+    accepted = _fmt(approved or [])
+    refused = _fmt(rejected or [])
+    reason_line = f"\nAlasan   : {reason}\n" if reason else ""
+
+    text_body = (
+        f"Hallo {data.get('applicant_name')},\n\n"
+        "Permintaan tambahan alat/bahan untuk pengajuan Anda sudah diproses.\n\n"
+        f"{_text_detail(data)}\n\n"
+        f"Disetujui  : {accepted or '-'}\n"
+        f"Ditolak    : {refused or '-'}\n"
+        f"{reason_line}"
+        f"\nLacak status: {track_url}\n"
+    )
+
+    lines = [paragraph(f"Halo <strong>{escape(data.get('applicant_name'))}</strong>,<br />"
+                       "permintaan tambahan alat/bahan untuk pengajuan Anda sudah diproses.")]
+    lines.append(_detail_table(data))
+    if accepted:
+        lines.append(paragraph(f"<strong>Disetujui:</strong> {accepted}"))
+    if refused:
+        lines.append(paragraph(f"<strong>Ditolak (stok tidak cukup):</strong> {refused}"))
+    if reason:
+        lines.append(paragraph(f"<strong>Alasan pemohon:</strong> {escape(reason)}"))
+    html_body = render_email(
+        heading="Tambahan Alat/Bahan",
+        subtitle="Lab-FST · Notifikasi Pemohon",
+        body="".join(lines),
+        action_html=actions([("Lacak Status Pengajuan", track_url, "primary")]),
     )
     return subject, html_body, text_body
 

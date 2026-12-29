@@ -276,13 +276,17 @@ class NotificationService:
         request_data: dict[str, Any],
         track_url: str,
         download_url: str | None = None,
+        additional_url: str | None = None,
         idempotency_key: str | None = None,
     ) -> bool:
         """Kirim pemberitahuan keberhasilan + tautan unduh surat ke pemohon."""
         from app.modules.notifications import templates
 
         subject, html, text = templates.approval_success_email(
-            request_data, track_url=track_url, download_url=download_url
+            request_data,
+            track_url=track_url,
+            download_url=download_url,
+            additional_url=additional_url,
         )
         return await self._send(
             tenant_id,
@@ -293,6 +297,41 @@ class NotificationService:
             template="approval_success",
             payload={"ticket_code": request_data.get("ticket_code")},
             idempotency_key=idempotency_key,
+        )
+
+    async def send_additional_items(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        recipient: str,
+        request_data: dict[str, Any],
+        track_url: str,
+        reason: str | None = None,
+        approved: list[dict[str, Any]] | None = None,
+        rejected: list[dict[str, Any]] | None = None,
+    ) -> bool:
+        """Kirim hasil penambahan alat/bahan ke pemohon."""
+        from app.modules.notifications import templates
+
+        subject, html, text = templates.additional_items_email(
+            request_data,
+            track_url=track_url,
+            reason=reason,
+            approved=approved,
+            rejected=rejected,
+        )
+        return await self._send(
+            tenant_id,
+            to_email=recipient,
+            subject=subject,
+            html_body=html,
+            text_body=text,
+            template="additional_items",
+            payload={"ticket_code": request_data.get("ticket_code")},
+            idempotency_key=(
+                f"additional_items:{request_data.get('ticket_code')}:"
+                f"{request_data.get('revision_no')}:{recipient}"
+            ),
         )
 
     async def send_test(

@@ -276,7 +276,7 @@ class PublicAdditionalItemsRequest(BaseModel):
     pengecekan fisik.
     """
 
-    ticket_code: str = Field(min_length=1, max_length=30)
+    ticket_code: str | None = Field(default=None, max_length=30)
     tracking_token: str = Field(min_length=8, max_length=64)
     applicant_id: str = Field(min_length=1, max_length=50)
     items: list[RequestItemInput] = Field(min_length=1)

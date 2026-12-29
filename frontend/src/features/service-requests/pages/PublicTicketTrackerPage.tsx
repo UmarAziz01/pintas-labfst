@@ -18,6 +18,7 @@ export default function PublicTicketTrackerPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const initialTicket = params.get("kode") ?? ""
+  const trackingToken = params.get("token") ?? ""
 
   return (
     <div className="min-h-screen bg-white p-6 md:p-10 dark:bg-zinc-950">
@@ -51,6 +52,7 @@ export default function PublicTicketTrackerPage() {
           <CardContent>
             <PublicTicketTracker
               initialTicketCode={initialTicket}
+              trackingToken={trackingToken}
               onResubmit={(ticketCode, applicantId) =>
                 navigate(
                   `/forms?kode=${encodeURIComponent(ticketCode)}&nim=${encodeURIComponent(applicantId)}`,

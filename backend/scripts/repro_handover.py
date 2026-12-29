@@ -147,6 +147,7 @@ async def main() -> None:
             print(
                 "ITEM:", item["item_name"],
                 "terkunci:", len(item.get("locked_units") or []),
+                "status:", item["status"],
             )
 
         # ------------------------------------------- lampiran & berkas PDF surat

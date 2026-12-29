@@ -33,12 +33,13 @@ from app.common.exceptions import (
 )
 from app.common.responses import success_response
 from app.core.redis import check_rate_limit
+from app.modules.service_requests.form_fields import ALLOWED_UPLOAD_EXTENSIONS
 from app.modules.service_requests.schemas import (
+    PublicAdditionalItemsRequest,
     PublicOneClickRequest,
     PublicSelfActionRequest,
     PublicServiceRequestCreate,
 )
-from app.modules.service_requests.form_fields import ALLOWED_UPLOAD_EXTENSIONS
 from app.modules.service_requests.service import ServiceRequestService
 
 public_router = APIRouter(tags=["Public Service Requests"])
@@ -340,6 +341,37 @@ async def list_public_asset_units(
         _tenant_id(tenant), item_id=item_id
     )
     return success_response(data=data, message="Asset units retrieved.")
+
+
+@public_router.post("/public/service-requests/{ticket_code}/additional")
+async def add_public_service_request_items(
+    ticket_code: str,
+    payload: PublicAdditionalItemsRequest,
+    request: Request,
+    tenant: Annotated[TenantContext, Depends(resolve_public_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Tambah alat/bahan pada tiket yang sudah disetujui, tanpa login.
+
+    Barang yang tersedia langsung dikunci dan surat diterbitkan ulang sebagai
+    revisi; barang yang stoknya habis ditolak otomatis tetapi tiket tetap
+    terbuka untuk pemeriksaan fisik oleh petugas.
+    """
+    await _enforce_rate_limit(
+        request, "additional", limit=SUBMIT_LIMIT, window_seconds=SUBMIT_WINDOW_SECONDS
+    )
+    if payload.ticket_code and payload.ticket_code.strip().upper() != ticket_code.upper():
+        raise BadRequestError("Nomor tiket pada permintaan tidak cocok dengan tautan.")
+    data = await ServiceRequestService(db).add_items_public(
+        _tenant_id(tenant),
+        ticket_code=ticket_code,
+        tracking_token=payload.tracking_token,
+        applicant_id=payload.applicant_id,
+        reason=payload.reason or "Penambahan alat/bahan atas permintaan pemohon.",
+        items=[item.model_dump() for item in payload.items],
+    )
+    await db.commit()
+    return success_response(data=data, message="Permintaan tambahan alat/bahan diproses.")
 
 
 @public_router.get("/public/service-requests/{ticket_code}/prefill")

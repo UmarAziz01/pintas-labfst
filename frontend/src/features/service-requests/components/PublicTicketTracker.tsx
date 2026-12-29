@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ApprovalStepsList } from "@/features/service-requests/components/ApprovalStepsList"
+import { PublicAdditionalItemsForm } from "@/features/service-requests/components/PublicAdditionalItemsForm"
 import { useTrackPublicServiceRequest } from "@/features/service-requests/api/useServiceRequests"
 import { formatDate, formatDateTime } from "@/features/service-requests/lib/format"
 
@@ -17,9 +18,12 @@ import { formatDate, formatDateTime } from "@/features/service-requests/lib/form
  */
 export function PublicTicketTracker({
   initialTicketCode = "",
+  trackingToken = "",
   onResubmit,
 }: {
   initialTicketCode?: string
+  /** Token pelacakan — pembuka form tambahan alat/bahan. */
+  trackingToken?: string
   /** Dipanggil saat pemohon menekan "Ajukan Ulang" (isi ulang form). */
   onResubmit?: (ticketCode: string, applicantId: string) => void
 }) {
@@ -40,6 +44,9 @@ export function PublicTicketTracker({
 
   const result = track.data
   const isRejected = result?.approval_status === "rejected"
+  /** Tambahan alat/bahan hanya bisa diminta sebelum alat diserahkan. */
+  const canAddItems =
+    result?.approval_status === "approved" && result?.pickup_status !== "taken"
 
   return (
     <div className="space-y-4">
@@ -202,6 +209,31 @@ export function PublicTicketTracker({
               </div>
             )}
           </div>
+
+          {canAddItems && trackingToken && (
+            <div className="space-y-3 rounded-xl border border-teal-200 bg-teal-50/40 p-4">
+              <div>
+                <h4 className="text-[11px] font-semibold uppercase tracking-wider text-teal-900">
+                  Tambah Alat/Bahan
+                </h4>
+                <p className="mt-0.5 text-[11px] text-teal-900/80">
+                  Pengajuan sudah disetujui. Barang yang tersedia langsung dipesan dan
+                  surat diperbarui sebagai revisi; barang yang stoknya habis ditolak
+                  otomatis dan dicek fisik oleh petugas.
+                </p>
+              </div>
+              <PublicAdditionalItemsForm
+                ticketCode={result.ticket_code}
+                applicantId={result.applicant_id}
+                trackingToken={trackingToken}
+                onDone={() => void track.mutateAsync({
+                  ticket_code: result.ticket_code,
+                  letter_no: letterNo.trim() || null,
+                  applicant_id: applicantId.trim() || null,
+                })}
+              />
+            </div>
+          )}
 
           <p className="text-[11px] text-muted-foreground">
             Belum punya pengajuan?{" "}

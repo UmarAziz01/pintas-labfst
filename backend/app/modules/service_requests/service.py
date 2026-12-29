@@ -16,6 +16,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser
@@ -34,7 +35,19 @@ from app.modules.assets.service import AssetService
 from app.modules.lettering.service import LetteringService
 from app.modules.notifications.mailer import public_base_url
 from app.modules.notifications.service import NotificationService
+from app.modules.service_requests.form_fields import (
+    InvalidAnswersError,
+    InvalidFieldOrderError,
+    InvalidFieldSettingsError,
+    required_custom_fields,
+    required_payload_paths,
+    validate_custom_answers,
+    validate_field_order,
+    validate_field_settings,
+)
 from app.modules.service_requests.models import (
+    ADDITIONAL_APPROVED,
+    ADDITIONAL_REJECTED,
     APPROVAL_APPROVED,
     APPROVAL_CANCELLED,
     APPROVAL_PENDING,
@@ -79,16 +92,6 @@ from app.modules.service_requests.models import (
     serialize_request_item,
     serialize_service_type,
     serialize_timeline,
-)
-from app.modules.service_requests.form_fields import (
-    InvalidAnswersError,
-    InvalidFieldOrderError,
-    InvalidFieldSettingsError,
-    required_payload_paths,
-    required_custom_fields,
-    validate_custom_answers,
-    validate_field_order,
-    validate_field_settings,
 )
 from app.modules.service_requests.repository import ServiceRequestRepository
 from app.modules.users.service import MemberService
@@ -398,6 +401,7 @@ TIMELINE_TITLE = {
     "practicum_completed": "Praktikum selesai",
     "cancelled": "Tiket dibatalkan",
     "letter_regenerated": "Surat dibuat ulang",
+    "additional_items": "Alat/Bahan ditambahkan",
     "note": "Catatan",
 }
 
@@ -1339,6 +1343,7 @@ class ServiceRequestService:
         status_label: str,
         note: str | None = None,
         download_url: str | None = None,
+        additional_url: str | None = None,
     ) -> None:
         """Kirim email perubahan status ke pemohon (bila emailnya diisi).
 
@@ -1362,6 +1367,7 @@ class ServiceRequestService:
                         request_data=payload,
                         track_url=track_url,
                         download_url=download_url,
+                        additional_url=additional_url,
                     )
                 else:
                     await self.notifications.send_status_update(
@@ -1944,7 +1950,12 @@ class ServiceRequestService:
         await self.db.flush()
         download_url = await self._issue_letter_for_request(tenant_id, request, room_name)
         await self._notify_status_change(
-            tenant_id, request, room_name, "Disetujui", download_url=download_url
+            tenant_id,
+            request,
+            room_name,
+            "Disetujui",
+            download_url=download_url,
+            additional_url=await self._additional_items_url(tenant_id, request),
         )
         return await self._serialize_detail(request, room_name)
 
@@ -2840,6 +2851,22 @@ class ServiceRequestService:
             "issued_at": row.issued_at.isoformat() if row.issued_at else None,
         }
 
+    async def _additional_items_url(
+        self, tenant_id: uuid.UUID, request: ServiceRequest
+    ) -> str | None:
+        """Tautan halaman lacak untuk menambah alat/bahan.
+
+        Token pelacakan ikut di URL supaya pemohon bisa langsung membuka
+        form tambahan tanpa login.
+        """
+        if not request.tracking_token:
+            return None
+        base_url = await public_base_url(tenant_id)
+        return (
+            f"{base_url}/public/track?kode={request.ticket_code}"
+            f"&token={request.tracking_token}"
+        )
+
     async def _issue_letter_for_request(
         self, tenant_id: uuid.UUID, request: ServiceRequest, room_name: str | None = None
     ) -> str | None:
@@ -2998,6 +3025,270 @@ class ServiceRequestService:
             "practicum_completed": request.practicum_completed,
             "liability_status": request.liability_status,
         }
+
+    async def add_items_public(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        ticket_code: str,
+        tracking_token: str,
+        applicant_id: str,
+        reason: str,
+        items: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Tambah alat/bahan pada tiket yang sudah disetujui, tanpa login.
+
+        Otorisasinya sama dengan aksi mandiri lain: nomor tiket + token
+        pelacakan + NIM/ID pemohon. Barang yang stoknya tersedia langsung
+        dikunci dan surat diterbitkan ulang sebagai revisi (nomor surat tetap
+        sama). Barang yang stoknya habis ditolak otomatis, tetapi tiket
+        tetap terbuka supaya petugas bisa mengecek fisiknya.
+        """
+        from app.modules.app_config.lab_policies import get_additional_items_policy
+
+        request = await self.repo.get_request_by_ticket(tenant_id, ticket_code)
+        if request is None or not self._matches_owner(request, tracking_token, applicant_id):
+            raise NotFoundError("Tiket tidak ditemukan.")
+
+        policy = await get_additional_items_policy(tenant_id)
+        if not policy.enabled:
+            raise BadRequestError("Penambahan alat/bahan sedang tidak dibuka.")
+        if request.approval_status != APPROVAL_APPROVED:
+            raise BadRequestError(
+                "Penambahan alat/bahan hanya bisa dilakukan setelah pengajuan disetujui."
+            )
+        if request.pickup_status == PICKUP_TAKEN:
+            raise BadRequestError(
+                "Alat sudah diserahkan, penambahan alat/bahan tidak bisa dilakukan."
+            )
+        if request.revision_no >= policy.max_revisions:
+            raise BadRequestError(
+                f"Batas revisi ({policy.max_revisions}) penambahan alat/bahan sudah tercapai."
+            )
+        if len(items) > policy.max_items:
+            raise BadRequestError(
+                f"Maksimal {policy.max_items} barang per satu kali penambahan."
+            )
+        if policy.deadline_hours > 0 and request.approved_at is not None:
+            deadline = request.approved_at + timedelta(hours=policy.deadline_hours)
+            if datetime.now(UTC) > deadline:
+                raise BadRequestError(
+                    "Batas waktu penambahan alat/bahan sudah lewat. Hubungi petugas lab."
+                )
+
+        service_type = await self.repo.get_service_type(tenant_id, request.service_type_id)
+        if service_type is not None:
+            self._validate_item_pools(service_type, items)
+
+        approved: list[ServiceRequestItem] = []
+        rejected: list[ServiceRequestItem] = []
+        for raw in items:
+            item_row = self._build_item(tenant_id, request.id, raw)
+            item_row.origin = ITEM_ORIGIN_ADDITIONAL
+            item_row.revision_no = request.revision_no + 1
+            self.db.add(item_row)
+            await self.db.flush()
+            try:
+                await self._reserve_request_assets(tenant_id, request, [item_row])
+            except ConflictError:
+                # Stok/unit tidak cukup: barang ditolak otomatis, tiket tetap
+                # terbuka supaya petugas bisa mengecek fisiknya.
+                item_row.status = ITEM_REJECTED
+                rejected.append(item_row)
+                continue
+            approved.append(item_row)
+
+        letter_revised = False
+        if approved:
+            request.revision_no += 1
+            request.additional_status = ADDITIONAL_APPROVED
+            request.liability_status = LIABILITY_PENDING
+            letter_revised = await self._revise_letter_for_request(tenant_id, request)
+        else:
+            request.additional_status = ADDITIONAL_REJECTED
+
+        if approved:
+            summary = ", ".join(
+                f"{row.item_name} ({row.quantity:g} {row.unit})" for row in approved
+            )
+            description = (
+                f"Alat/bahan ditambahkan pada revisi ke-{request.revision_no}: {summary}."
+            )
+            event_code = "additional_items"
+        else:
+            summary = ", ".join(
+                f"{row.item_name} ({row.quantity:g} {row.unit})" for row in rejected
+            )
+            description = (
+                "Permintaan alat/bahan tambahan otomatis ditolak karena stok tidak "
+                f"mencukupi ({summary}). Tiket tetap terbuka untuk pemeriksaan fisik."
+            )
+            event_code = "additional_items_rejected"
+
+        self._add_timeline(
+            tenant_id,
+            request.id,
+            event_code=event_code,
+            title=TIMELINE_TITLE["additional_items"],
+            description=description,
+            to_status=request.status,
+            visibility=TIMELINE_PUBLIC,
+            actor_name=request.applicant_name or "Pemohon",
+        )
+        await self.db.flush()
+
+        await self._notify_additional_items(
+            tenant_id, request, approved=approved, rejected=rejected, reason=reason
+        )
+
+
+        return {
+            "ticket_code": request.ticket_code,
+            "revision_no": request.revision_no,
+            "additional_status": request.additional_status,
+            "approved": [
+                {"item_name": row.item_name, "quantity": float(row.quantity), "unit": row.unit}
+                for row in approved
+            ],
+            "rejected": [
+                {"item_name": row.item_name, "quantity": float(row.quantity), "unit": row.unit}
+                for row in rejected
+            ],
+            "letter_revised": letter_revised,
+        }
+
+    async def _revise_letter_for_request(
+        self, tenant_id: uuid.UUID, request: ServiceRequest
+    ) -> bool:
+        """Terbitkan ulang surat pengikut sebagai revisi isi terbaru.
+
+        Nomor surat dan token QR tetap sama; yang berubah isi, lampiran, dan
+        sidik jari berkasnya. Kegagalan tidak menggagalkan penambahan barang
+        -- petugas bisa menerbitkan ulang surat dari halaman pengajuan.
+        """
+        from app.modules.letters.service import LettersService
+
+        letters = LettersService(self.db)
+        try:
+            issued = await letters.revise_letter_for_service_request(
+                tenant_id,
+                request,
+                revision_no=int(request.revision_no or 0),
+                actors=await self._approval_actors(tenant_id, request),
+                tenant_slug=await letters.repo.get_tenant_slug(tenant_id),
+                room_name=None,
+                current_user=await self._letter_issuer(tenant_id, request),
+            )
+        except Exception as exc:  # noqa: BLE001 - revisi surat tidak boleh fatal
+            logger.warning(
+                "Gagal merevisi surat untuk tiket %s", request.ticket_code, exc_info=exc
+            )
+            return False
+        return issued is not None
+
+    async def _notify_additional_items(
+        self,
+        tenant_id: uuid.UUID,
+        request: ServiceRequest,
+        *,
+        approved: list[ServiceRequestItem],
+        rejected: list[ServiceRequestItem],
+        reason: str,
+    ) -> None:
+        """Beri tahu pemohon hasil penambahan dan petugas bila ada yang ditolak."""
+        recipients = await self._applicant_recipients(tenant_id, request)
+        if recipients:
+            base_url = await public_base_url(tenant_id)
+            track_url = f"{base_url}/public/track?kode={request.ticket_code}"
+            found = await self.repo.get_request(tenant_id, request.id)
+            room_name = found[1] if found else None
+            payload = await self._email_payload(request, room_name)
+            payload["revision_no"] = request.revision_no
+            for recipient in recipients:
+                try:
+                    await self.notifications.send_additional_items(
+                        tenant_id,
+                        recipient=recipient,
+                        request_data=payload,
+                        track_url=track_url,
+                        reason=reason,
+                        approved=[
+                            {
+                                "item_name": row.item_name,
+                                "quantity": float(row.quantity),
+                                "unit": row.unit,
+                            }
+                            for row in approved
+                        ],
+                        rejected=[
+                            {
+                                "item_name": row.item_name,
+                                "quantity": float(row.quantity),
+                                "unit": row.unit,
+                            }
+                            for row in rejected
+                        ],
+                    )
+                except Exception:  # noqa: BLE001 - notifikasi tidak boleh fatal
+                    logger.warning(
+                        "Gagal mengirim email tambahan alat/bahan untuk tiket %s",
+                        request.ticket_code,
+                    )
+
+        if rejected:
+            names = ", ".join(row.item_name for row in rejected)
+            await self._notify_roles_in_app(
+                tenant_id,
+                roles=("STAFF_LAB", "ASLAB"),
+                title="Pemeriksaan fisik alat/bahan",
+                body=(
+                    f"Tiket {request.ticket_code} meminta tambahan yang stoknya tidak "
+                    f"cukup: {names}. Mohon dicek langsung ke gudang."
+                ),
+                link=f"/pengajuan/{request.ticket_code}",
+            )
+
+    async def _notify_roles_in_app(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        roles: tuple[str, ...],
+        title: str,
+        body: str,
+        link: str | None = None,
+    ) -> None:
+        """Kirim notifikasi in-app ke semua pengguna yang punya salah satu peran."""
+        from app.modules.iam.models import Role, UserRole
+
+        codes = {role.strip().upper() for role in roles if role.strip()}
+        if not codes:
+            return
+        stmt = (
+            select(UserRole.user_id)
+            .join(Role, Role.id == UserRole.role_id)
+            .where(
+                UserRole.tenant_id == tenant_id,
+                UserRole.revoked_at.is_(None),
+                Role.code.in_(codes),
+                Role.is_active.is_(True),
+                Role.deleted_at.is_(None),
+            )
+            .distinct()
+        )
+        user_ids = (await self.db.execute(stmt)).scalars().all()
+        for user_id in user_ids:
+            try:
+                await self.notifications.notify_in_app(
+                    tenant_id,
+                    user_id=user_id,
+                    title=title,
+                    body=body,
+                    category="service_request",
+                    link=link,
+                )
+            except Exception:  # noqa: BLE001 - notifikasi tidak boleh fatal
+                logger.warning("Gagal mengirim notifikasi in-app ke %s", user_id)
+
 
     async def list_selectable_units(
         self,
