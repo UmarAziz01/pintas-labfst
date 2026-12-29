@@ -145,6 +145,7 @@ def _length_to_pt(value: str, default: float = 56.0) -> float:
 #: untuk pita footer yang diulang di setiap halaman.
 # PAGE_MARGIN_BOTTOM_PT = _length_to_pt(settings.LETTER_PAGE_MARGIN) + FOOTER_RESERVE_PT
 PAGE_MARGIN_BOTTOM_PT = 80.0
+PAGE_MARGIN_TOP_PT = 28.0
 #: Gaya dasar HTML surat. Dipakai untuk pratinjau di peramban maupun saat
 #: konversi ke PDF — gaya ini yang membuat kop, tabel, dan blok tanda tangan
 #: tetap rapi.
@@ -155,6 +156,7 @@ PAGE_MARGIN_BOTTOM_PT = 80.0
 LETTER_STYLE = (
     "<style>"
     f"@page {{ size: A4; margin: {settings.LETTER_PAGE_MARGIN};"
+    f" margin-top: {PAGE_MARGIN_TOP_PT:.1f}pt;"
     f" margin-bottom: {PAGE_MARGIN_BOTTOM_PT:.1f}pt;"
     " @bottom-center { content: element(letter-footer); width: 100%;"
     " vertical-align: bottom; } }"
