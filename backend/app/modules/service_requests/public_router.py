@@ -45,13 +45,13 @@ from app.modules.service_requests.service import ServiceRequestService
 public_router = APIRouter(tags=["Public Service Requests"])
 
 #: Batas request per jendela waktu (detik) untuk tiap endpoint publik.
-SUBMIT_LIMIT = 5
+SUBMIT_LIMIT = 500
 SUBMIT_WINDOW_SECONDS = 600
-TRACK_LIMIT = 30
+TRACK_LIMIT = 3000
 TRACK_WINDOW_SECONDS = 60
-PREFILL_LIMIT = 10
+PREFILL_LIMIT = 1000
 PREFILL_WINDOW_SECONDS = 600
-UPLOAD_LIMIT = 20
+UPLOAD_LIMIT = 2000
 UPLOAD_WINDOW_SECONDS = 600
 
 
