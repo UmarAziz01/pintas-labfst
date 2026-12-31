@@ -83,6 +83,25 @@ async def list_public_practicum_programs(
     )
 
 
+@public_router.get("/public/practicums/subjects")
+async def list_public_practicum_subjects(
+    tenant: Annotated[TenantContext, Depends(resolve_public_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    study_program_id: Annotated[uuid.UUID | None, Query()] = None,
+) -> dict:
+    """Daftar mata kuliah praktikum, mengikuti program studi terpilih."""
+    rows = await PracticumService(db).list_subjects(
+        _tenant_id(tenant), study_program_id=study_program_id, is_active=True
+    )
+    return success_response(
+        data=[
+            {"id": row["id"], "code": row["code"], "name": row["name"]}
+            for row in rows
+        ],
+        message="Public practicum subjects retrieved.",
+    )
+
+
 @public_router.get("/public/practicums/courses")
 async def list_public_practicum_courses(
     tenant: Annotated[TenantContext, Depends(resolve_public_tenant)],

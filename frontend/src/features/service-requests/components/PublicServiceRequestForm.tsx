@@ -11,6 +11,7 @@ import {
   usePublicPracticumCourses,
   usePublicPracticumModules,
   usePublicPracticumPrograms,
+  usePublicPracticumSubjects,
   usePublicRooms,
   usePublicStudyPrograms,
   usePublicVerifiers,
@@ -253,6 +254,8 @@ export function PublicServiceRequestForm({
   const [practicumProgramId, setPracticumProgramId] = useState("")
   /** Judul acara praktikum yang dipilih pemohon. */
   const [practicumCourseId, setPracticumCourseId] = useState("")
+  /** Mata kuliah praktikum yang dipilih pemohon. */
+  const [practicumSubjectId, setPracticumSubjectId] = useState("")
   /**
    * Pilihan yang diubah pemohon sendiri. `null` berarti ikut bawaan dari
    * acara katalog yang dipilih.
@@ -292,6 +295,7 @@ export function PublicServiceRequestForm({
   const submit = useSubmitPublicServiceRequest()
 
   const practicumProgramsQ = usePublicPracticumPrograms()
+  const practicumSubjectsQ = usePublicPracticumSubjects(practicumProgramId)
   const practicumCoursesQ = usePublicPracticumCourses(practicumProgramId)
   const practicumModulesQ = usePublicPracticumModules(practicumCourseId)
 
@@ -876,14 +880,28 @@ export function PublicServiceRequestForm({
     [practicumProgramsQ.data],
   )
 
+  const practicumSubjectOptions = useMemo(
+    () =>
+      (practicumSubjectsQ.data ?? []).map((s) => ({
+        value: s.id,
+        label: s.name,
+        description: s.code,
+      })),
+    [practicumSubjectsQ.data],
+  )
+
   const practicumCourseOptions = useMemo(
     () =>
-      (practicumCoursesQ.data ?? []).map((c) => ({
-        value: c.id,
-        label: c.title,
-        description: c.code,
-      })),
-    [practicumCoursesQ.data],
+      (practicumCoursesQ.data ?? [])
+        .filter(
+          (c) => !practicumSubjectId || c.subject_id === practicumSubjectId,
+        )
+        .map((c) => ({
+          value: c.id,
+          label: c.title,
+          description: c.code,
+        })),
+    [practicumCoursesQ.data, practicumSubjectId],
   )
 
   const handleVerifierPick = (id: string) => {
@@ -896,18 +914,19 @@ export function PublicServiceRequestForm({
   const handleAssetPick = (assetId: string, index: number) => {
     const asset = (assetsQ.data ?? []).find((a) => a.id === assetId)
     setItems((prev) =>
-      prev.map((row, i) =>
-        i === index
-          ? {
-              ...row,
-              asset_item_id: assetId,
-              item_name: asset?.name ?? row.item_name,
-              item_code: asset?.code ?? null,
-              pool: asset?.pool ?? row.pool,
-              quantity: asset ? "1" : row.quantity,
-            }
-          : row,
-      ),
+      prev.map((row, i) => {
+        if (i !== index) return row
+        // Memilih ulang nilai yang sama berarti mempertahankan pilihan lama.
+        if (!asset && assetId === (row.asset_item_id || row.item_name)) return row
+        return {
+          ...row,
+          asset_item_id: asset?.id ?? "",
+          item_name: asset?.name ?? row.item_name,
+          item_code: asset?.code ?? row.item_code,
+          pool: asset?.pool ?? row.pool,
+          quantity: asset ? "1" : row.quantity,
+        }
+      }),
     )
   }
 
@@ -924,6 +943,13 @@ export function PublicServiceRequestForm({
     if (appliedPracticumCourse.current === practicumCourseId) return
     appliedPracticumCourse.current = practicumCourseId
 
+    const course = (practicumCoursesQ.data ?? []).find(
+      (c) => c.id === practicumCourseId,
+    )
+    if (course) {
+      setTitle((prev) => (prev.trim() ? prev : course.title))
+    }
+
     const presets: ItemDraft[] = []
     for (const module of practicumModulesQ.data) {
       for (const item of module.items) {
@@ -939,7 +965,6 @@ export function PublicServiceRequestForm({
     }
     if (presets.length === 0) return
     setItems(presets)
-    setTitle((prev) => prev.trim() ? prev : (practicumCoursesQ.data ?? []).find((c) => c.id === practicumCourseId)?.title ?? prev)
   }, [practicumCourseId, practicumModulesQ.data, practicumCoursesQ.data])
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -1040,6 +1065,7 @@ export function PublicServiceRequestForm({
         ...(programStudi?.name ? { program_studi: programStudi.name } : {}),
         ...(programStudi?.id ? { program_studi_id: programStudi.id } : {}),
         ...(practicumCourseId ? { praktikum_acara_id: practicumCourseId } : {}),
+        ...(practicumSubjectId ? { matakuliah_praktikum_id: practicumSubjectId } : {}),
         ...(practicumClass ? { kelas_praktikum: practicumClass } : {}),
         ...(practicumAsprakNames.length > 0
           ? { asprak_praktikum: practicumAsprakNames }
@@ -1373,6 +1399,7 @@ export function PublicServiceRequestForm({
                   value={practicumProgramId}
                   onChange={(v) => {
                     setPracticumProgramId(v)
+                    setPracticumSubjectId("")
                     setPracticumCourseId("")
                     setPracticumClassChoice(null)
                     setPracticumStartChoice(null)
@@ -1384,6 +1411,32 @@ export function PublicServiceRequestForm({
                     practicumProgramsQ.isLoading
                       ? "Memuat program studi..."
                       : "Pilih program studi"
+                  }
+                />
+              </QuestionCard>)}
+
+{show("practicum_subject") && (
+              <QuestionCard id="form-practicum-subject" meta={meta("practicum_subject")}>
+                <OptionSelect
+                  id="form-practicum-subject"
+                  size="lg"
+                  value={practicumSubjectId}
+                  onChange={(v) => {
+                    setPracticumSubjectId(v)
+                    setPracticumCourseId("")
+                    setPracticumClassChoice(null)
+                    setPracticumStartChoice(null)
+                    setPracticumRoomChoice(null)
+                    setPracticumAsprakChoice([])
+                  }}
+                  options={practicumSubjectOptions}
+                  disabled={!practicumProgramId}
+                  placeholder={
+                    !practicumProgramId
+                      ? "Pilih program studi terlebih dahulu"
+                      : practicumSubjectsQ.isLoading
+                        ? "Memuat mata kuliah..."
+                        : "Pilih mata kuliah"
                   }
                 />
               </QuestionCard>)}
@@ -1404,10 +1457,10 @@ export function PublicServiceRequestForm({
                     setPracticumAsprakChoice([])
                   }}
                   options={practicumCourseOptions}
-                  disabled={!practicumProgramId}
+                  disabled={!practicumSubjectId}
                   placeholder={
-                    !practicumProgramId
-                      ? "Pilih program studi terlebih dahulu"
+                    !practicumSubjectId
+                      ? "Pilih mata kuliah terlebih dahulu"
                       : practicumCoursesQ.isLoading
                         ? "Memuat judul acara..."
                         : "Pilih judul acara"
@@ -1506,7 +1559,7 @@ export function PublicServiceRequestForm({
       case "activity":
         return (
           <div className="grid grid-cols-1 gap-4">
-{show("title") && (
+{show("title") && !isPracticum && (
               <QuestionCard id="form-title" meta={meta("title")} error={errorOf("title")}>
                 <Input
                   id="form-title"
@@ -1590,6 +1643,8 @@ export function PublicServiceRequestForm({
                     type="time"
                     value={scheduledStart}
                     onChange={(e) => setPracticumStartChoice(e.target.value)}
+                    min={isPracticum ? "07:00" : undefined}
+                    max={isPracticum ? "16:00" : undefined}
                     aria-label={meta("time_start").label}
                     required={meta("time_start").required}
                     className={FIELD}
@@ -1600,6 +1655,8 @@ export function PublicServiceRequestForm({
                     type="time"
                     value={scheduledEnd}
                     onChange={(e) => setScheduledEnd(e.target.value)}
+                    min={isPracticum ? "07:00" : undefined}
+                    max={isPracticum ? "16:00" : undefined}
                     aria-label={meta("time_end").label}
                     required={meta("time_end").required}
                     className={FIELD}
@@ -1631,15 +1688,35 @@ export function PublicServiceRequestForm({
                 Belum ada alat/bahan dipilih. Klik "Tambah" bila pengajuan memakai alat.
               </p>
             )}
-            {items.map((row, index) => (
+            {items.map((row, index) => {
+              // Alat dari modul praktikum belum tentu ada di inventaris, jadi
+              // nama barang tetap ditampilkan walau id inventaris-nya kosong.
+              const known = assetOptions.some(
+                (option) => option.value === row.asset_item_id,
+              )
+              const presetOption =
+                row.item_name && !known
+                  ? [
+                      {
+                        value: row.asset_item_id || row.item_name,
+                        label: row.item_name,
+                        description: row.item_code
+                          ? `Kode ${row.item_code}`
+                          : "Dari modul praktikum",
+                      },
+                    ]
+                  : []
+              const rowOptions = [...assetOptions, ...presetOption]
+              const rowValue = row.asset_item_id || row.item_name
+              return (
               <div key={index} className="flex flex-col gap-2 sm:flex-row sm:items-end">
                 {show("tool_item") && (
                 <div className="flex-1">
                   <OptionSelect
                     size="lg"
-                    value={row.asset_item_id}
+                    value={rowValue}
                     onChange={(v) => handleAssetPick(v, index)}
-                    options={assetOptions}
+                    options={rowOptions}
                     placeholder="Pilih alat dari inventaris"
                   />
                 </div>
@@ -1671,7 +1748,8 @@ export function PublicServiceRequestForm({
                   <Trash2 className="h-5 w-5" />
                 </Button>
               </div>
-            ))}
+              )
+            })}
             <Button
               type="button"
               size="lg"

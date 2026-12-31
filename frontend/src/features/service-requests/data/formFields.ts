@@ -266,6 +266,14 @@ export const DEFAULT_FIELD_META: Record<
     description: "Program studi yang dipakai untuk praktikum.",
     required: true,
   },
+  practicum_subject: {
+    key: "practicum_subject",
+    label: "Mata Kuliah Praktikum",
+    placeholder: "",
+    hint: "",
+    description: "Mata kuliah yang dipakai acara praktikum.",
+    required: true,
+  },
   practicum_course: {
     key: "practicum_course",
     label: "Judul Acara Praktikum",

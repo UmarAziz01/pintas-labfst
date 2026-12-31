@@ -114,7 +114,7 @@ DEFAULT_SERVICE_TYPES: list[dict[str, Any]] = [
         "requires_room": True,
         "requires_members": False,
         "requires_schedule": True,
-        'min_days_before': 1,
+        'min_days_before': 3,
         'max_days_before': 30,
     },
     {

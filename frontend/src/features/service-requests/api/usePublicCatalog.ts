@@ -62,6 +62,12 @@ export interface PublicPracticumProgram {
   name: string
 }
 
+export interface PublicPracticumSubject {
+  id: string
+  code: string
+  name: string
+}
+
 /** Program studi asal mahasiswa — scope ``student``. */
 export interface PublicStudyProgram {
   id: string
@@ -106,6 +112,9 @@ export interface PublicPracticumCourse {
   title: string
   study_program_id: string
   study_program_name: string | null
+  /** Mata kuliah yang dipakai acara ini. */
+  subject_id: string | null
+  subject_name: string | null
   /** Kelas-kelas yang diampu acara ini; pemohon memilih satu. */
   class_names: string[]
   /** Jam mulai bawaan acara, format "HH:MM". */
@@ -216,6 +225,24 @@ export function usePublicPracticumPrograms(enabled = true) {
     queryFn: async () => {
       const resp = await apiClient.get<{ data: PublicPracticumProgram[] }>(
         "/public/practicums/programs",
+      )
+      return resp.data.data
+    },
+    enabled,
+    staleTime: 5 * 60_000,
+  })
+}
+
+export function usePublicPracticumSubjects(
+  studyProgramId: string | null,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: queryKeys.public.practicumSubjects(studyProgramId),
+    queryFn: async () => {
+      const resp = await apiClient.get<{ data: PublicPracticumSubject[] }>(
+        "/public/practicums/subjects",
+        { params: { study_program_id: studyProgramId || undefined } },
       )
       return resp.data.data
     },

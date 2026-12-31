@@ -284,6 +284,13 @@ FIELD_DEFINITIONS: tuple[FieldDefinition, ...] = (
         required=True,
     ),
     FieldDefinition(
+        key="practicum_subject",
+        block="practicum",
+        label="Mata Kuliah Praktikum",
+        description="Mata kuliah yang dipakai acara praktikum.",
+        required=True,
+    ),
+    FieldDefinition(
         key="practicum_course",
         block="practicum",
         label="Judul Acara Praktikum",

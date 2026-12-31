@@ -25,6 +25,10 @@ export const queryKeys = {
       ["public", tenantSlug, "identityLookup", identifier] as const,
     practicumPrograms: (tenantSlug = getActiveTenantSlug()) =>
       ["public", tenantSlug, "practicumPrograms"] as const,
+    practicumSubjects: (
+      studyProgramId: string | null,
+      tenantSlug = getActiveTenantSlug(),
+    ) => ["public", tenantSlug, "practicumSubjects", studyProgramId ?? "all"] as const,
     practicumCourses: (
       studyProgramId: string | null,
       tenantSlug = getActiveTenantSlug(),
