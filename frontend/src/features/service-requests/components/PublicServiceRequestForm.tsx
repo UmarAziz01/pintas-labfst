@@ -38,6 +38,7 @@ import {
   validateAnswer,
   type CustomAnswer,
 } from "@/features/service-requests/utils/answerValidation"
+import { useServiceProfile } from "@/features/service-requests/hooks/useServiceProfile"
 import { apiClient } from "@/core/api/client"
 import { cn } from "cn"
 
@@ -356,6 +357,8 @@ export function PublicServiceRequestForm({
 
   const serviceTypes = useMemo(() => serviceTypesQ.data ?? [], [serviceTypesQ.data])
   const selectedType = serviceTypes.find((t) => t.id === serviceTypeId)
+  /** Profil layanan terpilih — menentukan alur dan isian form yang berlaku. */
+  const profile = useServiceProfile(selectedType)
 
   /**
    * Urutan blok isian mengikuti pengaturan jenis layanan (field_order);
@@ -758,8 +761,7 @@ export function PublicServiceRequestForm({
     [serviceTypes],
   )
 
-  const isFieldActivity =
-    selectedType?.code === "PAL" || selectedType?.code === "Z-PAL-EKS"
+  const isFieldActivity = profile.isFieldActivity
 
   /** Jenis layanan tanpa jadwal (mis. surat bebas tanggungan). */
   const requiresSchedule = selectedType?.requires_schedule ?? true
@@ -797,8 +799,8 @@ export function PublicServiceRequestForm({
   }, [requiresSchedule, minLeadDays, maxLeadDays])
   /** Jenis layanan yang memakai alokasi stok alat. */
   const showsTools = !selectedType || pool !== null
-  const isPracticum = selectedType?.code === "P" || selectedType?.code === "Z-P-EKS"
-  const isClearance = selectedType?.code === "BL"
+  const isPracticum = profile.isPracticum
+  const isClearance = profile.isClearance
 
   const roomOptions = useMemo(() => {
     // Ruangan milik acara praktikum terpilih didahulukan supaya jadi

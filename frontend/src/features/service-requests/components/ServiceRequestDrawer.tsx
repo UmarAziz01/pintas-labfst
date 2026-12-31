@@ -34,6 +34,7 @@ import {
   useReturnServiceRequest,
   useServiceRequestDetail,
 } from "@/features/service-requests/api/useServiceRequests"
+import { isPracticumCode } from "@/features/service-requests/data/serviceProfiles"
 import { formatDate, formatDateTime, formatTimeRange } from "@/features/service-requests/lib/format"
 import {
   approvalTone,
@@ -816,7 +817,7 @@ export function ServiceRequestDrawer({
 
             {isApproved &&
               !hasTools &&
-              request.service_code === "P" &&
+              isPracticumCode(request.service_code) &&
               !request.practicum_completed &&
               canHandover && (
               <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">

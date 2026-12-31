@@ -32,6 +32,7 @@ import {
   type ServiceRequest,
   type ToolStatusFilter,
 } from "@/features/service-requests/api/useServiceRequests"
+import { isPracticumCode } from "@/features/service-requests/data/serviceProfiles"
 import { useLetterDownloadUrl } from "@/features/letters/api/useLetters"
 import { normalizeApiError } from "@/core/api/errorHandler"
 import { useFeedbackStore } from "@/core/feedback/feedbackStore"
@@ -335,7 +336,7 @@ export default function ServiceRequestsPage() {
             return (
               <div className="whitespace-nowrap">
                 <div className="text-xs text-muted-foreground">Tanpa Alat</div>
-                {request.service_code === "P" &&
+                {isPracticumCode(request.service_code) &&
                 request.approval_status === "approved" ? (
                   <div
                     className={`mt-0.5 text-[11px] font-medium ${

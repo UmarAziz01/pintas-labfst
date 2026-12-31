@@ -46,6 +46,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.common.base_model import Base, SoftDeleteMixin, TenantMixin, TimestampMixin, UUIDMixin
 from app.modules.service_requests.form_fields import DEFAULT_FIELD_ORDER
+from app.modules.service_requests.service_profiles import (
+    GROUP_CLEARANCE,
+    SERVICE_PROFILES,
+    profile_for,
+)
 
 # --------------------------------------------------------------- kategori
 
@@ -56,7 +61,9 @@ CATEGORIES = (CATEGORY_INTERNAL, CATEGORY_EXTERNAL)
 #: Kode jenis layanan yang相信自己 sendiri: tiket pengajuan surat bebas
 #: tanggungan tidak boleh dihitung sebagai "tanggungan" yang menggagalkan
 #: penerbitan surat bebas tanggungan itu sendiri.
-CLEARANCE_SERVICE_CODES = frozenset({"BL"})
+CLEARANCE_SERVICE_CODES = frozenset(
+    profile.code for profile in SERVICE_PROFILES if profile.group == GROUP_CLEARANCE
+)
 
 #: Alokasi stok yang relevan untuk suatu jenis layanan.
 POOL_PRACTICUM = "praktikum"
@@ -554,6 +561,7 @@ class ServiceRequestTimeline(Base, UUIDMixin, TenantMixin, TimestampMixin):
 
 def serialize_service_type(row: ServiceType) -> dict[str, Any]:
     """Serialisasi katalog jenis layanan."""
+    profile = profile_for(row.code)
     return {
         "id": str(row.id),
         "tenant_id": str(row.tenant_id),
@@ -569,6 +577,10 @@ def serialize_service_type(row: ServiceType) -> dict[str, Any]:
         "requires_schedule": row.requires_schedule,
         "min_days_before": row.min_days_before,
         "max_days_before": row.max_days_before,
+        # Kelompok dan sifat melekat lainnya diambil dari profil layanan
+        # berdasarkan kode, jadi frontend tidak perlu menebak dari kode.
+        "group": profile.group if profile is not None else None,
+        "allows_field_location": profile.allows_field_location if profile else False,
         "field_order": list(row.field_order or []),
         "field_settings": list(row.field_settings or []),
         "is_active": row.is_active,

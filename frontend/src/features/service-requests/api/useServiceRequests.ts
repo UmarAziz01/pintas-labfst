@@ -148,6 +148,10 @@ export interface ServiceType {
   min_days_before: number
   /** Maksimal jarak hari pengajuan terhadap tanggal kegiatan (null = tanpa batas). */
   max_days_before: number | null
+  /** Kelompok kerja layanan (praktikum, penelitian, peminjaman, lembur, clearance). */
+  group: string | null
+  /** Ruangan boleh diisi "Lapangan / Outdoor" — untuk kegiatan di luar lab. */
+  allows_field_location: boolean
   /** Urutan blok isian form pengajuan untuk layanan ini. */
   field_order: string[] | null
   /** Metadata per pertanyaan: kalimat, contoh, panduan, deskripsi, wajib. */

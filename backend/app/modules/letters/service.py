@@ -29,8 +29,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.common.utils import format_date_id, generate_qr_token
-
-logger = logging.getLogger(__name__)
 from app.core.config import settings
 from app.modules.approvals.models import serialize_flow, serialize_step
 from app.modules.lettering.service import LetteringService
@@ -39,6 +37,7 @@ from app.modules.letters.attachments import (
     build_attachment_body,
     build_attachment_signatures,
 )
+from app.modules.letters.body_data import LETTER_BODY_BUILDERS
 from app.modules.letters.filenames import build_letter_filename
 from app.modules.letters.letterhead_kop import (
     DEFAULT_KOP_HTML,
@@ -133,7 +132,10 @@ from app.modules.service_requests.models import (
     STATUS_RETURNED,
     STATUS_SUBMITTED,
 )
+from app.modules.service_requests.service_profiles import profile_for
 from app.modules.signatures.models import SIGNATURE_TARGET_LETTER
+
+logger = logging.getLogger(__name__)
 
 #: Pattern penomoran bawaan bila tenant belum punya format sendiri.
 DEFAULT_NUMBER_PATTERN = "{{SEQ}}/Lab-FST/{{DOC_CODE}}/{{ROMAN_MONTH}}/{{YEAR}}"
@@ -481,8 +483,8 @@ class LettersService:
         if payload.get("date"):
             try:
                 on_date = date.fromisoformat(payload["date"])
-            except ValueError:
-                raise BadRequestError("Tanggal tidak valid (format YYYY-MM-DD).")
+            except ValueError as err:
+                raise BadRequestError("Tanggal tidak valid (format YYYY-MM-DD).") from err
         tenant_code = payload.get("tenant_code") or await self.repo.get_tenant_code(
             tenant_id
         )
@@ -1164,7 +1166,7 @@ class LettersService:
             )
         elif request.scheduled_start:
             scheduled_time = request.scheduled_start.strftime("%H:%M")
-        practicum = await self._practicum_body_data(request, scheduled_time)
+        extra = await self._extra_body_data(request, scheduled_time)
         return {
             "applicant_name": request.applicant_name,
             "applicant_id": request.applicant_id,
@@ -1177,7 +1179,7 @@ class LettersService:
             "ticket_letter_no": request.letter_no,
             "service_label": request.service_label,
             "service_code": request.service_code,
-            "room_name": room_name or practicum.get("practicum_room"),
+            "room_name": room_name or extra.get("practicum_room"),
             "scheduled_date": (
                 request.scheduled_date.isoformat() if request.scheduled_date else None
             ),
@@ -1196,59 +1198,24 @@ class LettersService:
             "approved_at": (
                 request.approved_at.isoformat() if request.approved_at else None
             ),
-            **(practicum),
+            **(extra),
         }
 
-    async def _practicum_body_data(
+    async def _extra_body_data(
         self, request: Any, scheduled_time: str
     ) -> dict[str, Any]:
-        """Data acara praktikum yang mengisi placeholder surat.
+        """Data tambahan surat yang depends pada jenis layanannya.
 
-        Pengajuan praktikum menyimpan id acara, kelas, dan daftar asprak
-        pilihan pemohon pada ``form_data``. Dari situ surat diisi dengan mata
-        kuliah, unit laboratorium, dan nama asprak yang mendampingi.
+        Jenis layanan menentukan kelompok datanya lewat profil layanan, jadi
+        modul surat tidak perlu memeriksa kode layanan satu per satu.
         """
-        form_data = getattr(request, "form_data", None) or {}
-        course_id = form_data.get("praktikum_acara_id")
-        if not course_id:
+        kind = profile_for(getattr(request, "service_code", None))
+        if kind is None:
             return {}
-        try:
-            from app.modules.practicums.service import PracticumService
-
-            course = await PracticumService(self.db).get_course(
-                request.tenant_id, uuid.UUID(str(course_id))
-            )
-        except (ValueError, NotFoundError):
+        builder = LETTER_BODY_BUILDERS.get(kind.letter_body_kind or "")
+        if builder is None:
             return {}
-
-        asprak = course.get("asprak") or []
-        chosen = form_data.get("asprak_praktikum") or []
-        chosen_names = [str(name) for name in chosen if str(name).strip()]
-        if not chosen_names:
-            chosen_names = [str(item.get("full_name")) for item in asprak]
-
-        schedule = ""
-        if request.scheduled_date:
-            schedule = request.scheduled_date.isoformat()
-            if scheduled_time:
-                schedule = f"{schedule}, {scheduled_time}"
-
-        return {
-            #: Mata kuliah — nama mapel yang dipakai acara ini.
-            "course": course.get("subject_name") or course.get("title"),
-            #: Kelas yang dipilih pemohon.
-            "class_name": form_data.get("kelas_praktikum"),
-            #: Nama unit laboratorium (mis. "Sistem Informasi Laboratory").
-            "laboratory": course.get("org_unit_name"),
-            #: Nama ruang yang dipakai acara ini.
-            "practicum_room": course.get("rooms")[0].get("name")
-            if course.get("rooms")
-            else None,
-            #: Asisten praktikum yang mendampingi acara.
-            "asprak_names": ", ".join(chosen_names) or None,
-            #: Jadwal lengkap praktikum — tanggal dan jam.
-            "schedule": schedule or None,
-        }
+        return await builder(self, request, scheduled_time)
 
     async def _service_request_item_rows(self, request: Any) -> list[dict[str, Any]]:
         """Baris alat/bahan pada sebuah pengajuan.
@@ -2877,7 +2844,8 @@ class LettersService:
         """
         if requester_user_id is None and not applicant_id and not applicant_name:
             raise BadRequestError(
-                "Pemohon harus diidentifikasi (requester_user_id, applicant_id, atau applicant_name)."
+                "Pemohon harus diidentifikasi "
+                "(requester_user_id, applicant_id, atau applicant_name)."
             )
 
         outstanding: list[str] = []

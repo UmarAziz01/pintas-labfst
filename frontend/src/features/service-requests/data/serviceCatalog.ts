@@ -24,14 +24,6 @@ export interface ServiceCatalogEntry {
   title: string
   /** Penjelasan singkat di bawah judul. */
   description: string
-  /** Alokasi stok alat yang dipakai layanan ini. */
-  pool: "praktikum" | "penelitian" | null
-  /** Layanan memakai alat/bahan inventaris. */
-  requiresTools: boolean
-  /** Layanan perlu memilih ruang. */
-  requiresRoom: boolean
-  /** Layanan perlu daftar anggota tim (lembur kolektif). */
-  requiresMembers: boolean
 }
 
 export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
@@ -43,10 +35,6 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
     title: "Pengajuan Praktikum",
     description:
       "Praktikum mahasiswa terhadap mata kuliah yang sedang berjalan. Pengajuan mencakup penggunaan ruang laboratorium dan peminjaman alat/bahan praktikum.",
-    pool: "praktikum",
-    requiresTools: true,
-    requiresRoom: true,
-    requiresMembers: false,
   },
   {
     slug: "penelitian-mahasiswa",
@@ -56,10 +44,6 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
     title: "Penelitian Mahasiswa (Individu)",
     description:
       "Penggunaan laboratorium untuk penelitian mahasiswa secara individual, termasuk peminjaman alat/bahan dari alokasi stok penelitian.",
-    pool: "penelitian",
-    requiresTools: true,
-    requiresRoom: true,
-    requiresMembers: false,
   },
   {
     slug: "penelitian-mahasiswa-kolektif",
@@ -69,10 +53,6 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
     title: "Penelitian Mahasiswa Kolektif",
     description:
       "Penggunaan laboratorium untuk penelitian yang dilakukan sekelompok mahasiswa. Pemohon diisi sebagai ketua kelompok, kemudian tambahkan anggota kelompok lainnya.",
-    pool: "penelitian",
-    requiresTools: true,
-    requiresRoom: true,
-    requiresMembers: true,
   },
   {
     slug: "penelitian-dosen",
@@ -82,10 +62,6 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
     title: "Penelitian Dosen",
     description:
       "Penggunaan laboratorium untuk penelitian dosen, termasuk peminjaman alat/bahan dari alokasi stok penelitian.",
-    pool: "penelitian",
-    requiresTools: true,
-    requiresRoom: true,
-    requiresMembers: false,
   },
   {
     slug: "peminjaman-ruang",
@@ -95,10 +71,6 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
     title: "Peminjaman Ruang & Fasilitas",
     description:
       "Peminjaman ruang laboratorium atau fasilitas non-praktikum tanpa peminjaman alat, misalnya rapat atau seminar.",
-    pool: null,
-    requiresTools: false,
-    requiresRoom: true,
-    requiresMembers: false,
   },
   {
     slug: "peminjaman-alat-lapangan",
@@ -108,10 +80,6 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
     title: "Peminjaman Alat ke Lapangan",
     description:
       "Peminjaman alat/bahan untuk kegiatan lapangan. Pilih lokasi Lapangan atau Outdoor bila kegiatan tidak berada di dalam laboratorium.",
-    pool: "penelitian",
-    requiresTools: true,
-    requiresRoom: true,
-    requiresMembers: false,
   },
   {
     slug: "izin-lembur-individu",
@@ -121,10 +89,6 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
     title: "Izin Lembur Individu",
     description:
       "Pengajuan lembur untuk satu orang. Pemohon menjadi satu-satunya peserta tim yang tercatat.",
-    pool: null,
-    requiresTools: false,
-    requiresRoom: true,
-    requiresMembers: false,
   },
   {
     slug: "izin-lembur-kolektif",
@@ -134,10 +98,6 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
     title: "Izin Lembur Kolektif",
     description:
       "Pengajuan lembur untuk tim. Pemohon diisi sebagai ketua tim, kemudian tambahkan anggota tim lainnya.",
-    pool: null,
-    requiresTools: false,
-    requiresRoom: true,
-    requiresMembers: true,
   },
   {
     slug: "surat-bebas-tanggungan",
@@ -147,10 +107,6 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
     title: "Surat Keterangan Bebas Tanggungan Lab",
     description:
       "Pengajuan surat keterangan bebas tanggungan laboratorium. Pengajuan diverifikasi petugas lab, lalu surat diterbitkan.",
-    pool: null,
-    requiresTools: false,
-    requiresRoom: false,
-    requiresMembers: false,
   },
   {
     slug: "praktikum-eksternal",
@@ -160,10 +116,6 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
     title: "Praktikum Eksternal",
     description:
       "Praktikum oleh mitra atau instansi luar, mencakup agenda praktikum eksternal serta peminjaman alat/bahan praktikum.",
-    pool: "praktikum",
-    requiresTools: true,
-    requiresRoom: true,
-    requiresMembers: false,
   },
   {
     slug: "penelitian-eksternal",
@@ -173,10 +125,6 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
     title: "Penelitian Eksternal",
     description:
       "Penelitian yang dilakukan mitra atau instansi luar, termasuk peminjaman alat/bahan untuk keperluan penelitian.",
-    pool: "penelitian",
-    requiresTools: true,
-    requiresRoom: true,
-    requiresMembers: false,
   },
   {
     slug: "pengujian",
@@ -186,10 +134,6 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
     title: "Pengujian",
     description:
       "Layanan pengujian untuk mitra atau instansi luar, menggunakan ruang dan alat/bahan yang tersedia di laboratorium.",
-    pool: "penelitian",
-    requiresTools: true,
-    requiresRoom: true,
-    requiresMembers: false,
   },
   {
     slug: "peminjaman-alat-eksternal",
@@ -199,10 +143,6 @@ export const SERVICE_CATALOG: ServiceCatalogEntry[] = [
     title: "Peminjaman Alat Eksternal",
     description:
       "Peminjaman alat/bahan untuk mitra atau instansi luar, termasuk penggunaan di luar laboratorium.",
-    pool: "penelitian",
-    requiresTools: true,
-    requiresRoom: true,
-    requiresMembers: false,
   },
 ]
 

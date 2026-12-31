@@ -32,6 +32,7 @@ async def main() -> None:
         letters = LettersService(db)
         request = SimpleNamespace(
             tenant_id=TENANT,
+            service_code="P",
             form_data={
                 "praktikum_acara_id": course["id"],
                 "kelas_praktikum": (course["class_names"] or ["A"])[0],
@@ -41,7 +42,7 @@ async def main() -> None:
             },
             scheduled_date=None,
         )
-        data = await letters._practicum_body_data(request, "08:00 - 10:00")
+        data = await letters._extra_body_data(request, "08:00 - 10:00")
         print("body data surat:", data)
 
         letter_type = (

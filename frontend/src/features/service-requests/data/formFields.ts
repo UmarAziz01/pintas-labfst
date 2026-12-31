@@ -14,6 +14,7 @@
  */
 
 import type { ServiceType } from "@/features/service-requests/api/useServiceRequests"
+import { resolveServiceProfile } from "@/features/service-requests/data/serviceProfiles"
 
 /** Semua kunci blok yang dikenali — urutannya sama dengan bawaan server. */
 export const FORM_FIELD_KEYS = [
@@ -413,8 +414,7 @@ export function normalizeFieldOrder(order: string[] | null | undefined): FormFie
  * penentuan blok pada form publik.
  */
 export function applicableFieldKeys(type: ServiceType): FormFieldKey[] {
-  const isPracticum = type.code === "P" || type.code === "Z-P-EKS"
-  const isClearance = type.code === "BL"
+  const { isPracticum, isClearance } = resolveServiceProfile(type)
   return normalizeFieldOrder(
     DEFAULT_FIELD_ORDER.filter((key) => {
       switch (key) {
