@@ -122,6 +122,8 @@ export interface PublicPracticumCourse {
     room_type: string
   }>
   supervisors: Array<{ id: string; full_name: string; email: string | null }>
+  /** Asisten praktikum yang terdaftar di acara ini. */
+  asprak: Array<{ id: string; full_name: string }>
 }
 
 export interface PublicPracticumItem {

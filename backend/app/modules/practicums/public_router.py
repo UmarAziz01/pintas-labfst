@@ -117,6 +117,10 @@ async def list_public_practicum_courses(
                 "org_unit_name": row["org_unit_name"],
                 "rooms": row["rooms"],
                 "supervisors": row["supervisors"],
+                "asprak": [
+                    {"id": item["id"], "full_name": item["full_name"]}
+                    for item in row.get("asprak") or []
+                ],
             }
             for row in rows
         ],

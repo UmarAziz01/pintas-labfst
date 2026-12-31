@@ -1164,6 +1164,7 @@ class LettersService:
             )
         elif request.scheduled_start:
             scheduled_time = request.scheduled_start.strftime("%H:%M")
+        practicum = await self._practicum_body_data(request, scheduled_time)
         return {
             "applicant_name": request.applicant_name,
             "applicant_id": request.applicant_id,
@@ -1176,7 +1177,7 @@ class LettersService:
             "ticket_letter_no": request.letter_no,
             "service_label": request.service_label,
             "service_code": request.service_code,
-            "room_name": room_name,
+            "room_name": room_name or practicum.get("practicum_room"),
             "scheduled_date": (
                 request.scheduled_date.isoformat() if request.scheduled_date else None
             ),
@@ -1195,6 +1196,58 @@ class LettersService:
             "approved_at": (
                 request.approved_at.isoformat() if request.approved_at else None
             ),
+            **(practicum),
+        }
+
+    async def _practicum_body_data(
+        self, request: Any, scheduled_time: str
+    ) -> dict[str, Any]:
+        """Data acara praktikum yang mengisi placeholder surat.
+
+        Pengajuan praktikum menyimpan id acara, kelas, dan daftar asprak
+        pilihan pemohon pada ``form_data``. Dari situ surat diisi dengan mata
+        kuliah, unit laboratorium, dan nama asprak yang mendampingi.
+        """
+        form_data = getattr(request, "form_data", None) or {}
+        course_id = form_data.get("praktikum_acara_id")
+        if not course_id:
+            return {}
+        try:
+            from app.modules.practicums.service import PracticumService
+
+            course = await PracticumService(self.db).get_course(
+                request.tenant_id, uuid.UUID(str(course_id))
+            )
+        except (ValueError, NotFoundError):
+            return {}
+
+        asprak = course.get("asprak") or []
+        chosen = form_data.get("asprak_praktikum") or []
+        chosen_names = [str(name) for name in chosen if str(name).strip()]
+        if not chosen_names:
+            chosen_names = [str(item.get("full_name")) for item in asprak]
+
+        schedule = ""
+        if request.scheduled_date:
+            schedule = request.scheduled_date.isoformat()
+            if scheduled_time:
+                schedule = f"{schedule}, {scheduled_time}"
+
+        return {
+            #: Mata kuliah — nama mapel yang dipakai acara ini.
+            "course": course.get("subject_name") or course.get("title"),
+            #: Kelas yang dipilih pemohon.
+            "class_name": form_data.get("kelas_praktikum"),
+            #: Nama unit laboratorium (mis. "Sistem Informasi Laboratory").
+            "laboratory": course.get("org_unit_name"),
+            #: Nama ruang yang dipakai acara ini.
+            "practicum_room": course.get("rooms")[0].get("name")
+            if course.get("rooms")
+            else None,
+            #: Asisten praktikum yang mendampingi acara.
+            "asprak_names": ", ".join(chosen_names) or None,
+            #: Jadwal lengkap praktikum — tanggal dan jam.
+            "schedule": schedule or None,
         }
 
     async def _service_request_item_rows(self, request: Any) -> list[dict[str, Any]]:

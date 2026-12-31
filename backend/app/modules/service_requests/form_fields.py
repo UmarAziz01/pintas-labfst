@@ -301,6 +301,16 @@ FIELD_DEFINITIONS: tuple[FieldDefinition, ...] = (
         required=True,
     ),
     FieldDefinition(
+        key="practicum_asprak",
+        block="practicum",
+        label="Asisten Praktikum (Asprak)",
+        description=(
+            "Asisten praktikum yang mendampingi acara ini. Pemohon boleh memilih "
+            "lebih dari satu asprak dari daftar yang sudah terdaftar di katalog."
+        ),
+        required=False,
+    ),
+    FieldDefinition(
         key="clearance_purpose",
         block="clearance",
         label="Keperluan Surat",

@@ -260,6 +260,8 @@ export function PublicServiceRequestForm({
   const [practicumClassChoice, setPracticumClassChoice] = useState<string | null>(null)
   const [practicumStartChoice, setPracticumStartChoice] = useState<string | null>(null)
   const [practicumRoomChoice, setPracticumRoomChoice] = useState<string | null>(null)
+  /** Id asprak yang dipilih pemohon — boleh lebih dari satu. */
+  const [practicumAsprakChoice, setPracticumAsprakChoice] = useState<string[]>([])
   const [scheduledEnd, setScheduledEnd] = useState("12:00")
   const [members, setMembers] = useState<MemberDraft[]>([])
   const [items, setItems] = useState<ItemDraft[]>([])
@@ -312,9 +314,24 @@ export function PublicServiceRequestForm({
     [selectedPracticumCourse],
   )
 
+  /** Asisten praktikum yang sudah terdaftar di acara terpilih. */
+  const practicumAsprakOptions = useMemo(
+    () => selectedPracticumCourse?.asprak ?? [],
+    [selectedPracticumCourse],
+  )
+
+  /** Nama asprak yang dipilih pemohon — dipakai untuk surat. */
+  const practicumAsprakNames = useMemo(
+    () =>
+      practicumAsprakOptions
+        .filter((asprak) => practicumAsprakChoice.includes(asprak.id))
+        .map((asprak) => asprak.full_name),
+    [practicumAsprakOptions, practicumAsprakChoice],
+  )
+
   /** Bawaan dari acara katalog — dipakai selama pemohon belum mengubahnya. */
   const defaultPracticumClass = selectedPracticumCourse?.class_names[0] ?? ""
-  const defaultPracticumStart = selectedPracticumCourse?.start_time ?? "09:00"
+  const defaultPracticumStart = selectedPracticumCourse?.start_time ?? "08:00"
   const defaultPracticumRoom = selectedPracticumCourse?.rooms[0]?.id ?? ""
 
   /** Nilai akhir isian — pilihan pemohon bila ada, selain itu bawaan katalog. */
@@ -1024,6 +1041,9 @@ export function PublicServiceRequestForm({
         ...(programStudi?.id ? { program_studi_id: programStudi.id } : {}),
         ...(practicumCourseId ? { praktikum_acara_id: practicumCourseId } : {}),
         ...(practicumClass ? { kelas_praktikum: practicumClass } : {}),
+        ...(practicumAsprakNames.length > 0
+          ? { asprak_praktikum: practicumAsprakNames }
+          : {}),
         ...(Object.keys(customAnswers).length > 0
           ? { custom_answers: customAnswers }
           : {}),
@@ -1357,6 +1377,7 @@ export function PublicServiceRequestForm({
                     setPracticumClassChoice(null)
                     setPracticumStartChoice(null)
                     setPracticumRoomChoice(null)
+                    setPracticumAsprakChoice([])
                   }}
                   options={practicumProgramOptions}
                   placeholder={
@@ -1380,6 +1401,7 @@ export function PublicServiceRequestForm({
                     setPracticumClassChoice(null)
                     setPracticumStartChoice(null)
                     setPracticumRoomChoice(null)
+                    setPracticumAsprakChoice([])
                   }}
                   options={practicumCourseOptions}
                   disabled={!practicumProgramId}
@@ -1416,6 +1438,38 @@ export function PublicServiceRequestForm({
                           onChange={() => setPracticumClassChoice(cls)}
                         />
                         <span className="font-medium">{cls}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </QuestionCard>)}
+
+{show("practicum_asprak") && (
+              <QuestionCard id="form-practicum-asprak" meta={meta("practicum_asprak")}>
+                {practicumAsprakOptions.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    Belum ada asisten praktikum yang terdaftar pada acara ini.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {practicumAsprakOptions.map((asprak) => (
+                      <label
+                        key={asprak.id}
+                        className="flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm has-checked:border-teal-600 has-checked:bg-teal-50"
+                      >
+                        <input
+                          type="checkbox"
+                          className="accent-teal-600"
+                          checked={practicumAsprakChoice.includes(asprak.id)}
+                          onChange={(e) =>
+                            setPracticumAsprakChoice((prev) =>
+                              e.target.checked
+                                ? [...prev, asprak.id]
+                                : prev.filter((id) => id !== asprak.id),
+                            )
+                          }
+                        />
+                        <span className="font-medium">{asprak.full_name}</span>
                       </label>
                     ))}
                   </div>

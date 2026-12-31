@@ -283,6 +283,15 @@ export const DEFAULT_FIELD_META: Record<
       "Kelas yang diampu acara tersebut. Pemohon hanya memilih satu kelas dari kelas yang tersedia di acara itu.",
     required: true,
   },
+  practicum_asprak: {
+    key: "practicum_asprak",
+    label: "Asisten Praktikum (Asprak)",
+    placeholder: "",
+    hint: "",
+    description:
+      "Asisten praktikum yang mendampingi acara ini. Pemohon boleh memilih lebih dari satu asprak dari daftar yang sudah terdaftar di katalog.",
+    required: false,
+  },
   clearance_purpose: {
     key: "clearance_purpose",
     label: "Keperluan Surat",
