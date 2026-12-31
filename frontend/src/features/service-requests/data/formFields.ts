@@ -274,6 +274,15 @@ export const DEFAULT_FIELD_META: Record<
     description: "Judul acara yang memuat modul dan alat/bahan praktikum.",
     required: true,
   },
+  practicum_class: {
+    key: "practicum_class",
+    label: "Kelas Praktikum",
+    placeholder: "",
+    hint: "",
+    description:
+      "Kelas yang diampu acara tersebut. Pemohon hanya memilih satu kelas dari kelas yang tersedia di acara itu.",
+    required: true,
+  },
   clearance_purpose: {
     key: "clearance_purpose",
     label: "Keperluan Surat",

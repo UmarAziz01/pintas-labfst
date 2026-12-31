@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.common.utils import generate_qr_token
 from app.modules.people.models import (
+    ASPRAK_ROLE_CODES,
     ASPRAK_STATUS_ACTIVE,
     CERTIFICATE_PREFIX,
     CERTIFICATE_SEGMENT,
@@ -168,23 +169,134 @@ class PeopleService:
         )
         return [serialize_asprak_profile(p, org_unit_name=name) for p, name in rows], total
 
+    # ------------------------------------------------------ asprak dari role
+
+    async def list_asprak_users(self, tenant_id: uuid.UUID) -> list[dict[str, Any]]:
+        """Daftar Asprak — diambil dari user yang memegang role Asprak.
+
+        Kolom ``asprak_profile_id`` terisi kalau user itu sudah punya baris
+        di direktori Asprak; kalau belum, profilnya dibuat otomatis saat
+        penugasan mata kuliah dicatat.
+        """
+        rows = await self.repo.list_asprak_users(tenant_id, ASPRAK_ROLE_CODES)
+        return [
+            {
+                "user_id": row["user_id"],
+                "full_name": row["full_name"],
+                "email": row["email"],
+                "nim": row["nim"],
+                "member_group": row["member_group"],
+                "role_codes": row["role_codes"],
+                "asprak_profile_id": row["asprak_profile_id"],
+            }
+            for row in rows
+        ]
+
+    async def resolve_profile_for_user(
+        self, tenant_id: uuid.UUID, user_id: uuid.UUID
+    ) -> AsprakProfile:
+        """Profil Asprak milik user — dibuat otomatis bila belum ada.
+
+        NIM diambil dari data anggota; kalau anggota belum punya NIM, kode
+        turunan dari id user dipakai supaya tetap unik per tenant.
+        """
+        existing = await self.repo.get_profile_by_user_id(tenant_id, user_id)
+        if existing is not None:
+            return existing
+
+        found = await self.repo.get_user_for_asprak(tenant_id, user_id)
+        if found is None:
+            raise NotFoundError("Pengguna tidak ditemukan pada tenant ini.")
+        user, member_profile = found
+
+        student_id = (member_profile.nim if member_profile else None) or (
+            f"ASPRAK-{str(user_id).split('-')[0].upper()}"
+        )
+        clash = await self.repo.get_profile_by_student_id(tenant_id, student_id)
+        if clash is not None:
+            raise ConflictError(
+                f"NIM {student_id} sudah dipakai Asprak lain di tenant ini."
+            )
+
+        profile = AsprakProfile(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            full_name=user.full_name,
+            student_id=student_id,
+            status=ASPRAK_STATUS_ACTIVE,
+            email=user.email,
+        )
+        self.db.add(profile)
+        await self.db.flush()
+        return profile
+
     # --------------------------------------------------- subject assignments
 
     async def create_subject_assignment(
         self, tenant_id: uuid.UUID, profile_id: uuid.UUID, payload: dict[str, Any]
     ) -> dict[str, Any]:
-        """Catat mata kuliah yang diampu Asprak."""
+        """Catat mata kuliah yang diampu Asprak.
+
+        ``practicum_course_id`` menautkan penugasan ke acara praktikum di
+        katalog; kode & nama mata kuliah otomatis diambil dari acara itu
+        kalau tidak diisi manual.
+        """
         profile = await self.repo.get_profile(tenant_id, profile_id)
         if profile is None:
             raise NotFoundError("Profil Asprak tidak ditemukan.")
+        return await self._create_subject_assignment(tenant_id, profile, payload)
 
-        subject_code = str(payload["subject_code"]).strip()
+    async def create_subject_assignment_for_user(
+        self, tenant_id: uuid.UUID, user_id: uuid.UUID, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Catat mata kuliah yang diampu user ber-role Asprak.
+
+        Profil Asprak dibuat otomatis bila user itu belum punya baris di
+        direktori, sehingga penugasan tetap bisa dicatat.
+        """
+        if not await self.repo.user_has_role(tenant_id, user_id, ASPRAK_ROLE_CODES):
+            raise BadRequestError("Pengguna ini tidak memegang role Asprak.")
+        profile = await self.resolve_profile_for_user(tenant_id, user_id)
+        return await self._create_subject_assignment(tenant_id, profile, payload)
+
+    async def _create_subject_assignment(
+        self, tenant_id: uuid.UUID, profile: AsprakProfile, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Buat penugasan mata kuliah untuk sebuah profil Asprak."""
+        profile_id = profile.id
+        course = None
+        course_id = payload.get("practicum_course_id")
+        subject = None
+        if course_id is not None:
+            course = await self.repo.get_practicum_course(tenant_id, course_id)
+            if course is None:
+                raise NotFoundError("Acara praktikum tidak ditemukan.")
+            subject = await self.repo.get_practicum_course_subject(tenant_id, course_id)
+
+        # Mata kuliah yang diampu = mata kuliah milik acara. Kalau acaranya belum
+        # punya mata kuliah, kode & judul acara dipakai supaya tetap terisi.
+        subject_code = str(
+            payload.get("subject_code")
+            or (subject[0] if subject and subject[0] else "")
+            or (course.code if course else "")
+        ).strip()
+        if not subject_code:
+            raise BadRequestError("Kode mata kuliah wajib diisi.")
+        subject_name = str(
+            payload.get("subject_name")
+            or (subject[1] if subject and subject[1] else "")
+            or (course.title if course else "")
+        ).strip()
+        if not subject_name:
+            raise BadRequestError("Nama mata kuliah wajib diisi.")
+
         academic_period = str(payload["academic_period"]).strip()
         existing = await self.repo.find_subject_assignment(
             tenant_id,
             asprak_profile_id=profile_id,
             subject_code=subject_code,
             academic_period=academic_period,
+            practicum_course_id=course.id if course else None,
         )
         if existing is not None:
             raise ConflictError(
@@ -194,8 +306,9 @@ class PeopleService:
         assignment = AsprakSubjectAssignment(
             tenant_id=tenant_id,
             asprak_profile_id=profile_id,
+            practicum_course_id=course.id if course else None,
             subject_code=subject_code,
-            subject_name=str(payload["subject_name"]).strip(),
+            subject_name=subject_name,
             class_name=payload.get("class_name"),
             academic_period=academic_period,
             is_active=bool(payload.get("is_active", True)),
@@ -210,6 +323,13 @@ class PeopleService:
         assignment = await self.repo.get_subject_assignment(tenant_id, assignment_id)
         if assignment is None:
             raise NotFoundError("Penugasan mata kuliah tidak ditemukan.")
+        if payload.get("practicum_course_id") is not None:
+            course = await self.repo.get_practicum_course(
+                tenant_id, payload["practicum_course_id"]
+            )
+            if course is None:
+                raise NotFoundError("Acara praktikum tidak ditemukan.")
+            assignment.practicum_course_id = course.id
         for field in (
             "subject_code",
             "subject_name",
@@ -250,7 +370,30 @@ class PeopleService:
             offset=(page - 1) * per_page,
             limit=per_page,
         )
-        return [serialize_subject_assignment(row) for row in rows], total
+        courses = await self.repo.practicum_course_info(
+            tenant_id,
+            [
+                row.practicum_course_id
+                for row in rows
+                if row.practicum_course_id is not None
+            ],
+        )
+        return [
+            serialize_subject_assignment(
+                row,
+                practicum_course_code=(
+                    courses[row.practicum_course_id][0]
+                    if row.practicum_course_id in courses
+                    else None
+                ),
+                practicum_course_title=(
+                    courses[row.practicum_course_id][1]
+                    if row.practicum_course_id in courses
+                    else None
+                ),
+            )
+            for row in rows
+        ], total
 
     # ------------------------------------------------------------ submissions
 

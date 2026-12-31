@@ -77,12 +77,20 @@ export const queryKeys = {
       ["practicums", tenantSlug, "list", filters ?? {}] as const,
     programs: (filters?: unknown, tenantSlug = getActiveTenantSlug()) =>
       ["practicums", tenantSlug, "programs", filters ?? {}] as const,
+    subjects: (filters?: unknown, tenantSlug = getActiveTenantSlug()) =>
+      ["practicums", tenantSlug, "subjects", filters ?? {}] as const,
+    nextCode: (studyProgramId: string | null, tenantSlug = getActiveTenantSlug()) =>
+      ["practicums", tenantSlug, "nextCode", studyProgramId] as const,
     modules: (courseId: string | null, tenantSlug = getActiveTenantSlug()) =>
       ["practicums", tenantSlug, "modules", courseId] as const,
     supervisorCandidates: (tenantSlug = getActiveTenantSlug()) =>
       ["practicums", tenantSlug, "supervisorCandidates"] as const,
     orgUnitCandidates: (tenantSlug = getActiveTenantSlug()) =>
       ["practicums", tenantSlug, "orgUnitCandidates"] as const,
+    classOptions: (studyProgramId: string | null, tenantSlug = getActiveTenantSlug()) =>
+      ["practicums", tenantSlug, "classOptions", studyProgramId] as const,
+    roomCandidates: (orgUnitId: string | null, tenantSlug = getActiveTenantSlug()) =>
+      ["practicums", tenantSlug, "roomCandidates", orgUnitId] as const,
   },
   lettering: {
     all: (tenantSlug = getActiveTenantSlug()) => ["lettering", tenantSlug] as const,

@@ -106,6 +106,21 @@ export interface PublicPracticumCourse {
   title: string
   study_program_id: string
   study_program_name: string | null
+  /** Kelas-kelas yang diampu acara ini; pemohon memilih satu. */
+  class_names: string[]
+  /** Jam mulai bawaan acara, format "HH:MM". */
+  start_time: string | null
+  /** Unit lab yang dipakai acara ini. */
+  org_unit_id: string | null
+  org_unit_name: string | null
+  /** Ruang lab yang dipakai acara ini. */
+  rooms: Array<{
+    id: string
+    code: string
+    name: string
+    capacity: number | null
+    room_type: string
+  }>
   supervisors: Array<{ id: string; full_name: string; email: string | null }>
 }
 

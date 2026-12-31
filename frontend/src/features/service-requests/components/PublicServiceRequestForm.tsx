@@ -248,13 +248,18 @@ export function PublicServiceRequestForm({
   const [verifierId, setVerifierId] = useState("")
   const [verifierName, setVerifierName] = useState("")
   const [verifierEmail, setVerifierEmail] = useState("")
-  const [roomId, setRoomId] = useState("")
   const [scheduledDate, setScheduledDate] = useState("")
   /** Program studi pemilik acara — menyaring dropdown judul praktikum. */
   const [practicumProgramId, setPracticumProgramId] = useState("")
   /** Judul acara praktikum yang dipilih pemohon. */
   const [practicumCourseId, setPracticumCourseId] = useState("")
-  const [scheduledStart, setScheduledStart] = useState("09:00")
+  /**
+   * Pilihan yang diubah pemohon sendiri. `null` berarti ikut bawaan dari
+   * acara katalog yang dipilih.
+   */
+  const [practicumClassChoice, setPracticumClassChoice] = useState<string | null>(null)
+  const [practicumStartChoice, setPracticumStartChoice] = useState<string | null>(null)
+  const [practicumRoomChoice, setPracticumRoomChoice] = useState<string | null>(null)
   const [scheduledEnd, setScheduledEnd] = useState("12:00")
   const [members, setMembers] = useState<MemberDraft[]>([])
   const [items, setItems] = useState<ItemDraft[]>([])
@@ -287,6 +292,35 @@ export function PublicServiceRequestForm({
   const practicumProgramsQ = usePublicPracticumPrograms()
   const practicumCoursesQ = usePublicPracticumCourses(practicumProgramId)
   const practicumModulesQ = usePublicPracticumModules(practicumCourseId)
+
+  /** Acara praktikum yang sedang dipilih pemohon. */
+  const selectedPracticumCourse = useMemo(
+    () =>
+      (practicumCoursesQ.data ?? []).find((c) => c.id === practicumCourseId) ?? null,
+    [practicumCoursesQ.data, practicumCourseId],
+  )
+
+  /** Kelas yang bisa dipilih pemohon — satu kelas dari kelas acara. */
+  const practicumClassOptions = useMemo(
+    () => selectedPracticumCourse?.class_names ?? [],
+    [selectedPracticumCourse],
+  )
+
+  /** Ruangan milik acara terpilih — jadi pilihan utama di form pengajuan. */
+  const practicumRoomOptions = useMemo(
+    () => selectedPracticumCourse?.rooms ?? [],
+    [selectedPracticumCourse],
+  )
+
+  /** Bawaan dari acara katalog — dipakai selama pemohon belum mengubahnya. */
+  const defaultPracticumClass = selectedPracticumCourse?.class_names[0] ?? ""
+  const defaultPracticumStart = selectedPracticumCourse?.start_time ?? "09:00"
+  const defaultPracticumRoom = selectedPracticumCourse?.rooms[0]?.id ?? ""
+
+  /** Nilai akhir isian — pilihan pemohon bila ada, selain itu bawaan katalog. */
+  const practicumClass = practicumClassChoice ?? defaultPracticumClass
+  const scheduledStart = practicumStartChoice ?? defaultPracticumStart
+  const roomId = practicumRoomChoice ?? defaultPracticumRoom
 
   /** Program studi asal mahasiswa — dipakai dropdown identitas pemohon. */
   const studyProgramsQ = usePublicStudyPrograms()
@@ -495,9 +529,9 @@ export function PublicServiceRequestForm({
     setVerifierId(prefill.verifier_user_id ?? "")
     setVerifierName(prefill.verifier_name ?? "")
     setVerifierEmail(prefill.verifier_email ?? "")
-    setRoomId(prefill.room_id ?? "")
+    setPracticumRoomChoice(prefill.room_id ?? "")
     setScheduledDate(prefill.scheduled_date ?? "")
-    setScheduledStart(prefill.scheduled_start ?? "09:00")
+    setPracticumStartChoice(prefill.scheduled_start ?? "09:00")
     setScheduledEnd(prefill.scheduled_end ?? "12:00")
     const purpose = prefill.form_data?.keperluan
     setClearancePurpose(typeof purpose === "string" ? purpose : "")
@@ -745,20 +779,30 @@ export function PublicServiceRequestForm({
   const isPracticum = selectedType?.code === "P" || selectedType?.code === "Z-P-EKS"
   const isClearance = selectedType?.code === "BL"
 
-  const roomOptions = useMemo(
-    () => [
+  const roomOptions = useMemo(() => {
+    // Ruangan milik acara praktikum terpilih didahulukan supaya jadi
+    // pilihan default; pemohon tetap boleh memilih ruang lain.
+    const preferred = practicumRoomOptions.map((r) => ({
+      value: r.id,
+      label: r.name,
+      description: `${r.code} • ${r.room_type}`,
+    }))
+    const rest = (roomsQ.data ?? [])
+      .filter((r) => !practicumRoomOptions.some((pr) => pr.id === r.id))
+      .map((r) => ({
+        value: r.id,
+        label: r.name,
+        description: `${r.code} • ${r.room_type}`,
+      }))
+    return [
       {
         value: "",
         label: isFieldActivity ? "Lapangan / Outdoor" : "Tanpa ruang",
       },
-      ...(roomsQ.data ?? []).map((r) => ({
-        value: r.id,
-        label: r.name,
-        description: `${r.code} • ${r.room_type}`,
-      })),
-    ],
-    [roomsQ.data, isFieldActivity],
-  )
+      ...preferred,
+      ...rest,
+    ]
+  }, [roomsQ.data, isFieldActivity, practicumRoomOptions])
 
   const assetOptions = useMemo(
     () =>
@@ -978,6 +1022,8 @@ export function PublicServiceRequestForm({
         ...(clearancePurpose ? { keperluan: clearancePurpose } : {}),
         ...(programStudi?.name ? { program_studi: programStudi.name } : {}),
         ...(programStudi?.id ? { program_studi_id: programStudi.id } : {}),
+        ...(practicumCourseId ? { praktikum_acara_id: practicumCourseId } : {}),
+        ...(practicumClass ? { kelas_praktikum: practicumClass } : {}),
         ...(Object.keys(customAnswers).length > 0
           ? { custom_answers: customAnswers }
           : {}),
@@ -1308,6 +1354,9 @@ export function PublicServiceRequestForm({
                   onChange={(v) => {
                     setPracticumProgramId(v)
                     setPracticumCourseId("")
+                    setPracticumClassChoice(null)
+                    setPracticumStartChoice(null)
+                    setPracticumRoomChoice(null)
                   }}
                   options={practicumProgramOptions}
                   placeholder={
@@ -1324,7 +1373,14 @@ export function PublicServiceRequestForm({
                   id="form-practicum-course"
                   size="lg"
                   value={practicumCourseId}
-                  onChange={setPracticumCourseId}
+                  onChange={(v) => {
+                    setPracticumCourseId(v)
+                    // Bawaan katalog ikut berganti; pilihan manual lama
+                    // dibuang supaya pemohon memakai nilai bawaan yang baru.
+                    setPracticumClassChoice(null)
+                    setPracticumStartChoice(null)
+                    setPracticumRoomChoice(null)
+                  }}
                   options={practicumCourseOptions}
                   disabled={!practicumProgramId}
                   placeholder={
@@ -1335,6 +1391,35 @@ export function PublicServiceRequestForm({
                         : "Pilih judul acara"
                   }
                 />
+              </QuestionCard>)}
+
+{show("practicum_class") && (
+              <QuestionCard id="form-practicum-class" meta={meta("practicum_class")}>
+                {practicumClassOptions.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    Pilih judul acara praktikum dahulu untuk melihat kelas yang
+                    tersedia.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {practicumClassOptions.map((cls) => (
+                      <label
+                        key={cls}
+                        className="flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm has-checked:border-teal-600 has-checked:bg-teal-50"
+                      >
+                        <input
+                          type="radio"
+                          name="form-practicum-class"
+                          className="accent-teal-600"
+                          value={cls}
+                          checked={practicumClass === cls}
+                          onChange={() => setPracticumClassChoice(cls)}
+                        />
+                        <span className="font-medium">{cls}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
               </QuestionCard>)}
 
           </div>
@@ -1415,7 +1500,7 @@ export function PublicServiceRequestForm({
                   id="form-room"
                   size="lg"
                   value={roomId}
-                  onChange={setRoomId}
+                  onChange={setPracticumRoomChoice}
                   options={roomOptions}
                 />
               </QuestionCard>)}
@@ -1450,7 +1535,7 @@ export function PublicServiceRequestForm({
                     id="form-time-start"
                     type="time"
                     value={scheduledStart}
-                    onChange={(e) => setScheduledStart(e.target.value)}
+                    onChange={(e) => setPracticumStartChoice(e.target.value)}
                     aria-label={meta("time_start").label}
                     required={meta("time_start").required}
                     className={FIELD}

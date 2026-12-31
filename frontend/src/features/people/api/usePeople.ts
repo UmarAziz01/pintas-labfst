@@ -82,11 +82,26 @@ export interface AsprakProfile {
   updated_at: string | null
 }
 
+/** Pengguna yang memegang role Asprak — sumber daftar Asprak di katalog. */
+export interface AsprakUser {
+  user_id: string
+  full_name: string
+  email: string | null
+  nim: string | null
+  member_group: string | null
+  role_codes: string[]
+  /** Terisi kalau user ini sudah punya baris di direktori Asprak. */
+  asprak_profile_id: string | null
+}
+
 /** Penugasan mata kuliah yang diampu sebuah Asprak. */
 export interface SubjectAssignment {
   id: string
   tenant_id: string
   asprak_profile_id: string
+  practicum_course_id: string | null
+  practicum_course_code: string | null
+  practicum_course_title: string | null
   subject_code: string
   subject_name: string
   class_name: string | null
@@ -256,8 +271,10 @@ export interface AsprakInput {
 }
 
 export interface SubjectAssignmentInput {
-  subject_code: string
-  subject_name: string
+  /** Boleh kosong kalau `practicum_course_id` diisi — server mengisinya. */
+  subject_code?: string
+  subject_name?: string
+  practicum_course_id?: string | null
   class_name?: string | null
   academic_period: string
   is_active?: boolean
@@ -308,6 +325,8 @@ const peopleKeys = {
     ["people", tenantSlug, "asprak", "list", filters] as const,
   asprakDetail: (tenantSlug: string, id: string | null) =>
     ["people", tenantSlug, "asprak", "detail", id] as const,
+  asprakUsers: (tenantSlug: string) =>
+    ["people", tenantSlug, "asprakUsers"] as const,
   subjectAssignments: (tenantSlug: string, filters: SubjectAssignmentFilters) =>
     ["people", tenantSlug, "subjectAssignments", filters] as const,
   submissions: (tenantSlug: string, filters: SubmissionFilters) =>
@@ -355,6 +374,14 @@ export function useAsprakProfiles(filters: AsprakFilters = {}) {
       const resp = await apiClient.get("/people/asprak", { params })
       return { items: unwrap<AsprakProfile[]>(resp), meta: readMeta(resp) }
     },
+  })
+}
+
+/** Daftar Asprak dari user yang memegang role Asprak. */
+export function useAsprakUsers() {
+  return useQuery({
+    queryKey: peopleKeys.asprakUsers(tenantSlug()),
+    queryFn: async () => unwrap<AsprakUser[]>(await apiClient.get("/people/asprak-users")),
   })
 }
 
@@ -440,6 +467,26 @@ export function useCreateSubjectAssignment() {
     }) =>
       unwrap<SubjectAssignment>(
         await apiClient.post(`/people/asprak/${asprakProfileId}/subject-assignments`, input),
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: peopleKeys.all(tenantSlug()) })
+    },
+  })
+}
+
+/** Catat penugasan mata kuliah untuk user ber-role Asprak. */
+export function useCreateSubjectAssignmentForUser() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      userId,
+      input,
+    }: {
+      userId: string
+      input: SubjectAssignmentInput
+    }) =>
+      unwrap<SubjectAssignment>(
+        await apiClient.post(`/people/asprak-users/${userId}/subject-assignments`, input),
       ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: peopleKeys.all(tenantSlug()) })

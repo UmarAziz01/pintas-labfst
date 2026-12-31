@@ -291,6 +291,16 @@ FIELD_DEFINITIONS: tuple[FieldDefinition, ...] = (
         required=True,
     ),
     FieldDefinition(
+        key="practicum_class",
+        block="practicum",
+        label="Kelas Praktikum",
+        description=(
+            "Kelas yang diampu acara tersebut. Pemohon hanya memilih satu kelas "
+            "dari kelas yang tersedia di acara itu."
+        ),
+        required=True,
+    ),
+    FieldDefinition(
         key="clearance_purpose",
         block="clearance",
         label="Keperluan Surat",

@@ -108,6 +108,14 @@ async def list_public_practicum_courses(
                 "title": row["title"],
                 "study_program_id": row["study_program_id"],
                 "study_program_name": row["study_program_name"],
+                "subject_id": row["subject_id"],
+                "subject_name": row["subject_name"],
+                "class_name": row["class_name"],
+                "class_names": row["class_names"],
+                "start_time": row["start_time"],
+                "org_unit_id": row["org_unit_id"],
+                "org_unit_name": row["org_unit_name"],
+                "rooms": row["rooms"],
                 "supervisors": row["supervisors"],
             }
             for row in rows

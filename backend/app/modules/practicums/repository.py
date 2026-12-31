@@ -6,16 +6,21 @@ from typing import Any
 from sqlalchemy import distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.lettering.models import LetterCounter
 from app.modules.org_units.models import OrgUnit
+from app.modules.people.models import AsprakProfile, AsprakSubjectAssignment
 from app.modules.practicums.models import (
     PracticumCourse,
+    PracticumCourseRoom,
     PracticumCourseSupervisor,
     PracticumModule,
     PracticumModuleFile,
     PracticumModuleItem,
+    PracticumSubject,
     StudyProgram,
     StudyProgramOrgUnit,
 )
+from app.modules.rooms.models import Room
 from app.modules.storage.models import StorageObject
 from app.modules.users.models import User
 
@@ -188,6 +193,379 @@ class PracticumRepository:
         )
         return list((await self.db.execute(stmt)).all())
 
+    # ---------------------------------------------------------------- subject
+
+    async def list_subjects(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        study_program_id: uuid.UUID | None = None,
+        is_active: bool | None = True,
+        search: str | None = None,
+    ) -> list[tuple[PracticumSubject, str | None, str | None]]:
+        """Daftar mata kuliah praktikum: (subject, nama prodi, kode prodi)."""
+        filters = [
+            PracticumSubject.tenant_id == tenant_id,
+            PracticumSubject.deleted_at.is_(None),
+        ]
+        if study_program_id is not None:
+            filters.append(PracticumSubject.study_program_id == study_program_id)
+        if is_active is not None:
+            filters.append(PracticumSubject.is_active.is_(is_active))
+        if search:
+            pattern = f"%{search.lower()}%"
+            filters.append(
+                func.lower(PracticumSubject.name).like(pattern)
+                | func.lower(PracticumSubject.code).like(pattern)
+            )
+        stmt = (
+            select(PracticumSubject, StudyProgram.name, StudyProgram.code)
+            .join(StudyProgram, StudyProgram.id == PracticumSubject.study_program_id)
+            .where(*filters)
+            .order_by(StudyProgram.name, PracticumSubject.name)
+        )
+        return list((await self.db.execute(stmt)).all())
+
+    async def get_subject(
+        self, tenant_id: uuid.UUID, subject_id: uuid.UUID
+    ) -> tuple[PracticumSubject, str | None, str | None] | None:
+        stmt = (
+            select(PracticumSubject, StudyProgram.name, StudyProgram.code)
+            .join(StudyProgram, StudyProgram.id == PracticumSubject.study_program_id)
+            .where(
+                PracticumSubject.id == subject_id,
+                PracticumSubject.tenant_id == tenant_id,
+                PracticumSubject.deleted_at.is_(None),
+            )
+        )
+        return (await self.db.execute(stmt)).one_or_none()
+
+    async def get_subject_by_code(
+        self, tenant_id: uuid.UUID, study_program_id: uuid.UUID, code: str
+    ) -> PracticumSubject | None:
+        stmt = select(PracticumSubject).where(
+            PracticumSubject.tenant_id == tenant_id,
+            PracticumSubject.study_program_id == study_program_id,
+            func.lower(PracticumSubject.code) == code.strip().lower(),
+            PracticumSubject.deleted_at.is_(None),
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def count_courses_in_subject(
+        self, tenant_id: uuid.UUID, subject_id: uuid.UUID
+    ) -> int:
+        stmt = select(func.count()).select_from(PracticumCourse).where(
+            PracticumCourse.tenant_id == tenant_id,
+            PracticumCourse.subject_id == subject_id,
+            PracticumCourse.deleted_at.is_(None),
+        )
+        return int((await self.db.execute(stmt)).scalar_one())
+
+    async def course_counts_by_subject(
+        self, tenant_id: uuid.UUID, subject_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, int]:
+        if not subject_ids:
+            return {}
+        stmt = (
+            select(PracticumCourse.subject_id, func.count())
+            .where(
+                PracticumCourse.tenant_id == tenant_id,
+                PracticumCourse.subject_id.in_(subject_ids),
+                PracticumCourse.deleted_at.is_(None),
+            )
+            .group_by(PracticumCourse.subject_id)
+        )
+        return {
+            subject_id: int(count)
+            for subject_id, count in (await self.db.execute(stmt)).all()
+        }
+
+    async def asprak_by_course(
+        self, tenant_id: uuid.UUID, course_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, list[dict[str, Any]]]:
+        """Peta course_id → Asprak yang mengampu acara tersebut."""
+        if not course_ids:
+            return {}
+        stmt = (
+            select(
+                AsprakSubjectAssignment.practicum_course_id,
+                AsprakSubjectAssignment.id,
+                AsprakProfile.id,
+                AsprakProfile.full_name,
+                AsprakProfile.student_id,
+                AsprakSubjectAssignment.class_name,
+                AsprakSubjectAssignment.academic_period,
+            )
+            .join(AsprakProfile, AsprakProfile.id == AsprakSubjectAssignment.asprak_profile_id)
+            .where(
+                AsprakSubjectAssignment.tenant_id == tenant_id,
+                AsprakSubjectAssignment.practicum_course_id.in_(course_ids),
+                AsprakSubjectAssignment.deleted_at.is_(None),
+                AsprakSubjectAssignment.is_active.is_(True),
+                AsprakProfile.deleted_at.is_(None),
+            )
+            .order_by(AsprakProfile.full_name)
+        )
+        result: dict[uuid.UUID, list[dict[str, Any]]] = {}
+        for (
+            course_id,
+            assignment_id,
+            profile_id,
+            full_name,
+            student_id,
+            class_name,
+            period,
+        ) in (await self.db.execute(stmt)).all():
+            result.setdefault(course_id, []).append(
+                {
+                    "assignment_id": str(assignment_id),
+                    "id": str(profile_id),
+                    "full_name": full_name,
+                    "student_id": student_id,
+                    "class_name": class_name,
+                    "academic_period": period,
+                }
+            )
+        return result
+
+    # ----------------------------------------------------------------- rooms
+
+    async def rooms_by_course(
+        self, tenant_id: uuid.UUID, course_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, list[dict[str, Any]]]:
+        """Peta course_id → ruang lab yang dipakai acara tersebut."""
+        if not course_ids:
+            return {}
+        stmt = (
+            select(
+                PracticumCourseRoom.course_id,
+                Room.id,
+                Room.code,
+                Room.name,
+                Room.capacity,
+                Room.room_type,
+            )
+            .join(Room, Room.id == PracticumCourseRoom.room_id)
+            .where(
+                PracticumCourseRoom.tenant_id == tenant_id,
+                PracticumCourseRoom.course_id.in_(course_ids),
+                Room.tenant_id == tenant_id,
+                Room.deleted_at.is_(None),
+            )
+            .order_by(Room.name)
+        )
+        result: dict[uuid.UUID, list[dict[str, Any]]] = {}
+        for course_id, room_id, code, name, capacity, room_type in (
+            (await self.db.execute(stmt)).all()
+        ):
+            result.setdefault(course_id, []).append(
+                {
+                    "id": str(room_id),
+                    "code": code,
+                    "name": name,
+                    "capacity": capacity,
+                    "room_type": room_type,
+                }
+            )
+        return result
+
+    async def replace_rooms(
+        self, tenant_id: uuid.UUID, course_id: uuid.UUID, room_ids: list[uuid.UUID]
+    ) -> None:
+        """Ganti daftar ruang lab yang dipakai sebuah acara."""
+        existing = select(PracticumCourseRoom).where(
+            PracticumCourseRoom.tenant_id == tenant_id,
+            PracticumCourseRoom.course_id == course_id,
+        )
+        for row in (await self.db.execute(existing)).scalars().all():
+            await self.db.delete(row)
+        await self.db.flush()
+
+        for room_id in dict.fromkeys(room_ids):
+            self.db.add(
+                PracticumCourseRoom(
+                    tenant_id=tenant_id,
+                    course_id=course_id,
+                    room_id=room_id,
+                )
+            )
+        await self.db.flush()
+
+    async def list_rooms(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        org_unit_id: uuid.UUID | None = None,
+        search: str | None = None,
+    ) -> list[tuple[uuid.UUID, uuid.UUID, str, str, int | None, str]]:
+        """Daftar ruang lab, opsional dibatasi ke satu unit lab."""
+        filters = [
+            Room.tenant_id == tenant_id,
+            Room.deleted_at.is_(None),
+            Room.is_active.is_(True),
+        ]
+        if org_unit_id is not None:
+            filters.append(Room.org_unit_id == org_unit_id)
+        if search:
+            pattern = f"%{search.strip().lower()}%"
+            filters.append(
+                func.lower(Room.name).like(pattern)
+                | func.lower(Room.code).like(pattern)
+            )
+        stmt = (
+            select(Room.id, Room.org_unit_id, Room.code, Room.name, Room.capacity, Room.room_type)
+            .where(*filters)
+            .order_by(Room.name)
+        )
+        return list((await self.db.execute(stmt)).all())
+
+    async def room_ids_for_courses(
+        self, tenant_id: uuid.UUID, course_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, list[uuid.UUID]]:
+        """Peta course_id → daftar id ruang yang dipakai."""
+        if not course_ids:
+            return {}
+        stmt = select(
+            PracticumCourseRoom.course_id, PracticumCourseRoom.room_id
+        ).where(
+            PracticumCourseRoom.tenant_id == tenant_id,
+            PracticumCourseRoom.course_id.in_(course_ids),
+        )
+        result: dict[uuid.UUID, list[uuid.UUID]] = {}
+        for course_id, room_id in (await self.db.execute(stmt)).all():
+            result.setdefault(course_id, []).append(room_id)
+        return result
+
+    async def org_unit_names(
+        self, tenant_id: uuid.UUID, unit_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, str]:
+        """Peta id org unit → nama unit."""
+        if not unit_ids:
+            return {}
+        stmt = select(OrgUnit.id, OrgUnit.name).where(
+            OrgUnit.tenant_id == tenant_id,
+            OrgUnit.id.in_(unit_ids),
+            OrgUnit.deleted_at.is_(None),
+        )
+        return {unit_id: name for unit_id, name in (await self.db.execute(stmt)).all()}
+
+    # ---------------------------------------------------------- class options
+
+    async def class_options(
+        self, tenant_id: uuid.UUID, *, study_program_id: uuid.UUID | None = None
+    ) -> list[str]:
+        """Daftar kelas yang sudah terpakai pada data praktikum tenant ini.
+
+        Sumbernya adalah kelas pada penugasan Asprak dan pada profil Asprak,
+        jadi pilihan radio di form mengikuti data yang benar-benar dipakai.
+        """
+        filters = [
+            AsprakSubjectAssignment.tenant_id == tenant_id,
+            AsprakSubjectAssignment.deleted_at.is_(None),
+            AsprakSubjectAssignment.class_name.isnot(None),
+        ]
+        assignment_stmt = (
+            select(distinct(AsprakSubjectAssignment.class_name))
+            .join(
+                PracticumCourse,
+                PracticumCourse.id == AsprakSubjectAssignment.practicum_course_id,
+            )
+            .where(*filters)
+        )
+        profile_stmt = (
+            select(distinct(AsprakProfile.class_name))
+            .join(
+                AsprakSubjectAssignment,
+                AsprakSubjectAssignment.asprak_profile_id == AsprakProfile.id,
+            )
+            .join(
+                PracticumCourse,
+                PracticumCourse.id == AsprakSubjectAssignment.practicum_course_id,
+            )
+            .where(
+                AsprakProfile.tenant_id == tenant_id,
+                AsprakProfile.deleted_at.is_(None),
+                AsprakProfile.class_name.isnot(None),
+                *filters,
+            )
+        )
+        if study_program_id is not None:
+            assignment_stmt = assignment_stmt.where(
+                PracticumCourse.study_program_id == study_program_id
+            )
+            profile_stmt = profile_stmt.where(
+                PracticumCourse.study_program_id == study_program_id
+            )
+
+        rows = (await self.db.execute(assignment_stmt)).scalars().all()
+        rows += (await self.db.execute(profile_stmt)).scalars().all()
+        names = {str(row).strip() for row in rows if str(row).strip()}
+
+        # Kelas yang dipakai pada acara praktikum juga jadi pilihan yang sah.
+        course_stmt = select(PracticumCourse.class_names).where(
+            PracticumCourse.tenant_id == tenant_id,
+            PracticumCourse.deleted_at.is_(None),
+        )
+        if study_program_id is not None:
+            course_stmt = course_stmt.where(
+                PracticumCourse.study_program_id == study_program_id
+            )
+        for (values,) in (await self.db.execute(course_stmt)).all():
+            for value in values or []:
+                name = str(value).strip()
+                if name:
+                    names.add(name)
+
+        return sorted(names)
+
+    # --------------------------------------------------------------- counter
+
+    async def peek_number(
+        self, tenant_id: uuid.UUID, scope_key: str, period_key: str
+    ) -> int:
+        """Pratinjau nomor urut berikutnya tanpa mengubah counter."""
+        counter = await self._get_counter(tenant_id, scope_key, period_key)
+        return (counter.last_number + 1) if counter is not None else 1
+
+    async def allocate_number(
+        self, tenant_id: uuid.UUID, scope_key: str, period_key: str
+    ) -> int:
+        """Alokasikan nomor urut berikutnya secara atomik.
+
+        Baris counter dikunci ``SELECT ... FOR UPDATE`` supaya dua request
+        paralel tidak pernah mendapat nomor yang sama.
+        """
+        counter = await self._get_counter(tenant_id, scope_key, period_key)
+        if counter is None:
+            counter = LetterCounter(
+                tenant_id=tenant_id,
+                scope_key=scope_key,
+                period_key=period_key,
+                last_number=0,
+            )
+            self.db.add(counter)
+            await self.db.flush()
+
+        locked = await self.db.execute(
+            select(LetterCounter)
+            .where(LetterCounter.id == counter.id)
+            .with_for_update()
+        )
+        row = locked.scalar_one()
+        row.last_number += 1
+        await self.db.flush()
+        return row.last_number
+
+    async def _get_counter(
+        self, tenant_id: uuid.UUID, scope_key: str, period_key: str
+    ) -> LetterCounter | None:
+        stmt = select(LetterCounter).where(
+            LetterCounter.tenant_id == tenant_id,
+            LetterCounter.scope_key == scope_key,
+            LetterCounter.period_key == period_key,
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
     # ---------------------------------------------------------------- course
 
     async def list_courses(
@@ -195,18 +573,21 @@ class PracticumRepository:
         tenant_id: uuid.UUID,
         *,
         study_program_id: uuid.UUID | None = None,
+        subject_id: uuid.UUID | None = None,
         scope: str | None = None,
         is_active: bool | None = True,
         search: str | None = None,
         limit: int = 50,
         offset: int = 0,
-    ) -> tuple[list[tuple[PracticumCourse, str | None, str | None]], int]:
+    ) -> tuple[list[tuple[PracticumCourse, str | None, str | None, str | None, str | None]], int]:
         filters = [
             PracticumCourse.tenant_id == tenant_id,
             PracticumCourse.deleted_at.is_(None),
         ]
         if study_program_id is not None:
             filters.append(PracticumCourse.study_program_id == study_program_id)
+        if subject_id is not None:
+            filters.append(PracticumCourse.subject_id == subject_id)
         if scope is not None:
             filters.append(StudyProgram.scope == scope)
         if is_active is not None:
@@ -216,6 +597,7 @@ class PracticumRepository:
             filters.append(
                 func.lower(PracticumCourse.title).like(pattern)
                 | func.lower(PracticumCourse.code).like(pattern)
+                | func.lower(PracticumSubject.name).like(pattern)
             )
 
         join_clause = StudyProgram.id == PracticumCourse.study_program_id
@@ -223,15 +605,23 @@ class PracticumRepository:
             select(func.count())
             .select_from(PracticumCourse)
             .join(StudyProgram, join_clause)
+            .outerjoin(PracticumSubject, PracticumSubject.id == PracticumCourse.subject_id)
             .where(*filters)
         )
         total = int((await self.db.execute(total_stmt)).scalar_one())
 
         stmt = (
-            select(PracticumCourse, StudyProgram.name, StudyProgram.code)
+            select(
+                PracticumCourse,
+                StudyProgram.name,
+                StudyProgram.code,
+                PracticumSubject.name,
+                PracticumSubject.code,
+            )
             .join(StudyProgram, join_clause)
+            .outerjoin(PracticumSubject, PracticumSubject.id == PracticumCourse.subject_id)
             .where(*filters)
-            .order_by(PracticumCourse.title)
+            .order_by(StudyProgram.name, PracticumSubject.name, PracticumCourse.title)
             .limit(limit)
             .offset(offset)
         )
@@ -240,10 +630,17 @@ class PracticumRepository:
 
     async def get_course(
         self, tenant_id: uuid.UUID, course_id: uuid.UUID
-    ) -> tuple[PracticumCourse, str | None, str | None] | None:
+    ) -> tuple[PracticumCourse, str | None, str | None, str | None, str | None] | None:
         stmt = (
-            select(PracticumCourse, StudyProgram.name, StudyProgram.code)
+            select(
+                PracticumCourse,
+                StudyProgram.name,
+                StudyProgram.code,
+                PracticumSubject.name,
+                PracticumSubject.code,
+            )
             .join(StudyProgram, StudyProgram.id == PracticumCourse.study_program_id)
+            .outerjoin(PracticumSubject, PracticumSubject.id == PracticumCourse.subject_id)
             .where(
                 PracticumCourse.id == course_id,
                 PracticumCourse.tenant_id == tenant_id,

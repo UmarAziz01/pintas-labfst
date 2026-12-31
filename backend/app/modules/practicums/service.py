@@ -22,6 +22,8 @@ from app.common.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.modules.assets.repository import AssetRepository
 from app.modules.org_units.models import OrgUnit
 from app.modules.practicums.models import (
+    DEFAULT_PRACTICUM_CLASSES,
+    DEFAULT_PRACTICUM_START_TIME,
     ORG_UNIT_LINKABLE_TYPES,
     PRACTICUM_ITEM_TYPE_DEFAULT,
     STUDY_PROGRAM_SCOPE_STUDENT,
@@ -29,16 +31,50 @@ from app.modules.practicums.models import (
     PracticumModule,
     PracticumModuleFile,
     PracticumModuleItem,
+    PracticumSubject,
     StudyProgram,
     serialize_practicum_course,
     serialize_practicum_module,
     serialize_practicum_module_item,
+    serialize_practicum_subject,
     serialize_study_program,
 )
 from app.modules.practicums.repository import PracticumRepository
+from app.modules.rooms.models import Room
 from app.modules.storage.repository import StorageRepository
 from app.modules.users.models import TenantMember
 from app.modules.users.nim import FST_STUDY_PROGRAMS
+
+#: Scope key counter untuk penomoran kode acara praktikum.
+COURSE_CODE_SCOPE = "practicum-course"
+#: Prefix kode acara praktikum, mis. ``PRAK-SI-01``.
+COURSE_CODE_PREFIX = "PRAK"
+
+
+def _as_uuid(value: Any) -> uuid.UUID | None:
+    """Normalisasi id yang datang dari payload JSON menjadi UUID."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(str(value))
+
+
+def _clean_class_names(values: list[Any]) -> list[str]:
+    """Bersihkan daftar kelas praktikum dari payload JSON."""
+    cleaned: list[str] = []
+    for item in values:
+        name = str(item or "").strip()
+        if name and name not in cleaned:
+            cleaned.append(name)
+    return cleaned
+
+
+def _program_short_code(program_code: str) -> str:
+    """Bagian singkat kode prodi untuk kode acara, mis. ``LAB-SI`` → ``SI``."""
+    tail = program_code.strip().upper().split("-")[-1]
+    cleaned = "".join(char for char in tail if char.isalnum())
+    return cleaned or program_code.strip().upper()
 
 
 class PracticumService:
@@ -121,6 +157,46 @@ class PracticumService:
         return [
             {"id": str(unit_id), "code": code, "name": name, "type": unit_type}
             for unit_id, code, name, unit_type in rows
+        ]
+
+    async def list_class_options(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        study_program_id: uuid.UUID | None = None,
+    ) -> list[dict[str, Any]]:
+        """Pilihan kelas praktikum.
+
+        Kelas yang sudah terpakai pada data tenant didahulukan; kalau belum
+        ada, dipakai kelas bawaan A–D supaya form tetap bisa diisi.
+        """
+        used = await self.repo.class_options(
+            tenant_id, study_program_id=study_program_id
+        )
+        labels = list(dict.fromkeys([*used, *DEFAULT_PRACTICUM_CLASSES]))
+        return [{"value": label, "label": label, "used": label in used} for label in labels]
+
+    async def list_room_candidates(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        org_unit_id: uuid.UUID | None = None,
+        search: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Ruang lab yang bisa dipakai, difilter dengan unit lab terpilih."""
+        rows = await self.repo.list_rooms(
+            tenant_id, org_unit_id=org_unit_id, search=search
+        )
+        return [
+            {
+                "id": str(room_id),
+                "org_unit_id": str(unit_id),
+                "code": code,
+                "name": name,
+                "capacity": capacity,
+                "room_type": room_type,
+            }
+            for room_id, unit_id, code, name, capacity, room_type in rows
         ]
 
     async def get_study_program(
@@ -217,13 +293,160 @@ class PracticumService:
         await self.db.flush()
         return {"id": str(program.id), "deleted": True}
 
+    # ---------------------------------------------------------------- subject
+
+    async def list_subjects(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        study_program_id: uuid.UUID | None = None,
+        is_active: bool | None = True,
+        search: str | None = None,
+    ) -> list[dict[str, Any]]:
+        rows = await self.repo.list_subjects(
+            tenant_id,
+            study_program_id=study_program_id,
+            is_active=is_active,
+            search=search,
+        )
+        counts = await self.repo.course_counts_by_subject(
+            tenant_id, [subject.id for subject, _name, _code in rows]
+        )
+        return [
+            serialize_practicum_subject(
+                subject,
+                study_program_name=name,
+                study_program_code=code,
+                course_count=counts.get(subject.id, 0),
+            )
+            for subject, name, code in rows
+        ]
+
+    async def create_subject(
+        self,
+        tenant_id: uuid.UUID,
+        payload: dict[str, Any],
+        current_user: CurrentUser,
+    ) -> dict[str, Any]:
+        program_id = payload["study_program_id"]
+        program = await self.repo.get_study_program(tenant_id, program_id)
+        if program is None:
+            raise NotFoundError("Program studi tidak ditemukan.")
+
+        name = payload["name"].strip()
+        if not name:
+            raise BadRequestError("Nama mata kuliah wajib diisi.")
+
+        code = (payload.get("code") or "").strip() or None
+        if code and await self.repo.get_subject_by_code(tenant_id, program.id, code):
+            raise ConflictError(
+                f"Mata kuliah dengan kode '{code}' sudah ada di program studi ini."
+            )
+
+        subject = PracticumSubject(
+            tenant_id=tenant_id,
+            study_program_id=program.id,
+            code=code,
+            name=name,
+            description=(payload.get("description") or "").strip() or None,
+            is_active=payload.get("is_active", True),
+            created_by=self._actor_id(current_user),
+        )
+        self.db.add(subject)
+        await self.db.flush()
+        return await self.get_subject(tenant_id, subject.id)
+
+    async def get_subject(self, tenant_id: uuid.UUID, subject_id: uuid.UUID) -> dict[str, Any]:
+        row = await self.repo.get_subject(tenant_id, subject_id)
+        if row is None:
+            raise NotFoundError("Mata kuliah tidak ditemukan.")
+        subject, program_name, program_code = row
+        course_count = await self.repo.count_courses_in_subject(tenant_id, subject.id)
+        return serialize_practicum_subject(
+            subject,
+            study_program_name=program_name,
+            study_program_code=program_code,
+            course_count=course_count,
+        )
+
+    async def update_subject(
+        self, tenant_id: uuid.UUID, subject_id: uuid.UUID, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        row = await self.repo.get_subject(tenant_id, subject_id)
+        if row is None:
+            raise NotFoundError("Mata kuliah tidak ditemukan.")
+        subject, _program_name, _program_code = row
+
+        if payload.get("study_program_id") is not None:
+            program = await self.repo.get_study_program(tenant_id, payload["study_program_id"])
+            if program is None:
+                raise NotFoundError("Program studi tidak ditemukan.")
+            subject.study_program_id = program.id
+
+        if payload.get("code") is not None:
+            code = payload["code"].strip() or None
+            if code:
+                duplicate = await self.repo.get_subject_by_code(
+                    tenant_id, subject.study_program_id, code
+                )
+                if duplicate is not None and duplicate.id != subject.id:
+                    raise ConflictError(
+                        f"Mata kuliah dengan kode '{code}' sudah ada di program studi ini."
+                    )
+            subject.code = code
+
+        if payload.get("name") is not None:
+            name = payload["name"].strip()
+            if not name:
+                raise BadRequestError("Nama mata kuliah wajib diisi.")
+            subject.name = name
+        if "description" in payload:
+            subject.description = payload["description"] or None
+        if payload.get("is_active") is not None:
+            subject.is_active = payload["is_active"]
+
+        await self.db.flush()
+        return await self.get_subject(tenant_id, subject.id)
+
+    async def delete_subject(
+        self, tenant_id: uuid.UUID, subject_id: uuid.UUID
+    ) -> dict[str, Any]:
+        row = await self.repo.get_subject(tenant_id, subject_id)
+        if row is None:
+            raise NotFoundError("Mata kuliah tidak ditemukan.")
+        subject, _program_name, _program_code = row
+
+        if await self.repo.count_courses_in_subject(tenant_id, subject.id):
+            raise ConflictError(
+                "Mata kuliah masih dipakai acara praktikum. Hapus acaranya terlebih dahulu."
+            )
+
+        subject.deleted_at = datetime.now(UTC)
+        subject.is_active = False
+        await self.db.flush()
+        return {"id": str(subject.id), "deleted": True}
+
     # ---------------------------------------------------------------- course
+
+    async def preview_course_code(
+        self, tenant_id: uuid.UUID, study_program_id: uuid.UUID
+    ) -> dict[str, Any]:
+        """Pratinjau kode acara berikutnya, mis. ``PRAK-SI-01``."""
+        program = await self.repo.get_study_program(tenant_id, study_program_id)
+        if program is None:
+            raise NotFoundError("Program studi tidak ditemukan.")
+        short = _program_short_code(program.code)
+        number = await self.repo.peek_number(
+            tenant_id, COURSE_CODE_SCOPE, program.code
+        )
+        return {"code": f"{COURSE_CODE_PREFIX}-{short}-{number:02d}"}
 
     async def list_courses(
         self,
         tenant_id: uuid.UUID,
         *,
         study_program_id: uuid.UUID | None = None,
+        subject_id: uuid.UUID | None = None,
         scope: str | None = None,
         is_active: bool | None = True,
         search: str | None = None,
@@ -233,27 +456,39 @@ class PracticumService:
         rows, total = await self.repo.list_courses(
             tenant_id,
             study_program_id=study_program_id,
+            subject_id=subject_id,
             scope=scope,
             is_active=is_active,
             search=search,
             limit=per_page,
             offset=(page - 1) * per_page,
         )
-        course_ids = [course.id for course, _name, _code in rows]
+        course_ids = [course.id for course, _name, _code, _sname, _scode in rows]
         supervisors = await self.repo.supervisors_by_course(tenant_id, course_ids)
         module_counts = await self.repo.module_counts_by_course(tenant_id, course_ids)
         modules = await self.repo.module_summaries_by_course(tenant_id, course_ids)
+        asprak = await self.repo.asprak_by_course(tenant_id, course_ids)
+        rooms = await self.repo.rooms_by_course(tenant_id, course_ids)
+        unit_names = await self.repo.org_unit_names(
+            tenant_id,
+            [course.org_unit_id for course, *_ in rows if course.org_unit_id],
+        )
         return (
             [
                 serialize_practicum_course(
                     course,
                     study_program_name=name,
                     study_program_code=code,
+                    subject_name=subject_name,
+                    subject_code=subject_code,
                     supervisors=supervisors.get(course.id, []),
+                    asprak=asprak.get(course.id, []),
+                    rooms=rooms.get(course.id, []),
+                    org_unit_name=unit_names.get(course.org_unit_id),
                     module_count=module_counts.get(course.id, 0),
                     modules=modules.get(course.id, []),
                 )
-                for course, name, code in rows
+                for course, name, code, subject_name, subject_code in rows
             ],
             total,
         )
@@ -264,17 +499,27 @@ class PracticumService:
         row = await self.repo.get_course(tenant_id, course_id)
         if row is None:
             raise NotFoundError("Acara praktikum tidak ditemukan.")
-        course, program_name, program_code = row
+        course, program_name, program_code, subject_name, subject_code = row
         supervisors = await self.repo.list_supervisors(tenant_id, course.id)
         module_count = await self.repo.count_modules_in_course(tenant_id, course.id)
+        asprak = await self.repo.asprak_by_course(tenant_id, [course.id])
+        rooms = await self.repo.rooms_by_course(tenant_id, [course.id])
+        unit_names = await self.repo.org_unit_names(
+            tenant_id, [course.org_unit_id] if course.org_unit_id else []
+        )
         return serialize_practicum_course(
             course,
             study_program_name=program_name,
             study_program_code=program_code,
+            subject_name=subject_name,
+            subject_code=subject_code,
             supervisors=[
                 {"id": str(user_id), "full_name": full_name, "email": email}
                 for user_id, full_name, email in supervisors
             ],
+            asprak=asprak.get(course.id, []),
+            rooms=rooms.get(course.id, []),
+            org_unit_name=unit_names.get(course.org_unit_id),
             module_count=module_count,
         )
 
@@ -284,26 +529,40 @@ class PracticumService:
         payload: dict[str, Any],
         current_user: CurrentUser,
     ) -> dict[str, Any]:
-        code = payload["code"].strip()
-        if not code:
-            raise BadRequestError("Kode acara praktikum wajib diisi.")
-        if await self.repo.get_course_by_code(tenant_id, code) is not None:
-            raise ConflictError(f"Acara praktikum dengan kode '{code}' sudah ada.")
-
         program_id = payload["study_program_id"]
         program = await self.repo.get_study_program(tenant_id, program_id)
         if program is None:
             raise NotFoundError("Program studi tidak ditemukan.")
 
+        subject = await self._resolve_subject(tenant_id, payload.get("subject_id"), program.id)
+
+        code = (payload.get("code") or "").strip()
+        if code:
+            if await self.repo.get_course_by_code(tenant_id, code) is not None:
+                raise ConflictError(f"Acara praktikum dengan kode '{code}' sudah ada.")
+        else:
+            code = await self._allocate_course_code(tenant_id, program.code)
+
         supervisor_ids = payload.get("supervisor_user_ids") or []
         await self._assert_supervisors(tenant_id, supervisor_ids)
+
+        org_unit_id = _as_uuid(payload.get("org_unit_id"))
+        if org_unit_id is not None:
+            await self._assert_lab_unit(tenant_id, org_unit_id)
+        room_ids = await self._resolve_course_rooms(
+            tenant_id, org_unit_id, payload.get("room_ids") or []
+        )
 
         course = PracticumCourse(
             tenant_id=tenant_id,
             study_program_id=program.id,
+            subject_id=subject.id if subject else None,
             code=code,
             title=payload["title"].strip(),
             description=payload.get("description") or None,
+            class_names=_clean_class_names(payload.get("class_names") or []),
+            start_time=payload.get("start_time") or DEFAULT_PRACTICUM_START_TIME,
+            org_unit_id=org_unit_id,
             is_active=payload.get("is_active", True),
             created_by=self._actor_id(current_user),
         )
@@ -312,6 +571,8 @@ class PracticumService:
 
         if supervisor_ids:
             await self.repo.replace_supervisors(tenant_id, course.id, supervisor_ids)
+        if room_ids:
+            await self.repo.replace_rooms(tenant_id, course.id, room_ids)
 
         return await self.get_course(tenant_id, course.id)
 
@@ -324,7 +585,7 @@ class PracticumService:
         row = await self.repo.get_course(tenant_id, course_id)
         if row is None:
             raise NotFoundError("Acara praktikum tidak ditemukan.")
-        course, _program_name, _program_code = row
+        course, _program_name, _program_code, _subject_name, _subject_code = row
 
         if payload.get("code") is not None:
             new_code = payload["code"].strip()
@@ -341,10 +602,25 @@ class PracticumService:
                 raise NotFoundError("Program studi tidak ditemukan.")
             course.study_program_id = program.id
 
+        if "subject_id" in payload:
+            subject = await self._resolve_subject(
+                tenant_id, payload.get("subject_id"), course.study_program_id
+            )
+            course.subject_id = subject.id if subject else None
+
         if payload.get("title") is not None:
             course.title = payload["title"].strip()
         if "description" in payload:
             course.description = payload["description"] or None
+        if "class_names" in payload:
+            course.class_names = _clean_class_names(payload["class_names"] or [])
+        if payload.get("start_time") is not None:
+            course.start_time = payload["start_time"]
+        if "org_unit_id" in payload:
+            org_unit_id = _as_uuid(payload["org_unit_id"])
+            if org_unit_id is not None:
+                await self._assert_lab_unit(tenant_id, org_unit_id)
+            course.org_unit_id = org_unit_id
         if payload.get("is_active") is not None:
             course.is_active = payload["is_active"]
 
@@ -352,6 +628,12 @@ class PracticumService:
             supervisor_ids = payload["supervisor_user_ids"]
             await self._assert_supervisors(tenant_id, supervisor_ids)
             await self.repo.replace_supervisors(tenant_id, course.id, supervisor_ids)
+
+        if payload.get("room_ids") is not None:
+            room_ids = await self._resolve_course_rooms(
+                tenant_id, course.org_unit_id, payload["room_ids"]
+            )
+            await self.repo.replace_rooms(tenant_id, course.id, room_ids)
 
         await self.db.flush()
         return await self.get_course(tenant_id, course.id)
@@ -362,7 +644,7 @@ class PracticumService:
         row = await self.repo.get_course(tenant_id, course_id)
         if row is None:
             raise NotFoundError("Acara praktikum tidak ditemukan.")
-        course, _program_name, _program_code = row
+        course, _program_name, _program_code, _subject_name, _subject_code = row
 
         module_count = await self.repo.count_modules_in_course(tenant_id, course.id)
         if module_count:
@@ -597,6 +879,42 @@ class PracticumService:
 
     # --------------------------------------------------------------- helpers
 
+    async def _resolve_subject(
+        self, tenant_id: uuid.UUID, subject_id: uuid.UUID | None, program_id: uuid.UUID
+    ) -> PracticumSubject | None:
+        """Ambil mata kuliah dan pastikan ia milik program studi yang dipilih."""
+        if subject_id is None:
+            return None
+        row = await self.repo.get_subject(tenant_id, subject_id)
+        if row is None:
+            raise NotFoundError("Mata kuliah tidak ditemukan.")
+        subject, _program_name, _program_code = row
+        if subject.study_program_id != program_id:
+            raise BadRequestError(
+                "Mata kuliah tidak berada di program studi yang dipilih."
+            )
+        return subject
+
+    async def _allocate_course_code(
+        self, tenant_id: uuid.UUID, program_code: str
+    ) -> str:
+        """Ambil kode acara berikutnya, mis. ``PRAK-SI-03``.
+
+        Nomor diambil dari counter atomik per program studi. Kalau kode
+        tersebut sudah dipakai (mis. diisi manual), nomor dilewati.
+        """
+        short = _program_short_code(program_code)
+        for _attempt in range(20):
+            number = await self.repo.allocate_number(
+                tenant_id, COURSE_CODE_SCOPE, program_code
+            )
+            code = f"{COURSE_CODE_PREFIX}-{short}-{number:02d}"
+            if await self.repo.get_course_by_code(tenant_id, code) is None:
+                return code
+        raise ConflictError(
+            "Gagal membuat kode acara otomatis. Isi kode secara manual."
+        )
+
     async def _assert_supervisors(
         self, tenant_id: uuid.UUID, supervisor_user_ids: list[uuid.UUID]
     ) -> None:
@@ -646,6 +964,72 @@ class PracticumService:
                 "Hanya laboratorium atau departemen yang bisa ditautkan ke program "
                 "studi: " + ", ".join(invalid)
             )
+
+    async def _assert_lab_unit(
+        self, tenant_id: uuid.UUID, org_unit_id: uuid.UUID
+    ) -> None:
+        """Pastikan unit lab yang dipilih adalah laboratorium milik tenant ini."""
+        stmt = select(OrgUnit.id, OrgUnit.type).where(
+            OrgUnit.tenant_id == tenant_id,
+            OrgUnit.id == org_unit_id,
+            OrgUnit.deleted_at.is_(None),
+        )
+        row = (await self.db.execute(stmt)).one_or_none()
+        if row is None:
+            raise NotFoundError("Unit lab tidak ditemukan.")
+        if row.type not in ORG_UNIT_LINKABLE_TYPES:
+            raise BadRequestError(
+                "Unit lab harus berupa laboratorium atau departemen."
+            )
+
+    async def _resolve_course_rooms(
+        self,
+        tenant_id: uuid.UUID,
+        org_unit_id: uuid.UUID | None,
+        room_ids: list[uuid.UUID],
+    ) -> list[uuid.UUID]:
+        """Validasi ruang lab yang dipakai sebuah acara.
+
+        Ruang harus milik tenant ini dan, bila unit lab dipilih, ruang wajib
+        berada di unit lab tersebut.
+        """
+        unique_ids = list(
+            dict.fromkeys(
+                room_id if isinstance(room_id, uuid.UUID) else uuid.UUID(str(room_id))
+                for room_id in room_ids
+            )
+        )
+        if not unique_ids:
+            return []
+        stmt = select(Room.id, Room.org_unit_id).where(
+            Room.tenant_id == tenant_id,
+            Room.id.in_(unique_ids),
+            Room.deleted_at.is_(None),
+        )
+        rows = (await self.db.execute(stmt)).all()
+        found = {room_id: unit_id for room_id, unit_id in rows}
+        missing = [str(room_id) for room_id in unique_ids if room_id not in found]
+        if missing:
+            raise BadRequestError(
+                "Ruang laboratorium tidak ditemukan di tenant ini: " + ", ".join(missing)
+            )
+        if org_unit_id is not None:
+            org_unit = (
+                org_unit_id
+                if isinstance(org_unit_id, uuid.UUID)
+                else uuid.UUID(str(org_unit_id))
+            )
+            outside = [
+                str(room_id)
+                for room_id, unit_id in found.items()
+                if unit_id != org_unit
+            ]
+            if outside:
+                raise BadRequestError(
+                    "Ruang laboratorium harus berada di unit lab yang dipilih: "
+                    + ", ".join(outside)
+                )
+        return unique_ids
 
     @staticmethod
     def _actor_id(current_user: CurrentUser) -> uuid.UUID | None:

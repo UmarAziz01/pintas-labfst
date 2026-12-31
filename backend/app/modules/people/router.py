@@ -101,6 +101,17 @@ async def create_asprak(
     return success_response(data=data, message="Asprak created.")
 
 
+@router.get("/asprak-users")
+async def list_asprak_users(
+    _: Annotated[CurrentUser, Depends(require_permission("people:asprak:list"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Daftar Asprak dari user yang memegang role Asprak."""
+    data = await _service(db).list_asprak_users(_tenant_id(tenant_ctx))
+    return success_response(data=data, message="Asprak users retrieved.")
+
+
 @router.get("/asprak/{profile_id}")
 async def get_asprak(
     profile_id: uuid.UUID,
@@ -187,6 +198,22 @@ async def create_subject_assignment(
     """Catat mata kuliah yang diampu Asprak."""
     data = await _service(db).create_subject_assignment(
         _tenant_id(tenant_ctx), profile_id, payload.model_dump()
+    )
+    await db.commit()
+    return success_response(data=data, message="Subject assignment created.")
+
+
+@router.post("/asprak-users/{user_id}/subject-assignments", status_code=status.HTTP_201_CREATED)
+async def create_subject_assignment_for_user(
+    user_id: uuid.UUID,
+    payload: SubjectAssignmentCreateRequest,
+    _: Annotated[CurrentUser, Depends(require_permission("people:asprak:manage"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Catat mata kuliah yang diampu user ber-role Asprak."""
+    data = await _service(db).create_subject_assignment_for_user(
+        _tenant_id(tenant_ctx), user_id, payload.model_dump()
     )
     await db.commit()
     return success_response(data=data, message="Subject assignment created.")

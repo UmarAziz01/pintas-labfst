@@ -10,6 +10,11 @@ Tabel:
     mahasiswa boleh mengikuti praktikum prodi lain, jadi kedua daftar
     sengaja terpisah.
 
+``PracticumSubject``
+    Mata kuliah yang dipakai acara praktikum. Satu program studi bisa
+    punya beberapa mata kuliah, dan setiap mata kuliah bisa punya
+    beberapa acara.
+
 ``PracticumCourse``
     Mata kuliah / acara praktikum milik satu program studi. Menyimpan judul
     acara, kode, deskripsi, dan daftar dosen pembimbing (bisa lebih dari satu)
@@ -32,6 +37,7 @@ Tabel:
 """
 
 import uuid
+from datetime import time
 from decimal import Decimal
 from typing import Any
 
@@ -43,10 +49,11 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    Time,
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.common.base_model import Base, SoftDeleteMixin, TenantMixin, TimestampMixin, UUIDMixin
@@ -62,6 +69,13 @@ STUDY_PROGRAM_SCOPES = (STUDY_PROGRAM_SCOPE_STUDENT, STUDY_PROGRAM_SCOPE_PRACTIC
 
 #: Jenis default baris preset alat/bahan modul.
 PRACTICUM_ITEM_TYPE_DEFAULT = "Alat"
+
+#: Kelas praktikum bawaan. Dipakai sebagai pilihan radio saat data kelas
+#: milik tenant belum ada.
+DEFAULT_PRACTICUM_CLASSES = ("A", "B", "C", "D")
+
+#: Jam mulai default acara praktikum.
+DEFAULT_PRACTICUM_START_TIME = time(8, 0)
 
 #: Tipe ``org_units`` yang boleh ditautkan ke program studi. Fakultas dan
 #: prodi bukan unit kerja yang dipakai praktikum, jadi tidak boleh masuk.
@@ -155,13 +169,54 @@ class StudyProgramOrgUnit(Base, UUIDMixin, TenantMixin, TimestampMixin):
 
 # ------------------------------------------------------------------ practicum
 
+class PracticumSubject(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixin):
+    """Mata kuliah yang dipakai pada acara praktikum.
+
+    Satu program studi bisa punya beberapa mata kuliah; setiap mata kuliah
+    bisa punya beberapa acara (mis. kelas A dan B). Kode opsional — kalau
+    diisi harus unik di dalam program studi yang sama.
+    """
+
+    __tablename__ = "practicum_subjects"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_practicum_subjects_tenant_id"),
+        Index("ix_practicum_subjects_tenant_program", "tenant_id", "study_program_id"),
+        Index("ix_practicum_subjects_tenant_name", "tenant_id", "name"),
+        # Partial supaya kode yang di-soft-delete bisa dipakai lagi.
+        Index(
+            "uq_practicum_subjects_tenant_program_code",
+            "tenant_id",
+            "study_program_id",
+            "code",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+    study_program_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("study_programs.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+
 class PracticumCourse(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixin):
-    """Mata kuliah / acara praktikum milik satu program studi."""
+    """Acara praktikum milik satu mata kuliah pada satu program studi."""
 
     __tablename__ = "practicum_courses"
     __table_args__ = (
         UniqueConstraint("tenant_id", "id", name="uq_practicum_courses_tenant_id"),
         Index("ix_practicum_courses_tenant_program", "tenant_id", "study_program_id"),
+        Index("ix_practicum_courses_tenant_subject", "tenant_id", "subject_id"),
         Index("ix_practicum_courses_tenant_title", "tenant_id", "title"),
         Index(
             "uq_practicum_courses_tenant_code",
@@ -177,12 +232,62 @@ class PracticumCourse(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMi
         ForeignKey("study_programs.id", ondelete="RESTRICT"),
         nullable=False,
     )
+    #: Mata kuliah induk. Boleh kosong untuk acara lama yang belum dipilah.
+    subject_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("practicum_subjects.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
     code: Mapped[str] = mapped_column(String(40), nullable=False)
     #: Judul acara yang tampil di katalog.
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Kelas-kelas praktikum yang diampu acara ini, mis. ["A", "B"].
+    #: Di katalog boleh lebih dari satu; di form pengajuan pemohon memilih
+    #: satu kelas saja.
+    class_names: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    #: Jam mulai acara praktikum.
+    start_time: Mapped[time] = mapped_column(
+        Time, nullable=False, default=DEFAULT_PRACTICUM_START_TIME
+    )
+    #: Unit lab (laboratorium) yang dipakai acara ini.
+    org_unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("org_units.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class PracticumCourseRoom(Base, UUIDMixin, TenantMixin, TimestampMixin):
+    """Ruang lab yang dipakai sebuah acara praktikum (bisa lebih dari satu)."""
+
+    __tablename__ = "practicum_course_rooms"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_practicum_course_rooms_tenant_id"),
+        UniqueConstraint(
+            "tenant_id", "course_id", "room_id", name="uq_practicum_course_rooms_tenant"
+        ),
+        Index("ix_practicum_course_rooms_tenant_course", "tenant_id", "course_id"),
+        Index("ix_practicum_course_rooms_tenant_room", "tenant_id", "room_id"),
+    )
+
+    course_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("practicum_courses.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    room_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("rooms.id", ondelete="CASCADE"),
+        nullable=False,
     )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
@@ -337,12 +442,40 @@ def serialize_study_program(
     }
 
 
+def serialize_practicum_subject(
+    subject: PracticumSubject,
+    *,
+    study_program_name: str | None = None,
+    study_program_code: str | None = None,
+    course_count: int = 0,
+) -> dict[str, Any]:
+    """Serialisasi satu mata kuliah praktikum."""
+    return {
+        "id": str(subject.id),
+        "tenant_id": str(subject.tenant_id),
+        "study_program_id": str(subject.study_program_id),
+        "study_program_name": study_program_name,
+        "study_program_code": study_program_code,
+        "code": subject.code,
+        "name": subject.name,
+        "description": subject.description,
+        "is_active": subject.is_active,
+        "course_count": course_count,
+        "created_at": subject.created_at.isoformat() if subject.created_at else None,
+    }
+
+
 def serialize_practicum_course(
     course: PracticumCourse,
     *,
     study_program_name: str | None = None,
     study_program_code: str | None = None,
+    subject_name: str | None = None,
+    subject_code: str | None = None,
     supervisors: list[dict[str, Any]] | None = None,
+    asprak: list[dict[str, Any]] | None = None,
+    rooms: list[dict[str, Any]] | None = None,
+    org_unit_name: str | None = None,
     module_count: int = 0,
     modules: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
@@ -353,11 +486,21 @@ def serialize_practicum_course(
         "study_program_id": str(course.study_program_id),
         "study_program_name": study_program_name,
         "study_program_code": study_program_code,
+        "subject_id": str(course.subject_id) if course.subject_id else None,
+        "subject_name": subject_name,
+        "subject_code": subject_code,
         "code": course.code,
         "title": course.title,
         "description": course.description,
+        "class_names": list(course.class_names or []),
+        "class_name": ", ".join(course.class_names or []) or None,
+        "start_time": course.start_time.strftime("%H:%M") if course.start_time else None,
+        "org_unit_id": str(course.org_unit_id) if course.org_unit_id else None,
+        "org_unit_name": org_unit_name,
+        "rooms": rooms or [],
         "is_active": course.is_active,
         "supervisors": supervisors or [],
+        "asprak": asprak or [],
         "module_count": module_count,
         "modules": modules or [],
         "created_at": course.created_at.isoformat() if course.created_at else None,

@@ -1,5 +1,18 @@
-import { useMemo, useState } from "react"
-import { FlaskConical, FolderOpen, Loader2, Pencil, Plus, Trash2, Users } from "lucide-react"
+import { Fragment, useMemo, useState } from "react"
+import {
+  BookOpen,
+  Building2,
+  Clock,
+  FlaskConical,
+  FolderOpen,
+  GraduationCap,
+  Loader2,
+  Pencil,
+  Plus,
+  Trash2,
+  UserCheck,
+  Users,
+} from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -18,26 +31,46 @@ import { useEffectivePermissions } from "@/core/auth/useEffectivePermissions"
 import {
   useDeletePracticumCourse,
   usePracticumCourses,
+  usePracticumSubjects,
   useStudyPrograms,
   type PracticumCourse,
 } from "@/features/practicums/api/usePracticums"
+import { PracticumAsprakDialog } from "@/features/practicums/components/PracticumAsprakDialog"
 import { PracticumCourseFormDialog } from "@/features/practicums/components/PracticumCourseFormDialog"
 import { PracticumModulesDialog } from "@/features/practicums/components/PracticumModulesDialog"
 import { useDocumentTitle } from "@/hooks/useDocumentTitle"
+
+interface SubjectGroup {
+  id: string
+  name: string
+  code: string | null
+  courses: PracticumCourse[]
+}
+
+interface ProgramGroup {
+  id: string
+  name: string
+  code: string | null
+  subjects: SubjectGroup[]
+}
 
 export default function PracticumCatalogPage() {
   useDocumentTitle("Katalog Praktikum")
   const permissions = useEffectivePermissions()
   const canRead = hasPermission(permissions, ["practicum:browse"])
   const canManage = hasPermission(permissions, ["practicum:manage"])
+  const canSeeAsprak = hasPermission(permissions, ["people:asprak:list"])
+  const canManageAsprak = hasPermission(permissions, ["people:asprak:manage"])
 
   const [programId, setProgramId] = useState("")
+  const [subjectId, setSubjectId] = useState("")
   const [search, setSearch] = useState("")
   const [isActive, setIsActive] = useState<"active" | "all" | "inactive">("active")
 
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<PracticumCourse | null>(null)
   const [modulesCourse, setModulesCourse] = useState<PracticumCourse | null>(null)
+  const [asprakCourseId, setAsprakCourseId] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<PracticumCourse | null>(null)
   // Dialog dirender ulang tiap dibuka agar form selalu mulai dari state awal.
   const [formSession, setFormSession] = useState(0)
@@ -48,18 +81,58 @@ export default function PracticumCatalogPage() {
   })
   const coursesQ = usePracticumCourses({
     studyProgramId: programId || null,
+    subjectId: subjectId || null,
     isActive: isActive === "all" ? null : isActive === "active",
     search: search.trim() || undefined,
     perPage: 100,
   })
+  const subjectsQ = usePracticumSubjects({ studyProgramId: programId || undefined })
   const removeCourse = useDeletePracticumCourse()
 
   const programs = useMemo(
     () => programsQ.data ?? [],
     [programsQ.data],
   )
+  const subjects = useMemo(() => subjectsQ.data ?? [], [subjectsQ.data])
   const courses = useMemo(() => coursesQ.data?.items ?? [], [coursesQ.data])
+  // Dialog Asprak membaca acara dari daftar terbaru, bukan salinan state.
+  const asprakCourse = useMemo(
+    () => courses.find((item) => item.id === asprakCourseId) ?? null,
+    [courses, asprakCourseId],
+  )
   const total = coursesQ.data?.meta?.total ?? 0
+
+  // Katalog dikelompokkan per program studi, lalu per mata kuliah.
+  const groups = useMemo<ProgramGroup[]>(() => {
+    const byProgram = new Map<string, ProgramGroup>()
+    for (const course of courses) {
+      const programKey = course.study_program_id
+      let programGroup = byProgram.get(programKey)
+      if (!programGroup) {
+        programGroup = {
+          id: programKey,
+          name: course.study_program_name ?? "Tanpa program studi",
+          code: course.study_program_code,
+          subjects: [],
+        }
+        byProgram.set(programKey, programGroup)
+      }
+
+      const subjectKey = course.subject_id ?? "tanpa-mata-kuliah"
+      let subjectGroup = programGroup.subjects.find((item) => item.id === subjectKey)
+      if (!subjectGroup) {
+        subjectGroup = {
+          id: subjectKey,
+          name: course.subject_name ?? "Tanpa mata kuliah",
+          code: course.subject_code,
+          courses: [],
+        }
+        programGroup.subjects.push(subjectGroup)
+      }
+      subjectGroup.courses.push(course)
+    }
+    return Array.from(byProgram.values())
+  }, [courses])
 
   const openCreate = () => {
     setEditing(null)
@@ -128,7 +201,10 @@ export default function PracticumCatalogPage() {
             />
             <select
               value={programId}
-              onChange={(e) => setProgramId(e.target.value)}
+              onChange={(e) => {
+                setProgramId(e.target.value)
+                setSubjectId("")
+              }}
               className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm"
               aria-label="Filter program studi praktikum"
             >
@@ -139,6 +215,21 @@ export default function PracticumCatalogPage() {
                 </option>
               ))}
             </select>
+            {programId ? (
+              <select
+                value={subjectId}
+                onChange={(e) => setSubjectId(e.target.value)}
+                className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm"
+                aria-label="Filter mata kuliah"
+              >
+                <option value="">Semua mata kuliah</option>
+                {subjects.map((subject) => (
+                  <option key={subject.id} value={subject.id}>
+                    {subject.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
             <select
               value={isActive}
               onChange={(e) => setIsActive(e.target.value as "active" | "all" | "inactive")}
@@ -156,9 +247,9 @@ export default function PracticumCatalogPage() {
             <thead>
               <tr className="border-b bg-muted/50 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 <th className="px-4 py-3">Judul Acara</th>
-                <th className="px-4 py-3">Program Studi</th>
                 <th className="px-4 py-3">Modul Praktikum</th>
                 <th className="px-4 py-3">Dosen Pembimbing</th>
+                <th className="px-4 py-3">Asprak</th>
                 <th className="px-4 py-3 text-right">Aksi</th>
               </tr>
             </thead>
@@ -183,7 +274,37 @@ export default function PracticumCatalogPage() {
                   </td>
                 </tr>
               )}
-              {courses.map((course) => (
+              {groups.map((group) => (
+                <Fragment key={group.id}>
+                  <tr className="bg-muted/60">
+                    <td colSpan={5} className="px-4 py-2">
+                      <span className="inline-flex items-center gap-2 text-sm font-semibold">
+                        <GraduationCap className="h-4 w-4 text-muted-foreground" />
+                        {group.name}
+                      </span>
+                      {group.code ? (
+                        <span className="ml-2 font-mono text-[11px] text-muted-foreground">
+                          {group.code}
+                        </span>
+                      ) : null}
+                    </td>
+                  </tr>
+                  {group.subjects.map((subjectGroup) => (
+                    <Fragment key={subjectGroup.id}>
+                      <tr className="bg-muted/30">
+                        <td colSpan={5} className="px-4 py-1.5 pl-8">
+                          <span className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                            <BookOpen className="h-3.5 w-3.5" />
+                            {subjectGroup.name}
+                          </span>
+                          {subjectGroup.code ? (
+                            <span className="ml-2 font-mono text-[11px] text-muted-foreground">
+                              {subjectGroup.code}
+                            </span>
+                          ) : null}
+                        </td>
+                      </tr>
+                      {subjectGroup.courses.map((course) => (
                 <tr key={course.id} className="align-top transition-colors hover:bg-muted/40">
                   <td className="max-w-xs px-4 py-3.5">
                     <div className="font-mono text-[11px] text-muted-foreground">
@@ -195,14 +316,36 @@ export default function PracticumCatalogPage() {
                         {course.description}
                       </p>
                     ) : null}
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <div className="text-sm">{course.study_program_name ?? "-"}</div>
-                    {course.study_program_code ? (
-                      <div className="font-mono text-[11px] text-muted-foreground">
-                        {course.study_program_code}
-                      </div>
-                    ) : null}
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {course.class_names.map((cls) => (
+                        <Badge key={cls} variant="outline" className="gap-1 text-[10px]">
+                          <Users className="h-2.5 w-2.5" />
+                          Kelas {cls}
+                        </Badge>
+                      ))}
+                      {course.start_time ? (
+                        <Badge variant="outline" className="gap-1 text-[10px]">
+                          <Clock className="h-2.5 w-2.5" />
+                          {course.start_time}
+                        </Badge>
+                      ) : null}
+                      {course.org_unit_name ? (
+                        <Badge variant="outline" className="gap-1 text-[10px]">
+                          <FlaskConical className="h-2.5 w-2.5" />
+                          {course.org_unit_name}
+                        </Badge>
+                      ) : null}
+                      {course.rooms.map((room) => (
+                        <Badge
+                          key={room.id}
+                          variant="outline"
+                          className="gap-1 text-[10px]"
+                        >
+                          <Building2 className="h-2.5 w-2.5" />
+                          {room.name}
+                        </Badge>
+                      ))}
+                    </div>
                   </td>
                   <td className="max-w-xs px-4 py-3.5">
                     {course.modules.length === 0 ? (
@@ -238,6 +381,24 @@ export default function PracticumCatalogPage() {
                       </div>
                     )}
                   </td>
+                  <td className="max-w-xs px-4 py-3.5">
+                    {course.asprak.length === 0 ? (
+                      <span className="text-xs text-muted-foreground">Belum ada</span>
+                    ) : (
+                      <div className="flex flex-wrap gap-1">
+                        {course.asprak.map((asprak) => (
+                          <Badge
+                            key={asprak.assignment_id ?? asprak.id}
+                            variant="outline"
+                            className="gap-1 text-[10px]"
+                          >
+                            <UserCheck className="h-2.5 w-2.5" />
+                            {asprak.full_name}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </td>
                   <td className="px-4 py-3.5 text-right">
                     <div className="inline-flex items-center gap-1">
                       <Button
@@ -248,6 +409,16 @@ export default function PracticumCatalogPage() {
                       >
                         <FolderOpen className="h-4 w-4" />
                       </Button>
+                      {canSeeAsprak ? (
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          onClick={() => setAsprakCourseId(course.id)}
+                          aria-label="Kelola asprak pengampu"
+                        >
+                          <UserCheck className="h-4 w-4" />
+                        </Button>
+                      ) : null}
                       {canManage ? (
                         <>
                           <Button
@@ -271,7 +442,11 @@ export default function PracticumCatalogPage() {
                     </div>
                   </td>
                 </tr>
-              ))}
+                        ))}
+                      </Fragment>
+                    ))}
+                  </Fragment>
+                ))}
             </tbody>
           </table>
         </CardContent>
@@ -285,6 +460,17 @@ export default function PracticumCatalogPage() {
           course={editing}
           studyPrograms={programs}
           defaultStudyProgramId={programId || null}
+        />
+      ) : null}
+
+      {asprakCourseId ? (
+        <PracticumAsprakDialog
+          open={Boolean(asprakCourse)}
+          onOpenChange={(open) => {
+            if (!open) setAsprakCourseId(null)
+          }}
+          course={asprakCourse}
+          canManage={canManageAsprak}
         />
       ) : null}
 

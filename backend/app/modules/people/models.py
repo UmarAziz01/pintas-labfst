@@ -65,6 +65,10 @@ ASPRAK_STATUSES = (
 CERTIFICATE_PREFIX = "LAB-FST"
 CERTIFICATE_SEGMENT = "ASPRAK"
 
+#: Kode role yang menandai pengajar praktikum. Daftar Asprak diambil dari
+#: user yang memegang salah satu role ini, bukan dari baris direktori.
+ASPRAK_ROLE_CODES = ("ASPRAK", "ASISTEN_PRAKTIKUM")
+
 
 class AsprakProfile(Base, UUIDMixin, TenantMixin, TimestampMixin, SoftDeleteMixin):
     """Direktori Asprak (Asisten Praktikum) — satu baris per orang."""
@@ -114,12 +118,21 @@ class AsprakSubjectAssignment(Base, UUIDMixin, TenantMixin, TimestampMixin, Soft
 
     __tablename__ = "asprak_subject_assignments"
     __table_args__ = (
-        UniqueConstraint(
+        # Unik per acara (bukan per mata kuliah): satu Asprak boleh mengampu
+        # beberapa kelas dari mata kuliah yang sama. COALESCE dipakai supaya
+        # penugasan lama tanpa acara tetap ikut terlindungi.
+        Index(
+            "uq_asprak_assignments_profile_subject_period_course",
             "tenant_id",
             "asprak_profile_id",
             "subject_code",
             "academic_period",
-            name="uq_asprak_subject_assignments_tenant_profile_subject_period",
+            text(
+                "(COALESCE(practicum_course_id, "
+                "'00000000-0000-0000-0000-000000000000'::uuid))"
+            ),
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
         ),
         Index(
             "ix_asprak_subject_assignments_tenant_subject",
@@ -138,6 +151,17 @@ class AsprakSubjectAssignment(Base, UUIDMixin, TenantMixin, TimestampMixin, Soft
         UUID(as_uuid=True),
         ForeignKey("asprak_profiles.id", ondelete="CASCADE"),
         nullable=False,
+    )
+    #: Acara praktikum yang diampu. Nullable supaya penugasan lama tetap sah
+    #: walau katalog praktikum belum ada.
+    practicum_course_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "practicum_courses.id",
+            ondelete="SET NULL",
+            name="fk_asprak_subject_assignments_course_id_practicum_courses",
+        ),
+        nullable=True,
     )
     subject_code: Mapped[str] = mapped_column(String(30), nullable=False)
     subject_name: Mapped[str] = mapped_column(String(150), nullable=False)
@@ -371,11 +395,21 @@ def serialize_asprak_profile(
     }
 
 
-def serialize_subject_assignment(assignment: AsprakSubjectAssignment) -> dict[str, Any]:
+def serialize_subject_assignment(
+    assignment: AsprakSubjectAssignment,
+    *,
+    practicum_course_code: str | None = None,
+    practicum_course_title: str | None = None,
+) -> dict[str, Any]:
     return {
         "id": str(assignment.id),
         "tenant_id": str(assignment.tenant_id),
         "asprak_profile_id": str(assignment.asprak_profile_id),
+        "practicum_course_id": (
+            str(assignment.practicum_course_id) if assignment.practicum_course_id else None
+        ),
+        "practicum_course_code": practicum_course_code,
+        "practicum_course_title": practicum_course_title,
         "subject_code": assignment.subject_code,
         "subject_name": assignment.subject_name,
         "class_name": assignment.class_name,

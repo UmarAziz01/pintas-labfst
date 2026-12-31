@@ -57,8 +57,9 @@ class AsprakUpdateRequest(BaseModel):
 class SubjectAssignmentCreateRequest(BaseModel):
     """Catat mata kuliah yang diampu sebuah Asprak."""
 
-    subject_code: str = Field(min_length=1, max_length=30)
-    subject_name: str = Field(min_length=1, max_length=150)
+    subject_code: str | None = Field(default=None, max_length=30)
+    subject_name: str | None = Field(default=None, max_length=150)
+    practicum_course_id: uuid.UUID | None = None
     class_name: str | None = Field(default=None, max_length=60)
     academic_period: str = Field(min_length=1, max_length=30)
     is_active: bool = True
@@ -67,10 +68,11 @@ class SubjectAssignmentCreateRequest(BaseModel):
 class SubjectAssignmentUpdateRequest(BaseModel):
     """Ubah penugasan mata kuliah."""
 
-    subject_code: str | None = Field(default=None, min_length=1, max_length=30)
-    subject_name: str | None = Field(default=None, min_length=1, max_length=150)
+    subject_code: str | None = Field(default=None, max_length=30)
+    subject_name: str | None = Field(default=None, max_length=150)
+    practicum_course_id: uuid.UUID | None = None
     class_name: str | None = Field(default=None, max_length=60)
-    academic_period: str | None = Field(default=None, min_length=1, max_length=30)
+    academic_period: str | None = Field(default=None, max_length=30)
     is_active: bool | None = None
 
 

@@ -3,6 +3,7 @@
 Cakupan endpoint:
 
 * ``/study-programs`` — master program studi (scope ``student`` atau ``practicum``).
+* ``/subjects`` — master mata kuliah praktikum per program studi.
 * ``/courses`` — acara praktikum: judul acara, program studi, dosen pembimbing.
 * ``/modules`` — modul praktikum beserta berkas pendukung & preset alat/bahan.
 """
@@ -33,6 +34,8 @@ from app.modules.practicums.schemas import (
     PracticumModuleItemCreateRequest,
     PracticumModuleItemUpdateRequest,
     PracticumModuleUpdateRequest,
+    PracticumSubjectCreateRequest,
+    PracticumSubjectUpdateRequest,
     StudyProgramCreateRequest,
     StudyProgramUpdateRequest,
 )
@@ -122,6 +125,35 @@ async def list_org_unit_candidates(
     return success_response(data=rows, message="Linkable org units retrieved.")
 
 
+@router.get("/class-options")
+async def list_class_options(
+    _: Annotated[CurrentUser, Depends(require_permission("practicum:browse"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    study_program_id: Annotated[uuid.UUID | None, Query()] = None,
+) -> dict:
+    """Pilihan kelas praktikum, mengikuti kelas yang sudah terpakai."""
+    rows = await _service(db).list_class_options(
+        _tenant_id(tenant_ctx), study_program_id=study_program_id
+    )
+    return success_response(data=rows, message="Practicum class options retrieved.")
+
+
+@router.get("/room-candidates")
+async def list_room_candidates(
+    _: Annotated[CurrentUser, Depends(require_permission("practicum:browse"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    org_unit_id: Annotated[uuid.UUID | None, Query()] = None,
+    search: Annotated[str | None, Query(max_length=150)] = None,
+) -> dict:
+    """Ruang lab yang bisa dipilih, dibatasi unit lab bila diberikan."""
+    rows = await _service(db).list_room_candidates(
+        _tenant_id(tenant_ctx), org_unit_id=org_unit_id, search=search
+    )
+    return success_response(data=rows, message="Room candidates retrieved.")
+
+
 @router.post("/study-programs", status_code=status.HTTP_201_CREATED)
 async def create_study_program(
     payload: StudyProgramCreateRequest,
@@ -166,7 +198,99 @@ async def delete_study_program(
     return success_response(data=result, message="Study program deleted.")
 
 
+# ----------------------------------------------------------------- subject
+
+
+@router.get("/subjects")
+async def list_subjects(
+    _: Annotated[CurrentUser, Depends(require_permission("practicum:browse"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    study_program_id: Annotated[uuid.UUID | None, Query()] = None,
+    is_active: Annotated[bool | None, Query()] = True,
+    search: Annotated[str | None, Query(max_length=150)] = None,
+) -> dict:
+    """Daftar mata kuliah praktikum."""
+    rows = await _service(db).list_subjects(
+        _tenant_id(tenant_ctx),
+        study_program_id=study_program_id,
+        is_active=is_active,
+        search=search,
+    )
+    return success_response(data=rows, message="Practicum subjects retrieved.")
+
+
+@router.post("/subjects", status_code=status.HTTP_201_CREATED)
+async def create_subject(
+    payload: PracticumSubjectCreateRequest,
+    user: Annotated[CurrentUser, Depends(require_permission("practicum:manage"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Buat mata kuliah baru."""
+    subject = await _service(db).create_subject(
+        _tenant_id(tenant_ctx), payload.model_dump(), user
+    )
+    await db.commit()
+    return success_response(data=subject, message="Practicum subject created.")
+
+
+@router.get("/subjects/{subject_id}")
+async def get_subject(
+    subject_id: uuid.UUID,
+    _: Annotated[CurrentUser, Depends(require_permission("practicum:browse"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Detail satu mata kuliah."""
+    subject = await _service(db).get_subject(_tenant_id(tenant_ctx), subject_id)
+    return success_response(data=subject, message="Practicum subject retrieved.")
+
+
+@router.patch("/subjects/{subject_id}")
+async def update_subject(
+    subject_id: uuid.UUID,
+    payload: PracticumSubjectUpdateRequest,
+    _: Annotated[CurrentUser, Depends(require_permission("practicum:manage"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Ubah mata kuliah."""
+    subject = await _service(db).update_subject(
+        _tenant_id(tenant_ctx), subject_id, payload.model_dump(exclude_unset=True)
+    )
+    await db.commit()
+    return success_response(data=subject, message="Practicum subject updated.")
+
+
+@router.delete("/subjects/{subject_id}")
+async def delete_subject(
+    subject_id: uuid.UUID,
+    _: Annotated[CurrentUser, Depends(require_permission("practicum:manage"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Soft-delete mata kuliah."""
+    result = await _service(db).delete_subject(_tenant_id(tenant_ctx), subject_id)
+    await db.commit()
+    return success_response(data=result, message="Practicum subject deleted.")
+
+
 # ----------------------------------------------------------------- course
+
+
+@router.get("/courses/next-code")
+async def preview_next_code(
+    study_program_id: Annotated[uuid.UUID, Query()],
+    _: Annotated[CurrentUser, Depends(require_permission("practicum:browse"))],
+    tenant_ctx: Annotated[TenantContext, Depends(resolve_tenant)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """Pratinjau kode acara berikutnya, mis. ``PRAK-SI-01``."""
+    preview = await _service(db).preview_course_code(
+        _tenant_id(tenant_ctx), study_program_id
+    )
+    return success_response(data=preview, message="Next course code previewed.")
 
 
 @router.get("/courses")
@@ -176,6 +300,7 @@ async def list_courses(
     db: Annotated[AsyncSession, Depends(get_db)],
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     study_program_id: Annotated[uuid.UUID | None, Query()] = None,
+    subject_id: Annotated[uuid.UUID | None, Query()] = None,
     scope: Annotated[str | None, Query()] = None,
     is_active: Annotated[bool | None, Query()] = True,
     search: Annotated[str | None, Query(max_length=150)] = None,
@@ -184,6 +309,7 @@ async def list_courses(
     rows, total = await _service(db).list_courses(
         _tenant_id(tenant_ctx),
         study_program_id=study_program_id,
+        subject_id=subject_id,
         scope=scope,
         is_active=is_active,
         search=search,

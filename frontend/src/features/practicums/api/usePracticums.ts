@@ -61,20 +61,86 @@ export interface PracticumModuleSummary {
   item_count: number
 }
 
+/** Satu mata kuliah praktikum di bawah program studi. */
+export interface PracticumSubject {
+  id: string
+  tenant_id: string
+  study_program_id: string
+  study_program_name: string | null
+  study_program_code: string | null
+  code: string | null
+  name: string
+  description: string | null
+  is_active: boolean
+  course_count: number
+  created_at: string | null
+}
+
+/** Asprak yang mengampu sebuah acara praktikum. */
+export interface PracticumAsprak {
+  assignment_id: string | null
+  id: string
+  full_name: string
+  student_id: string | null
+  class_name: string | null
+  academic_period: string | null
+}
+
+/** Satu ruang lab yang dipakai sebuah acara. */
+export interface PracticumRoom {
+  id: string
+  code: string
+  name: string
+  capacity: number | null
+  room_type: string
+}
+
 export interface PracticumCourse {
   id: string
   tenant_id: string
   study_program_id: string
   study_program_name: string | null
   study_program_code: string | null
+  subject_id: string | null
+  subject_name: string | null
+  subject_code: string | null
   code: string
   title: string
   description: string | null
+  /** Kelas-kelas praktikum yang diampu, mis. ["A", "B"]. */
+  class_names: string[]
+  /** Kelas yang diringkas jadi teks, mis. "A, B". */
+  class_name: string | null
+  /** Jam mulai acara, format "HH:MM". */
+  start_time: string | null
+  /** Unit lab yang dipakai acara. */
+  org_unit_id: string | null
+  org_unit_name: string | null
+  /** Ruang lab yang dipakai di dalam unit lab tersebut. */
+  rooms: PracticumRoom[]
   is_active: boolean
   supervisors: PracticumSupervisor[]
+  asprak: PracticumAsprak[]
   module_count: number
   modules: PracticumModuleSummary[]
   created_at: string | null
+}
+
+/** Pilihan kelas praktikum; `used` true kalau kelasnya sudah terpakai. */
+export interface PracticumClassOption {
+  value: string
+  label: string
+  used: boolean
+}
+
+/** Ruang lab yang bisa dipilih pada sebuah unit lab. */
+export interface PracticumRoomCandidate {
+  id: string
+  org_unit_id: string
+  code: string
+  name: string
+  capacity: number | null
+  room_type: string
 }
 
 export interface PracticumModuleFile {
@@ -129,11 +195,17 @@ export interface StudyProgramFilters {
 
 export interface PracticumCourseFilters {
   studyProgramId?: string | null
+  subjectId?: string | null
   scope?: StudyProgramScope | null
   isActive?: boolean | null
   search?: string
   page?: number
   perPage?: number
+}
+
+export interface PracticumSubjectFilters {
+  studyProgramId?: string | null
+  search?: string
 }
 
 export interface StudyProgramInput {
@@ -147,10 +219,28 @@ export interface StudyProgramInput {
 
 export interface PracticumCourseInput {
   study_program_id: string
-  code: string
+  subject_id?: string | null
+  /** Kosong berarti server membuat kode otomatis, mis. `PRAK-SI-01`. */
+  code?: string | null
   title: string
   description?: string | null
+  /** Kelas-kelas praktikum yang diampu, mis. ["A", "B"]. */
+  class_names?: string[]
+  /** Jam mulai acara, format "HH:MM". Default server 08:00. */
+  start_time?: string | null
+  /** Unit lab yang dipakai acara. */
+  org_unit_id?: string | null
+  /** Ruang lab yang dipakai di dalam unit lab tersebut. */
+  room_ids?: string[]
   supervisor_user_ids?: string[]
+  is_active?: boolean
+}
+
+export interface PracticumSubjectInput {
+  study_program_id: string
+  name: string
+  code?: string | null
+  description?: string | null
   is_active?: boolean
 }
 
@@ -197,6 +287,7 @@ export function useStudyPrograms(filters: StudyProgramFilters = {}) {
 export function usePracticumCourses(filters: PracticumCourseFilters = {}) {
   const params: Record<string, string | number | boolean> = {}
   if (filters.studyProgramId) params.study_program_id = filters.studyProgramId
+  if (filters.subjectId) params.subject_id = filters.subjectId
   if (filters.scope) params.scope = filters.scope
   if (filters.isActive !== undefined && filters.isActive !== null) {
     params.is_active = filters.isActive
@@ -229,6 +320,35 @@ export function useOrgUnitCandidates(enabled = true) {
   })
 }
 
+/** Pilihan kelas praktikum, mengikuti kelas yang sudah terpakai di tenant. */
+export function usePracticumClassOptions(studyProgramId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.practicums.classOptions(studyProgramId),
+    queryFn: async () =>
+      unwrap<PracticumClassOption[]>(
+        await apiClient.get("/practicums/class-options", {
+          params: { study_program_id: studyProgramId ?? undefined },
+        }),
+      ),
+    staleTime: 5 * 60_000,
+  })
+}
+
+/** Ruang lab yang ada di dalam unit lab terpilih. */
+export function usePracticumRoomCandidates(orgUnitId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.practicums.roomCandidates(orgUnitId),
+    queryFn: async () =>
+      unwrap<PracticumRoomCandidate[]>(
+        await apiClient.get("/practicums/room-candidates", {
+          params: { org_unit_id: orgUnitId ?? undefined },
+        }),
+      ),
+    enabled: Boolean(orgUnitId),
+    staleTime: 5 * 60_000,
+  })
+}
+
 export function usePracticumModules(courseId: string | null) {
   return useQuery({
     queryKey: queryKeys.practicums.modules(courseId),
@@ -249,6 +369,33 @@ export function useSupervisorCandidates(enabled = true) {
       ),
     enabled,
     staleTime: 5 * 60_000,
+  })
+}
+
+export function usePracticumSubjects(filters: PracticumSubjectFilters = {}) {
+  const params: Record<string, string> = {}
+  if (filters.studyProgramId) params.study_program_id = filters.studyProgramId
+  if (filters.search) params.search = filters.search
+
+  return useQuery({
+    queryKey: queryKeys.practicums.subjects(filters),
+    queryFn: async () =>
+      unwrap<PracticumSubject[]>(await apiClient.get("/practicums/subjects", { params })),
+  })
+}
+
+/** Pratinjau kode acara berikutnya, mis. `PRAK-SI-01`. */
+export function usePracticumNextCode(studyProgramId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.practicums.nextCode(studyProgramId),
+    queryFn: async () =>
+      unwrap<{ code: string }>(
+        await apiClient.get("/practicums/courses/next-code", {
+          params: { study_program_id: studyProgramId },
+        }),
+      ),
+    enabled: Boolean(studyProgramId),
+    staleTime: 30_000,
   })
 }
 
@@ -286,6 +433,49 @@ export function useDeleteStudyProgram() {
     mutationFn: async (id: string) =>
       unwrap<{ id: string; deleted: boolean }>(
         await apiClient.delete(`/practicums/study-programs/${id}`),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.practicums.all() })
+    },
+  })
+}
+
+export function useCreatePracticumSubject() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: PracticumSubjectInput) =>
+      unwrap<PracticumSubject>(await apiClient.post("/practicums/subjects", input)),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.practicums.all() })
+    },
+  })
+}
+
+export function useUpdatePracticumSubject() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      id,
+      payload,
+    }: {
+      id: string
+      payload: Partial<PracticumSubjectInput>
+    }) =>
+      unwrap<PracticumSubject>(
+        await apiClient.patch(`/practicums/subjects/${id}`, payload),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.practicums.all() })
+    },
+  })
+}
+
+export function useDeletePracticumSubject() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) =>
+      unwrap<{ id: string; deleted: boolean }>(
+        await apiClient.delete(`/practicums/subjects/${id}`),
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.practicums.all() })
